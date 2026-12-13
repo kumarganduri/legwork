@@ -322,6 +322,125 @@ def test_ordinary_javascript_is_not_blocked(tmp_path, source):
     assert not is_blocking(scan_js_file(path))
 
 
+# --- JavaScript comments ------------------------------------------------------
+
+# The shape of the one false block in the 600-package scan (2026-12-13):
+# pkgxray, a security scanner whose comments explain what it looks for.
+COMMENTS_ABOUT_EVAL = """\
+#!/usr/bin/env node
+// (`eval(atob(x))`, `new Function(decode(blob))`), which is what we keep.
+const DOCS = 'https://example.test/rules#eval';
+/*
+ * Only a co-located decode→exec pair (`eval(atob(...))`) is the real shape.
+ * It's the string-array rotation: while(!![]) { parseInt(x); a.push(a.shift()); }
+ */
+const rules = [
+  { re: /\\beval\\s*\\(\\s*atob/, why: "decode then run" }, // eval(atob(x))
+  { re: /['"`]\\s*\\+\\s*['"`]/, why: `joins ${'two'} strings` }, /* eval(unescape(y)) */
+];
+export const perRule = (total, n) => total / n;
+// not eval(atob(z)) either
+"""
+
+
+def test_eval_mentioned_only_in_comments_is_not_a_finding(tmp_path):
+    path = tmp_path / "patterns.js"
+    path.write_text(COMMENTS_ABOUT_EVAL)
+    assert scan_js_file(path) == []
+    scan(tmp_path)  # must not raise
+
+
+def test_real_eval_of_decoded_code_still_blocks_next_to_comments_about_it(tmp_path):
+    path = tmp_path / "patterns.js"
+    path.write_text(COMMENTS_ABOUT_EVAL + "eval(atob(payload));\n")
+    findings = scan_js_file(path)
+    assert is_blocking(findings)
+    # Both findings point at the line that runs, not at the first mention.
+    last_line = COMMENTS_ABOUT_EVAL.count("\n") + 1
+    assert {(f.pattern, f.line) for f in findings} == {
+        ("js-eval-of-decoded-string", last_line),
+        ("js-eval-call", last_line),
+    }
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # A comment marker inside a string is text.
+        'const docs = "https://example.test/x"; eval(atob(p));',
+        'var s = "//"; eval(atob(p));',
+        'var s = " /* "; eval(atob(p)); var t = " */ ";',
+        "var s = ' /* '; eval(atob(p)); var t = ' */ ';",
+        # ...and inside a template literal, across lines and around ${ }.
+        "var s = `\n// `; eval(atob(p)); var t = `\n`;",
+        "var s = `${ '`' } /* `; eval(atob(p)); var t = ` */ `;",
+        "var s = `${ `//` }`; eval(atob(p));",
+        # A quote inside a regex literal doesn't open a string...
+        'if (x) /"/.test(y); var s = " /* "; eval(atob(p)); var t = " */ ";',
+        "var q = /`/; var s = ` /* `; eval(atob(p)); var t = ` */ `;",
+        # ...a regex can end right before a division, or hold "/*" in [ ].
+        "x = /abc// eval(atob(p))",
+        "if (x) /[/*]/.test(s) && eval(atob(p)); y = 1 /* */",
+        # The character just before a "/" is only trusted when it is code.
+        "x = a // (\n/ b / eval(atob(p))",
+        # A // comment ends at every line break JavaScript knows.
+        "// note\reval(atob(p))",
+        "// note\u2028eval(atob(p))",
+        "// note\u2029eval(atob(p))",
+        # A block comment ends at the first */.
+        "/* // */ eval(atob(p))",
+        "/* /* */ eval(atob(p)) /* */",
+        # A quote on a #! line or in an HTML-style comment opens nothing.
+        "#!/usr/bin/env node `\nvar s = ` /* `; eval(atob(p)); var t = ` */ `;",
+        "<!-- `\nvar s = ` /* `; eval(atob(p)); var t = ` */ `;",
+        "x = 1\n--> `\nvar s = ` /* `; eval(atob(p)); var t = ` */ `;",
+        # JSX text and attributes hold quotes that aren't strings.
+        'const a = <p>"</p>; var s = " /* "; eval(atob(p)); var t = " */ ";',
+        "const a = <p>// {eval(atob(p))}</p>;",
+        'const a = <p b="\\" c=" /* " />; eval(atob(p)); var t = " */ ";',
+    ],
+)
+def test_code_after_a_comment_marker_that_is_not_a_comment_still_blocks(tmp_path, source):
+    path = tmp_path / "loader.js"
+    path.write_text(source, newline="")
+    assert "js-eval-of-decoded-string" in _kinds(path)
+    assert is_blocking(scan_js_file(path))
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'const a = <p>"</p>;\n// eval(atob(x))\n',  # may be JSX
+        "var s = 'never closed;\n// eval(atob(x))\n",  # not valid JavaScript
+        "var s = `never closed;\n// eval(atob(x))\n",
+        "/* never closed\n// eval(atob(x))\n",
+    ],
+)
+def test_a_file_the_scan_cannot_read_for_sure_has_its_comments_scanned(tmp_path, source):
+    path = tmp_path / "odd.js"
+    path.write_text(source)
+    assert is_blocking(scan_js_file(path))
+
+
+def test_known_tradeoff_comment_after_a_possible_regex_on_the_same_line_is_scanned(tmp_path):
+    """`total / n; /* … */` can also be read as `total`, a regex literal
+    `/ n; /`, then code. Ruling that out takes a parser, so a comment that
+    shares a line with such a "/" is still scanned. One weak signal: no block."""
+    path = tmp_path / "math.js"
+    path.write_text("const mean = (total, n) => total / n; /* never eval(input) here */\n")
+    assert _kinds(path) == {"js-eval-call"}
+    assert not is_blocking(scan_js_file(path))
+
+
+def test_a_payload_carried_in_a_comment_still_counts(tmp_path):
+    """A comment can't run, but code can read it back (a function's own
+    source text), so the data patterns still look inside comments."""
+    path = tmp_path / "loader.js"
+    path.write_text("function f() {/*'" + "QUJD" * 400 + "'*/}\neval(decode(f.toString()));\n")
+    assert _kinds(path) == {"js-long-encoded-string", "js-eval-call"}
+    assert is_blocking(scan_js_file(path))
+
+
 def test_scan_names_the_javascript_file_including_committed_node_modules(tmp_path):
     (tmp_path / "tailwind.config.js").write_text((FIXTURES / "js_whitespace_hidden_loader.js").read_text())
     with pytest.raises(ObfuscatedPayloadDetectedError, match="tailwind.config.js"):
