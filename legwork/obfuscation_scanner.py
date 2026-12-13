@@ -322,6 +322,8 @@ _JS_HEX_ESCAPES_RE = re.compile(r"(?:\\x[0-9a-fA-F]{2}){100,}")
 _JS_FROMCHARCODE_RE = re.compile(r"fromCharCode\s*\(\s*(?:\d+\s*,\s*){19,}\d+")
 _JS_WHITESPACE_HIDDEN_RE = re.compile(r"\S[ \t]{300,}\S")
 _JS_EVAL_RE = re.compile(r"(?<![.\w])eval\s*\(")
+# The patterns that describe code. A match inside a comment doesn't count.
+_JS_CODE_RES = (_JS_HEX_IDENT_RE, _JS_ROTATION_RE, _JS_EVAL_DECODED_RE, _JS_FROMCHARCODE_RE, _JS_EVAL_RE)
 
 _STRONG_PATTERNS |= {"js-obfuscator-hex-identifiers", "js-string-array-rotation", "js-eval-of-decoded-string"}
 
@@ -349,6 +351,156 @@ def _looks_bundled(path: Path, text: str) -> bool:
     )
 
 
+# --- Comments ---------------------------------------------------------------
+#
+# A comment can't run, so the patterns that describe code (eval, the
+# obfuscator's shapes) shouldn't count a mention inside one. A scan of 600
+# registry packages (2026-12-13) blocked exactly one, pkgxray, a security
+# scanner whose comments explain `eval(atob(x))`.
+#
+# Wrongly calling code a comment would be a way past the scan, so
+# _blank_js_comments() blanks only what is a comment on every possible
+# reading of the file, and leaves the file as it is when it can't tell:
+#   - strings, template literals (with nested ${ }) and regex literals are
+#     read as the language reads them, so "//" in a string or a URL is text;
+#   - a "/" that could be a division or the start of a regex is followed
+#     both ways, and readings that end in broken syntax are dropped (such a
+#     file doesn't run under that reading);
+#   - a file that may hold JSX is left alone: JSX text and attributes can
+#     hold quotes that aren't strings, and telling them apart needs a parser.
+
+_JS_LT = "\n\r\u2028\u2029"  # where JavaScript ends a line (and a // comment)
+_JS_LT_RE = re.compile(f"[{_JS_LT}]")
+_JS_NOT_LT_RE = re.compile(f"[^{_JS_LT}]")
+_JS_HASHBANG_RE = re.compile(f"\ufeff?#![^{_JS_LT}]*")
+# Where plain code stops being plain. Braces only matter inside `${ }`.
+# `<!--` and `-->` start a comment in a script but not in a module.
+_JS_STOP_RE = re.compile(r"""['"`/]|<!--|-->""")
+_JS_STOP_IN_TEMPLATE_RE = re.compile(r"""['"`/{}]|<!--|-->""")
+_JS_STRING_RES = {q: re.compile(rf"{q}(?:[^{q}\\\n\r]|\\(?:\r\n|[\s\S]))*{q}") for q in "'\""}
+_JS_TEMPLATE_RE = re.compile(r"(?:[^`\\$]|\\[\s\S]|\$(?!\{))*(`|\$\{)")
+# The body of a regex literal after its opening slash, up to the closing one:
+# one line, and a "/" inside [ ] doesn't close it.
+_JS_REGEX_BODY_RE = re.compile(
+    rf"(?:[^/\\\[{_JS_LT}]|\\[^{_JS_LT}]|\[(?:[^\]\\{_JS_LT}]|\\[^{_JS_LT}])*\])+/"
+)
+# Straight after one of these a "/" can only start a regex: a division needs
+# a value on its left. Anything else (a name, a number, ")", "}", "!", "+")
+# is followed both ways.
+_JS_REGEX_ONLY_AFTER = frozenset("(,=:[&|?{;")
+# Every JSX element has a closing tag (`</`) or closes itself (`/>`), with
+# only spaces or comments allowed in between.
+_JS_MAYBE_JSX_RE = re.compile(
+    r"<[\s\ufeff]*(?:/|<!--|-->)"
+    r"|/[\s\ufeff]*>"
+    rf"|(?://|<!--|-->)[^{_JS_LT}]*[{_JS_LT}][\s\ufeff]*>"
+)
+_JS_LEX_MAX_NODES = 200_000
+_JS_LEX_MAX_DEPTH = 64
+_JS_CODE, _JS_TEMPLATE = 0, 1
+
+
+def _js_lex_steps(text: str, node: tuple):
+    """Where the tokenizer can be next from `node` = (position, in code or in
+    template text, brace depth per open `${`). Yields (next node, where the
+    comment starts): the step covers the text up to the next node's position,
+    and a comment, if there is one, is the last part of it. A next node of
+    None is a clean end of file. Yielding nothing means this reading isn't
+    valid JavaScript."""
+    pos, mode, stack = node
+    if mode == _JS_TEMPLATE:
+        m = _JS_TEMPLATE_RE.match(text, pos)
+        if m:
+            yield (m.end(), _JS_CODE, stack + (0,) if m.group(1) == "${" else stack), m.end()
+        return
+    m = (_JS_STOP_IN_TEMPLATE_RE if stack else _JS_STOP_RE).search(text, pos)
+    if not m:
+        if not stack:
+            yield None, len(text)
+        return
+    i, token = m.start(), m.group()
+
+    def code(at: int, comment_from: int | None = None):
+        return (at, _JS_CODE, stack), at if comment_from is None else comment_from
+
+    def line_end() -> int:
+        end = _JS_LT_RE.search(text, i)
+        return end.start() if end else len(text)
+
+    if token in _JS_STRING_RES:
+        string = _JS_STRING_RES[token].match(text, i)
+        if string:
+            yield code(string.end())
+    elif token == "`":
+        yield (i + 1, _JS_TEMPLATE, stack), i + 1
+    elif token == "{":
+        yield (i + 1, _JS_CODE, stack[:-1] + (stack[-1] + 1,)), i + 1
+    elif token == "}":
+        if stack[-1]:
+            yield (i + 1, _JS_CODE, stack[:-1] + (stack[-1] - 1,)), i + 1
+        else:
+            yield (i + 1, _JS_TEMPLATE, stack[:-1]), i + 1
+    elif token in ("<!--", "-->"):
+        yield code(line_end(), i)
+        yield code(i + 1 if token == "<!--" else i + 3)
+    elif text.startswith("//", i):
+        yield code(line_end(), i)
+    elif text.startswith("/*", i):
+        close = text.find("*/", i + 2)
+        if close >= 0:
+            yield code(close + 2, i)
+    else:
+        regex = _JS_REGEX_BODY_RE.match(text, i + 1)
+        if regex:
+            yield code(regex.end())
+        # Only what this step itself read as code counts as "just before".
+        if text[pos:i].rstrip()[-1:] not in _JS_REGEX_ONLY_AFTER:
+            yield code(i + 1)
+
+
+def _blank_js_comments(text: str) -> str:
+    """`text` with every character that is certainly inside a comment
+    replaced by a space. Same length, same line breaks, so a match found in
+    the result is at the same place in the file. Returns `text` unchanged
+    when it can't be sure of anything."""
+    if _JS_MAYBE_JSX_RE.search(text):
+        return text
+    hashbang = _JS_HASHBANG_RE.match(text)
+    start = (hashbang.end() if hashbang else 0, _JS_CODE, ())
+    steps: dict[tuple, list] = {}
+    todo = [start]
+    while todo:
+        node = todo.pop()
+        if node in steps:
+            continue
+        if len(steps) >= _JS_LEX_MAX_NODES or len(node[2]) > _JS_LEX_MAX_DEPTH:
+            return text
+        steps[node] = list(_js_lex_steps(text, node))
+        todo.extend(nxt for nxt, _ in steps[node] if nxt is not None)
+    # Keep only readings that reach a clean end of file. Every step moves
+    # forward, so going through the nodes from the back settles each in turn.
+    reaches_end: dict[tuple, bool] = {}
+    for node in sorted(steps, key=lambda n: n[0], reverse=True):
+        reaches_end[node] = any(nxt is None or reaches_end[nxt] for nxt, _ in steps[node])
+    if not reaches_end[start]:
+        return text
+    # Mark what some surviving reading takes for code. The #! line is kept
+    # too: the operating system reads it.
+    marks = [(0, 1), (start[0], -1)]
+    for node, outs in steps.items():
+        for nxt, comment_start in outs:
+            if nxt is None or reaches_end[nxt]:
+                marks += [(node[0], 1), (comment_start, -1)]
+    out, readings, last = [], 0, 0
+    for at, delta in sorted(marks):
+        if at > last:
+            out.append(text[last:at] if readings else _JS_NOT_LT_RE.sub(" ", text[last:at]))
+            last = at
+        readings += delta
+    out.append(text[last:])
+    return "".join(out)
+
+
 def scan_js_file(path: Path) -> list[Finding]:
     return _scan_js(path)[0]
 
@@ -363,22 +515,30 @@ def _scan_js(path: Path) -> tuple[list[Finding], str | None]:
     def add(pattern: str, match: re.Match | None, detail: str) -> None:
         findings.append(Finding(path, _line_of(text, match.start()) if match else 1, pattern, detail))
 
-    hex_idents = _JS_HEX_IDENT_RE.findall(text)
+    # The patterns that describe code look at `code`, the file without its
+    # comments. The patterns that describe data or layout (a long encoded
+    # string, code pushed off-screen) look at everything: a comment can't
+    # run, but it can carry a payload that code reads back.
+    code = text
+    if any(regex.search(text) for regex in _JS_CODE_RES):
+        code = _blank_js_comments(text)
+
+    hex_idents = _JS_HEX_IDENT_RE.findall(code)
     if len(hex_idents) >= _JS_MIN_HEX_IDENTS and len(set(hex_idents)) >= _JS_MIN_DISTINCT_HEX_IDENTS:
-        add("js-obfuscator-hex-identifiers", _JS_HEX_IDENT_RE.search(text),
+        add("js-obfuscator-hex-identifiers", _JS_HEX_IDENT_RE.search(code),
             f"{len(hex_idents)} _0x… identifiers ({len(set(hex_idents))} distinct)")
-    rotation = _JS_ROTATION_RE.search(text)
-    if rotation and "parseInt(" in text and _JS_PUSH_RE.search(text) and _JS_SHIFT_RE.search(text):
+    rotation = _JS_ROTATION_RE.search(code)
+    if rotation and "parseInt(" in code and _JS_PUSH_RE.search(code) and _JS_SHIFT_RE.search(code):
         add("js-string-array-rotation", rotation, "string-array rotation loop (while(!![]) + parseInt + push/shift)")
-    for pattern, regex, detail in (
-        ("js-eval-of-decoded-string", _JS_EVAL_DECODED_RE, "eval/Function of a decoded string"),
-        ("js-long-encoded-string", _JS_B64_BLOB_RE, "base64-looking string of 1000+ chars"),
-        ("js-long-encoded-string", _JS_HEX_ESCAPES_RE, "100+ consecutive \\x escapes"),
-        ("js-fromcharcode-array", _JS_FROMCHARCODE_RE, "String.fromCharCode with 20+ numbers"),
-        ("js-whitespace-hidden-code", _JS_WHITESPACE_HIDDEN_RE, "code after 300+ spaces on one line"),
-        ("js-eval-call", _JS_EVAL_RE, "eval("),
+    for pattern, regex, detail, where in (
+        ("js-eval-of-decoded-string", _JS_EVAL_DECODED_RE, "eval/Function of a decoded string", code),
+        ("js-long-encoded-string", _JS_B64_BLOB_RE, "base64-looking string of 1000+ chars", text),
+        ("js-long-encoded-string", _JS_HEX_ESCAPES_RE, "100+ consecutive \\x escapes", text),
+        ("js-fromcharcode-array", _JS_FROMCHARCODE_RE, "String.fromCharCode with 20+ numbers", code),
+        ("js-whitespace-hidden-code", _JS_WHITESPACE_HIDDEN_RE, "code after 300+ spaces on one line", text),
+        ("js-eval-call", _JS_EVAL_RE, "eval(", code),
     ):
-        match = regex.search(text)
+        match = regex.search(where)
         if match:
             add(pattern, match, detail)
     if _looks_bundled(path, text):
