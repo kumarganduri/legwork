@@ -34,7 +34,7 @@ wheels = [
 
 [[package]]
 name = "legwork-mcp"
-version = "0.7.22"
+version = "0.7.23"
 source = { editable = "." }
 
 [package.dev-dependencies]
