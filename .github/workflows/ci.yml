@@ -27,9 +27,10 @@ jobs:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install bubblewrap (Linux sandbox)
+      # strace is for one test: the registry measurement's traced run.
+      - name: Install bubblewrap (Linux sandbox) and strace
         if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+        run: sudo apt-get update -q && sudo apt-get install -y -q bubblewrap strace
       - name: Allow user namespaces for bwrap only (the README's Ubuntu 24.04+ step)
         if: runner.os == 'Linux'
         run: |

@@ -83,7 +83,9 @@ class StdioMCPClient:
                     reply = json.loads(line)
                 except ValueError:
                     continue  # not ours to parse; a well-behaved server never does this
-                if reply.get("id") == want:
+                # A message with a method is the server asking us something
+                # (roots/list, ping). Its ids are its own and can equal ours.
+                if isinstance(reply, dict) and reply.get("id") == want and "method" not in reply:
                     return reply
 
     def notify(self, method: str, params: dict | None = None) -> None:

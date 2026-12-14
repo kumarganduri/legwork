@@ -1,0 +1,7022 @@
+{
+ "counts": {
+  "servers": 89837,
+  "servers with an npm or PyPI stdio package": 27973,
+  "of those, declaring no environment variables": 14885,
+  "distinct packages to measure": 14818,
+  "random sample measured": 600,
+  "sample seed": 20261213
+ },
+ "packages": [
+  {
+   "servers": [
+    "io.github.adamblansett/api-contract-tester"
+   ],
+   "type": "npm",
+   "identifier": "@adamblansett/api-contract-tester",
+   "version": "0.3.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "--mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.webaesbyamin/agent-receipts"
+   ],
+   "type": "npm",
+   "identifier": "@agent-receipts/mcp-server",
+   "version": "0.6.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "hk.agenticos/workspace"
+   ],
+   "type": "npm",
+   "identifier": "@agenticos-stack/workspace-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "Run local zero-signup Hong Kong workspace demo sandbox over stdio.",
+     "type": "named",
+     "name": "--demo"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "ai.agentutility/mcp-retail"
+   ],
+   "type": "npm",
+   "identifier": "@agentutility/mcp-retail",
+   "version": "0.2.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.DigitalDefiance/ts-mcp-debugger"
+   ],
+   "type": "npm",
+   "identifier": "@ai-capabilities-suite/mcp-debugger-server",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Aimino-Tech/fast-html-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@aimino/fast-html-mcp-server",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.ainecto/mcp"
+   ],
+   "type": "npm",
+   "identifier": "@ainecto/mcp",
+   "version": "0.13.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.aiscihub/cookieguard"
+   ],
+   "type": "npm",
+   "identifier": "@aiscihub/cookieguard-mcp",
+   "version": "0.5.0",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "Absolute path to your local CookieGuard JSON configuration (allowedOrigins, policy, timeoutMs).",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--config"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.aistastudio/myc"
+   ],
+   "type": "npm",
+   "identifier": "@aistastudio/myc",
+   "version": "0.3.13",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "type": "named",
+     "name": "--profile",
+     "value": "agent"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.alichherawalla/video-overlay-kit"
+   ],
+   "type": "npm",
+   "identifier": "@alichherawalla/video-overlay-kit",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.alvinindra/figma-mcp-rust"
+   ],
+   "type": "npm",
+   "identifier": "@alvinindra/figma-mcp-rust",
+   "version": "0.2.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "ai.ankimcp/anki-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@ankimcp/anki-mcp-server",
+   "version": "0.28.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.artcraft-mcp/artcraft-figcraft"
+   ],
+   "type": "npm",
+   "identifier": "@artcraft-mcp/figcraft",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "sh.asecret/asecret"
+   ],
+   "type": "npm",
+   "identifier": "@asecret/cli",
+   "version": "0.2.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.Astralchemist/matchstick"
+   ],
+   "type": "npm",
+   "identifier": "@astralchemist/matchstick",
+   "version": "0.1.0-alpha.4",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "club.atlasyield/mcp"
+   ],
+   "type": "npm",
+   "identifier": "@atlasyield/mcp",
+   "version": "0.5.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Screed369/autoza-ireland"
+   ],
+   "type": "npm",
+   "identifier": "@autoza/mcp-server",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.BackBond/agent-scan"
+   ],
+   "type": "npm",
+   "identifier": "@backbond/agent-scan",
+   "version": "0.6.3",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.maxfain/basedagents"
+   ],
+   "type": "npm",
+   "identifier": "@basedagents/mcp",
+   "version": "0.7.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.bitsbound/contract-automation"
+   ],
+   "type": "npm",
+   "identifier": "@bitsbound/mcp-server",
+   "version": "1.0.8",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.blackduck/mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@black-duck/mcp-server",
+   "version": "1.1.8",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.borealstack/proton-drive-cli-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@borealstack/proton-drive-cli-mcp",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Canonry/canonry"
+   ],
+   "type": "npm",
+   "identifier": "@canonry/canonry",
+   "version": "7.147.3",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "canonry-mcp"
+    },
+    {
+     "type": "named",
+     "name": "--stored-only"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "app.cleanor/cleanor"
+   ],
+   "type": "npm",
+   "identifier": "@cleanor/mcp",
+   "version": "0.6.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.johannesPettersson80/codesys-mcp-toolkit"
+   ],
+   "type": "npm",
+   "identifier": "@codesys/mcp-toolkit",
+   "version": "2.16.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Community-Access/accessibility-agents"
+   ],
+   "type": "npm",
+   "identifier": "@community-access/accessibility-agents-mcp",
+   "version": "7.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.deeppane/focus-space"
+   ],
+   "type": "npm",
+   "identifier": "@deeppane/mcp-server",
+   "version": "0.1.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.javierferrersb/dotworkout"
+   ],
+   "type": "npm",
+   "identifier": "@dotworkout/mcp",
+   "version": "0.8.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.dryplate/dryplate"
+   ],
+   "type": "npm",
+   "identifier": "@dryplate/mcp",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "dev.dudko/baton"
+   ],
+   "type": "npm",
+   "identifier": "@dudko.dev/baton-mcp",
+   "version": "0.2.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.murphywuwu/easysociable-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@easysociable/cli",
+   "version": "0.1.46",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "type": "positional",
+     "value": "serve"
+    },
+    {
+     "type": "named",
+     "name": "--transport",
+     "value": "stdio"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.email-love/email-love-sdk"
+   ],
+   "type": "npm",
+   "identifier": "@email-love/cli",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.erikirby/brand-monitor"
+   ],
+   "type": "npm",
+   "identifier": "@erikirby/brand-monitor",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "dev.fentz.envcp/envcp"
+   ],
+   "type": "npm",
+   "identifier": "@fentz26/envcp",
+   "version": "1.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.forgemeshlabs/x402-scan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@forgemeshlabs/x402-scan-mcp",
+   "version": "0.1.9",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "services.gera/mcp-gera-clinic"
+   ],
+   "type": "npm",
+   "identifier": "@gera-services/mcp-gera-clinic",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.GuardBee/memory-poisoning-scanner"
+   ],
+   "type": "npm",
+   "identifier": "@guardbee/mcp-memory-poisoning-scanner",
+   "version": "0.3.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.4hmetuyar/security-proxy"
+   ],
+   "type": "npm",
+   "identifier": "@guardbee/mcp-security-proxy",
+   "version": "1.4.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.4hmetuyar/ssl-inspector"
+   ],
+   "type": "npm",
+   "identifier": "@guardbee/mcp-ssl-inspector",
+   "version": "0.2.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.GuardBee/ssl-inspector"
+   ],
+   "type": "npm",
+   "identifier": "@guardbee/mcp-ssl-inspector",
+   "version": "0.5.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.IgniteUI/mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@igniteui/mcp-server",
+   "version": "16.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.illodev/workfile"
+   ],
+   "type": "npm",
+   "identifier": "@illodev/workfile",
+   "version": "0.13.2",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "Starts the stdio MCP server.",
+     "isRequired": true,
+     "type": "positional",
+     "value": "mcp",
+     "valueHint": "mcp"
+    },
+    {
+     "description": "Workspace root. Defaults to the working directory, searching upwards for .project/.",
+     "type": "named",
+     "name": "--root"
+    },
+    {
+     "description": "Serves the read tools only, refusing every mutation.",
+     "type": "named",
+     "name": "--read-only"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.Immersive-Media-Technologies/premiere-mcp-imt"
+   ],
+   "type": "npm",
+   "identifier": "@immersive-media-technologies/premiere-mcp-imt",
+   "version": "1.3.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.issuecapture/mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@issuecapture/mcp-server",
+   "version": "1.0.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.siddik-web/helix-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@joomshaper/helix-mcp-server",
+   "version": "1.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.JovieInc/jovie"
+   ],
+   "type": "npm",
+   "identifier": "@jovie/cli",
+   "version": "26.12.8",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.keyrook/passhold"
+   ],
+   "type": "npm",
+   "identifier": "@keyrook/passhold-cli",
+   "version": "0.6.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.Kind-ling/twig"
+   ],
+   "type": "npm",
+   "identifier": "@kind-ling/twig",
+   "version": "0.4.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.KryptosAI/mcp-seatbelt"
+   ],
+   "type": "npm",
+   "identifier": "@kryptosai/mcp-seatbelt",
+   "version": "0.7.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.werkbank-tools/werkbank-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@ksystemnotifications/werkbank-mcp",
+   "version": "0.5.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "dev.kurlo/kurlo"
+   ],
+   "type": "npm",
+   "identifier": "@kurlo/cli",
+   "version": "3.3.2",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Path to a Kurlo YAML workspace. Leave it empty to serve the workspace the Kurlo app has open.",
+     "type": "positional",
+     "valueHint": "workspace"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.eduardoabreu81/livewiki"
+   ],
+   "type": "npm",
+   "identifier": "@livewiki/mcp",
+   "version": "0.3.4",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "Path to the repository whose wiki should be served.",
+     "isRequired": true,
+     "format": "filepath",
+     "placeholder": "/path/to/repo",
+     "type": "named",
+     "name": "--repo"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.luaward/mcp"
+   ],
+   "type": "npm",
+   "identifier": "@luaward/mcp",
+   "version": "0.3.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.lulzasaur9192/marketplace-search"
+   ],
+   "type": "npm",
+   "identifier": "@lulzasaur9192/marketplace-search-mcp",
+   "version": "2.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Lyellr88/buddy-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@lyellr88/buddy-mcp",
+   "version": "1.4.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.matematicsolutions/mcp-isap"
+   ],
+   "type": "npm",
+   "identifier": "@matematicsolutions/mcp-isap",
+   "version": "1.4.2",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ermoluk/mcp-warden"
+   ],
+   "type": "npm",
+   "identifier": "@mcp-warden/cli",
+   "version": "0.6.2",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.mcpassure/mcp-anvisa-bulario"
+   ],
+   "type": "npm",
+   "identifier": "@mcpassure/mcp-anvisa-bulario",
+   "version": "2.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mectrojohnny/raro-cua"
+   ],
+   "type": "npm",
+   "identifier": "@mectro/raro-cua",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.meloduo/meloduo"
+   ],
+   "type": "npm",
+   "identifier": "@meloduo/mcp",
+   "version": "0.4.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mpmcgowen/metricui"
+   ],
+   "type": "npm",
+   "identifier": "@metricui/mcp-server",
+   "version": "0.2.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/68000-assembly-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/68000-assembly-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/admissions-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/admissions-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/admissions-planner-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/admissions-planner-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/adsbdb-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/adsbdb-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/aiken-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/aiken-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/alpine-abuild-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/alpine-abuild-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/asl-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/asl-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/aspectj-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/aspectj-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/asvab-study-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/asvab-study-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/asvab-study-tracker-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/asvab-study-tracker-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/attendance-checklist-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/attendance-checklist-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/autoit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/autoit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/awk-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/awk-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/band-rehearse-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/band-rehearse-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/bar-mitzvah-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/bar-mitzvah-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/barber-chair-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/barber-chair-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/base58-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/base58-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/bigcommerce-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/bigcommerce-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/birding-bird-bath-care-index-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/birding-bird-bath-care-index-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/birding-bird-bath-care-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/birding-bird-bath-care-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/bitwarden-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/bitwarden-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/bluespec-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/bluespec-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/board-games-game-shelf-audit-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/board-games-game-shelf-audit-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/board-games-game-shelf-audit-track-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/board-games-game-shelf-audit-track-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/board-games-party-game-stack-track-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/board-games-party-game-stack-track-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/board-games-rule-teach-script-index-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/board-games-rule-teach-script-index-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/boy-scouts-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/boy-scouts-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/brainrot-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/brainrot-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/bridges-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/bridges-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cable-label-kit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cable-label-kit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cairo-zero-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cairo-zero-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/carseats-fit-by-age-stage-track-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/carseats-fit-by-age-stage-track-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/carseats-travel-seat-pick-check-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/carseats-travel-seat-pick-check-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/caulk-line-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/caulk-line-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cave-pack-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cave-pack-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/child-custody-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/child-custody-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/clam-dig-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/clam-dig-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cnn-news-digest-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cnn-news-digest-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/codeowners-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/codeowners-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/coldfusion-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/coldfusion-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cql-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cql-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/crt-sh-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/crt-sh-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/crypttab-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/crypttab-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/csharp-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/csharp-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cve-circl-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cve-circl-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cypher-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cypher-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/debt-snowball-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/debt-snowball-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/defillama-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/defillama-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/dhl-tracking-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/dhl-tracking-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/dorm-life-checklist-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/dorm-life-checklist-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ear-train-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/ear-train-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ear-train-tracker-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/ear-train-tracker-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ecl-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/ecl-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/electrical-diy-led-retrofit-plan-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/electrical-diy-led-retrofit-plan-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/fantom-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/fantom-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/fire-truck-party-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/fire-truck-party-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/focaccia-dimple-timing-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/focaccia-dimple-timing-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/food-waste-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/food-waste-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/freelancing-invoice-terms-net-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/freelancing-invoice-terms-net-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/freelancing-rate-setting-math-check-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/freelancing-rate-setting-math-check-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/front-load-smell-fix-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/front-load-smell-fix-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/game-film-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/game-film-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/gentoo-ebuild-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/gentoo-ebuild-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/gff3-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/gff3-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/gmat-prep-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/gmat-prep-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/grease-trap-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/grease-trap-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/hacker-news-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/hacker-news-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/hand-cream-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/hand-cream-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/home-depot-tool-rental-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/home-depot-tool-rental-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/hyperx-mic-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/hyperx-mic-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/inform7-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/inform7-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ini-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/ini-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/interviews-salary-ask-script-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/interviews-salary-ask-script-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/interviews-thank-you-note-send-index-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/interviews-thank-you-note-send-index-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/invoicing-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/invoicing-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/jsdelivr-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/jsdelivr-mcp",
+   "version": "1.0.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/k9-unit-guide-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/k9-unit-guide-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/knit-gauge-calc-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/knit-gauge-calc-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/lesson-plan-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/lesson-plan-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/libraries-card-signup-visit-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/libraries-card-signup-visit-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/libraries-holds-list-queue-check-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/libraries-holds-list-queue-check-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/libraries-summer-reading-log-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/libraries-summer-reading-log-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/lobster-gauge-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/lobster-gauge-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/locale-format-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/locale-format-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/logitech-keyboard-picker-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/logitech-keyboard-picker-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/london-rain-gear-kit-track-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/london-rain-gear-kit-track-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/lsl-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/lsl-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/makita-drill-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/makita-drill-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/matcha-whisk-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/matcha-whisk-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/meal-train-schedule-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/meal-train-schedule-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/metapost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/metapost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/mill-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/mill-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/minecraft-server-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/minecraft-server-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/mls-score-tracker-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/mls-score-tracker-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/motoko-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/motoko-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/move-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/move-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/moving-diy-furniture-wrap-pads-index-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/moving-diy-furniture-wrap-pads-index-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/moving-diy-stair-carry-plan-index-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/moving-diy-stair-carry-plan-index-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/moving-diy-truck-size-estimate-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/moving-diy-truck-size-estimate-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/moving-diy-utility-transfer-dates-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/moving-diy-utility-transfer-dates-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/music-studio-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/music-studio-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/newlisp-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/newlisp-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/nhl-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/nhl-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/no-show-track-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/no-show-track-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/notary-exam-prep-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/notary-exam-prep-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/npc-dialogue-bank-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/npc-dialogue-bank-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/opendota-api-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/opendota-api-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/overhead-press-path-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/overhead-press-path-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/painting-home-paint-disposal-drop-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/painting-home-paint-disposal-drop-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/parrot-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/parrot-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/passport-renew-tracker-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/passport-renew-tracker-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/patio-slab-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/patio-slab-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/permit-pull-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/permit-pull-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/pest-control-pantry-moth-trap-sim-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/pest-control-pantry-moth-trap-sim-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/pharo-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/pharo-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/photo-shot-list-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/photo-shot-list-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/plant-sitter-note-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/plant-sitter-note-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/playgrounds-meetup-plan-saturday-match-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/playgrounds-meetup-plan-saturday-match-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/playgrounds-surface-check-mulch-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/playgrounds-surface-check-mulch-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/plumbing-diy-toilet-flapper-swap-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/plumbing-diy-toilet-flapper-swap-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/plumbing-diy-toilet-flapper-swap-sim-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/plumbing-diy-toilet-flapper-swap-sim-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/prompt-test-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/prompt-test-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/quartus-simulation-ip-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/quartus-simulation-ip-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/rail-infrastructure-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/rail-infrastructure-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/referee-log-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/referee-log-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/resumes-bullet-verb-bank-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/resumes-bullet-verb-bank-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/roth-ira-ladder-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/roth-ira-ladder-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/router-bit-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/router-bit-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/salt-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/salt-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/seattle-rain-gear-kit-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/seattle-rain-gear-kit-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/sewing-bobbin-tension-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/sewing-bobbin-tension-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ski-lesson-finder-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/ski-lesson-finder-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/snomed-ct-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/snomed-ct-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/solana-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/solana-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/sonos-setup-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/sonos-setup-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/soup-kitchen-rota-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/soup-kitchen-rota-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/stargazing-moon-phase-log-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/stargazing-moon-phase-log-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/steam-mop-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/steam-mop-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/storm-drain-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/storm-drain-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/tailgate-pack-list-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/tailgate-pack-list-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/textgrid-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/textgrid-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/tmdb-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/tmdb-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/toilet-flapper-fix-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/toilet-flapper-fix-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/toy-hauler-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/toy-hauler-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/truck-camper-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/truck-camper-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/tutoring-phonics-drill-deck-track-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/tutoring-phonics-drill-deck-track-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/tutoring-progress-notes-share-sim-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/tutoring-progress-notes-share-sim-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/udon-broth-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/udon-broth-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ukparliament-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/ukparliament-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/unified-parallel-c-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/unified-parallel-c-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/unrealscript-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/unrealscript-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/upf-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/upf-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/valve-data-format-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/valve-data-format-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/visual-basic-net-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/visual-basic-net-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/woodworking-lumber-buying-guide-sim-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/woodworking-lumber-buying-guide-sim-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/xcompose-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/xcompose-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/zonnon-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/zonnon-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.3121n/kartverket-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@nor-data/kartverket-mcp",
+   "version": "0.5.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.normahubcc/1c-copilot"
+   ],
+   "type": "npm",
+   "identifier": "@normahub/1c-copilot-mcp",
+   "version": "2.0.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.nowline/nowline"
+   ],
+   "type": "npm",
+   "identifier": "@nowline/mcp",
+   "version": "0.15.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.MinaProtocol/mina-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@o1-labs/mina-mcp-server",
+   "version": "0.7.3",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "description": "Operating mode: live | tutorial | snapshot",
+     "type": "named",
+     "name": "--mode",
+     "value": "live"
+    },
+    {
+     "description": "Public network for live mode: devnet | mainnet | mesa | mesa-mut",
+     "type": "named",
+     "name": "--network",
+     "value": "devnet"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.p-l-ta/calendar-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@p-l-ta/calendar-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.palveron/mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@palveron/mcp-server",
+   "version": "1.0.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "dev.prismism/mcp"
+   ],
+   "type": "npm",
+   "identifier": "@prismism/mcp-server",
+   "version": "0.2.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.putervision/world-model-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@putervision/world-model-mcp",
+   "version": "0.6.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.jmshinhwa/dotnet-eol-support-gate"
+   ],
+   "type": "npm",
+   "identifier": "@readystack/dotnet-eol-support-gate",
+   "version": "1.0.4",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "run as an MCP server (stdio)",
+     "type": "positional",
+     "value": "--mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.jmshinhwa/dsfinv-k-export-lint"
+   ],
+   "type": "npm",
+   "identifier": "@readystack/dsfinv-k-export-lint",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "run as an MCP server (stdio)",
+     "type": "positional",
+     "value": "--mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.jmshinhwa/robots-txt-ai-crawler-audit"
+   ],
+   "type": "npm",
+   "identifier": "@readystack/robots-txt-ai-crawler-audit",
+   "version": "0.1.3",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "run as an MCP server (stdio)",
+     "type": "positional",
+     "value": "--mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.jmshinhwa/weiterbildung-foerderquote-lint"
+   ],
+   "type": "npm",
+   "identifier": "@readystack/weiterbildung-foerderquote-lint",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "run as an MCP server (stdio)",
+     "type": "positional",
+     "value": "--mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.jmshinhwa/wp-plugin-review-gate"
+   ],
+   "type": "npm",
+   "identifier": "@readystack/wp-plugin-review-gate",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "run as an MCP server (stdio)",
+     "type": "positional",
+     "value": "--mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.majiayu000/remem"
+   ],
+   "type": "npm",
+   "identifier": "@remem-ai/remem",
+   "version": "0.7.18",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/actionpin"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/actionpin",
+   "version": "0.1.8",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/alephtext"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/alephtext",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/awarddelta"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/awarddelta",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/branchmap"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/branchmap",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/breedfind"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/breedfind",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/cachemiss"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/cachemiss",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/calendarport"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/calendarport",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/commitcheck"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/commitcheck",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/deadpath"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/deadpath",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/depguard"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/depguard",
+   "version": "0.4.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/docketpeek"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/docketpeek",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/eagleplans"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/eagleplans",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/exitprobe"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/exitprobe",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/foldrates"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/foldrates",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/freelookup"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/freelookup",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/gadgetguide"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/gadgetguide",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/gatefile"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/gatefile",
+   "version": "0.1.4",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/grouppulse"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/grouppulse",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/guestledger"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/guestledger",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/hangulport"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/hangulport",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/imgpage"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/imgpage",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/jevprofile"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/jevprofile",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/lawclause"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/lawclause",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/litebase"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/litebase",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/localmodels"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/localmodels",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/loglens"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/loglens",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/mathpack"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/mathpack",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/meetrecord"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/meetrecord",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/memeport"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/memeport",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/parallelmap"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/parallelmap",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/partfits"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/partfits",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/pipearea"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/pipearea",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/planpicker"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/planpicker",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/propfirms"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/propfirms",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/receiptchain"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/receiptchain",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/redactpdf"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/redactpdf",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/reflectmap"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/reflectmap",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/shopdata"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/shopdata",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/siteguide"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/siteguide",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/tabletimes"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/tabletimes",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/technews-port"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/technews-port",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/traplens"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/traplens",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/tunecatalog"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/tunecatalog",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/visafacts"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/visafacts",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.RitualDev-Lab/fineprint"
+   ],
+   "type": "npm",
+   "identifier": "@ritualdev-lab/fineprint",
+   "version": "1.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.RitualDev-Lab/skillprism"
+   ],
+   "type": "npm",
+   "identifier": "@ritualdev-lab/skillprism",
+   "version": "1.2.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.rotifer-protocol/mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@rotifer/mcp-server",
+   "version": "0.20.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Samarth-23-eng/india-mcp-gst"
+   ],
+   "type": "npm",
+   "identifier": "@samarth-23-eng/india-mcp",
+   "version": "1.0.7",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.sarath-451/tomcat"
+   ],
+   "type": "npm",
+   "identifier": "@sarath-451/tomcat-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.viosca/schemanix"
+   ],
+   "type": "npm",
+   "identifier": "@schemanix/mcp",
+   "version": "0.6.5",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.scopeblind/verify-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@scopeblind/verify-mcp",
+   "version": "0.1.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.sethclawd-prog/schemaguard"
+   ],
+   "type": "npm",
+   "identifier": "@sethclawd/schemaguard",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ericm1018/skillfm-llm-cost-optimizer-openai-anthropic-usage"
+   ],
+   "type": "npm",
+   "identifier": "@skillfm/llm-cost-optimizer-mcp",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Softeria/ms-365-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@softeria/ms-365-mcp-server",
+   "version": "0.205.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Sreelal727/mcpwatch"
+   ],
+   "type": "npm",
+   "identifier": "@sreelal727/mcpwatch",
+   "version": "0.4.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.sriinnu/tokmeter"
+   ],
+   "type": "npm",
+   "identifier": "@sriinnu/tokmeter-mcp",
+   "version": "1.29.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "description": "Run the MCP server over stdio. The package's default command starts the live terminal UI instead, so this argument is required.",
+     "type": "positional",
+     "value": "serve",
+     "valueHint": "serve"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.mcp-tool-shop-org/storyboard-os"
+   ],
+   "type": "npm",
+   "identifier": "@storyboard-os/mcp",
+   "version": "1.6.0",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "Directory confining all storyboard pack reads and optional writes (defaults to cwd).",
+     "type": "named",
+     "name": "--workspace"
+    },
+    {
+     "description": "Enable writing handoffs, compiled artifacts, new packs, and .storyboard-patch.json files.",
+     "type": "named",
+     "name": "--allow-write"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.benediktgirz/storylenses"
+   ],
+   "type": "npm",
+   "identifier": "@storylenses/mcp-server",
+   "version": "0.1.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "ai.testiv/mcp"
+   ],
+   "type": "npm",
+   "identifier": "@testivai/mcp",
+   "version": "0.9.5",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.chutingyean/agent-cockpit"
+   ],
+   "type": "npm",
+   "identifier": "@tingyen/agent-cockpit",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.stevecrates489-commits/tokcalc"
+   ],
+   "type": "npm",
+   "identifier": "@tokcalc/mcp-server",
+   "version": "0.3.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.travisbergen2/second-brain"
+   ],
+   "type": "npm",
+   "identifier": "@travisbergen2/second-brain-mcp",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "description": "Absolute path to the Obsidian vault (or any folder of .md notes).",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--vault",
+     "valueHint": "/absolute/path/to/YourVault"
+    },
+    {
+     "description": "Optional override of the folder allowlist (comma-separated, relative to the vault). Normally omitted: the server follows the Explicit Formula Obsidian plugin's 'Folders the loop may read' setting live. Without either, all reads are off.",
+     "type": "named",
+     "name": "--allow",
+     "valueHint": "notes,projects"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.hrpering/vira"
+   ],
+   "type": "npm",
+   "identifier": "@tryvira/mcp",
+   "version": "0.1.76",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.malamutemayhem/amber"
+   ],
+   "type": "npm",
+   "identifier": "@unclick/amber-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.malamutemayhem/restcountries"
+   ],
+   "type": "npm",
+   "identifier": "@unclick/restcountries-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.clm-cloud-solutions/uptimebolt-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@uptimebolt/mcp-server",
+   "version": "1.0.7",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ura-tools/changelogai"
+   ],
+   "type": "npm",
+   "identifier": "@ura-dev/changelogai",
+   "version": "1.1.3",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "valueHint": "changelogai-mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.UseJunior/safe-docx"
+   ],
+   "type": "npm",
+   "identifier": "@usejunior/safe-docx",
+   "version": "0.27.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.namtran/diskcleankit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@vannamtran/diskcleankit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.vargov3-spec/vargov-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@vargov/mcp",
+   "version": "0.3.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.verygoodplugins/mcp-edd"
+   ],
+   "type": "npm",
+   "identifier": "@verygoodplugins/mcp-edd",
+   "version": "1.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.verygoodplugins/mcp-local-wp"
+   ],
+   "type": "npm",
+   "identifier": "@verygoodplugins/mcp-local-wp",
+   "version": "2.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "world.wheelofheaven.mcp/corpus"
+   ],
+   "type": "npm",
+   "identifier": "@wheelofheaven/mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "ai.workpods/local-seo"
+   ],
+   "type": "npm",
+   "identifier": "@workpods/local-seo",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.xiaoxuzhu303-prog/harmony-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@yujiamei/harmony-mcp",
+   "version": "0.4.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.zenitheditor/zenith"
+   ],
+   "type": "npm",
+   "identifier": "@zenitheditor/zenith-mcp",
+   "version": "0.0.8",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.rxolve/zpup"
+   ],
+   "type": "npm",
+   "identifier": "@zpup/mcp",
+   "version": "0.7.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.perceivable/a11yscope"
+   ],
+   "type": "npm",
+   "identifier": "a11yscope-mcp",
+   "version": "0.3.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.rxthlessbeats/agent-cowork-memory"
+   ],
+   "type": "npm",
+   "identifier": "agent-cowork-memory",
+   "version": "0.3.2",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.joeyg6393/agentbreakwatch-mcp"
+   ],
+   "type": "npm",
+   "identifier": "agentbreakwatch-mcp",
+   "version": "1.2.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Aelethion/agentsocks"
+   ],
+   "type": "npm",
+   "identifier": "agentsocks",
+   "version": "0.4.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Which agent runs this server: claude for Claude Code, codex for Codex CLI.",
+     "isRequired": true,
+     "default": "claude",
+     "choices": [
+      "claude",
+      "codex"
+     ],
+     "type": "named",
+     "name": "--host"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.Shoberman2/aitokenmaxxing"
+   ],
+   "type": "npm",
+   "identifier": "aitokenmaxxing",
+   "version": "0.2.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.uriva/alice-and-bot"
+   ],
+   "type": "npm",
+   "identifier": "alice-and-bot-mcp",
+   "version": "1.0.114",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Alvi97/angular-signal-forms-migration-mcp"
+   ],
+   "type": "npm",
+   "identifier": "angular-signal-forms-migration-mcp",
+   "version": "0.9.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.nailuoGG/anki-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "anki-mcp-server",
+   "version": "0.1.8",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.AdityaaaTiwari/anvil"
+   ],
+   "type": "npm",
+   "identifier": "anvil-engineering-workbench",
+   "version": "2.6.1",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "type": "positional",
+     "value": "start"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.smoke711711/ashfields-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "ashfields-mcp-server",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.A7OM-AI/atom-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "atom-mcp-server",
+   "version": "1.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Tlalvarez/auxiliar-mcp"
+   ],
+   "type": "npm",
+   "identifier": "auxiliar-mcp",
+   "version": "0.22.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.yan0lovesha/hiring-intent-mcp"
+   ],
+   "type": "npm",
+   "identifier": "b2b-hiring-intent-mcp",
+   "version": "1.6.2",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.BamaCharanChhandogi/blogcaster-mcp"
+   ],
+   "type": "npm",
+   "identifier": "blogcaster-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.AnonymousOnyx22/brightspace-d2l-mcp"
+   ],
+   "type": "npm",
+   "identifier": "brightspace-d2l-mcp",
+   "version": "1.4.8",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.tresor4k/calcuris-mcp"
+   ],
+   "type": "npm",
+   "identifier": "calcuris-mcp",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cdnjs-mcp"
+   ],
+   "type": "npm",
+   "identifier": "cdnjs-mcp",
+   "version": "1.0.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ahmetkorkmaz3/checkout-test-mcp"
+   ],
+   "type": "npm",
+   "identifier": "checkout-test-mcp",
+   "version": "0.2.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "description": "Path to the checkout-test-mcp YAML config file.",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--config"
+    },
+    {
+     "description": "Path to a .env file with the secrets that the config uses.",
+     "format": "filepath",
+     "type": "named",
+     "name": "--env-file"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.sustinbebustin/citadel-mcp"
+   ],
+   "type": "npm",
+   "identifier": "citadel-mcp",
+   "version": "2.2.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Cavinooo/claude-find"
+   ],
+   "type": "npm",
+   "identifier": "claude-find",
+   "version": "0.2.5",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/codeforces-mcp"
+   ],
+   "type": "npm",
+   "identifier": "codeforces-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.6mickswagger9/compute-api-mcp"
+   ],
+   "type": "npm",
+   "identifier": "compute-api-mcp",
+   "version": "1.0.5",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.getlarkwright/computer-vitals"
+   ],
+   "type": "npm",
+   "identifier": "computer-vitals",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "ai.confs/confs-ai"
+   ],
+   "type": "npm",
+   "identifier": "confs-ai",
+   "version": "1.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.individual-app-developers-cmck/continuum-engine"
+   ],
+   "type": "npm",
+   "identifier": "continuum-engine-client",
+   "version": "1.0.8",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ogSINGH/contrast-checker-mcp"
+   ],
+   "type": "npm",
+   "identifier": "contrast-checker-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.chefcohen/corroborate-mcp"
+   ],
+   "type": "npm",
+   "identifier": "corroborate-mcp",
+   "version": "0.1.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.cortex-mem/memory"
+   ],
+   "type": "npm",
+   "identifier": "cortex-memory-mcp",
+   "version": "1.2.5",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.course-code-framework/coursecode"
+   ],
+   "type": "npm",
+   "identifier": "coursecode",
+   "version": "0.4.6",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "co.cuvo/website"
+   ],
+   "type": "npm",
+   "identifier": "cuvo-health",
+   "version": "1.0.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cyberark-mcp"
+   ],
+   "type": "npm",
+   "identifier": "cyberark-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/dailymotion-mcp"
+   ],
+   "type": "npm",
+   "identifier": "dailymotion-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.15998194110/delta-witness"
+   ],
+   "type": "npm",
+   "identifier": "delta-witness-mcp",
+   "version": "0.7.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/demozoo-mcp"
+   ],
+   "type": "npm",
+   "identifier": "demozoo-mcp",
+   "version": "1.0.5",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.DHEBP/dero-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "dero-mcp-server",
+   "version": "0.6.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "you.devs/devs-you-mcp"
+   ],
+   "type": "npm",
+   "identifier": "devs-you-mcp",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.devx-agent/repo-run-check"
+   ],
+   "type": "npm",
+   "identifier": "devx-repo-check",
+   "version": "1.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/directus-mcp"
+   ],
+   "type": "npm",
+   "identifier": "directus-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.afsozer/doktor-mcp"
+   ],
+   "type": "npm",
+   "identifier": "doktor-mcp",
+   "version": "0.59.2",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.V0val0x/droidpath"
+   ],
+   "type": "npm",
+   "identifier": "droidpath",
+   "version": "2.5.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.ahmedvnabil/egypt-research"
+   ],
+   "type": "npm",
+   "identifier": "egypt-research-mcp",
+   "version": "1.2.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.OsamaHassouna/email-playbook-mcp"
+   ],
+   "type": "npm",
+   "identifier": "email-playbook-mcp",
+   "version": "0.8.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.FredAGVdd/eo-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "eo-audit-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ZUHcYa/eu-food-regulatory"
+   ],
+   "type": "npm",
+   "identifier": "eu-food-regulatory-mcp",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.himanshusaleria/events-mcp"
+   ],
+   "type": "npm",
+   "identifier": "events-mcp",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.arminazimi/evergreen"
+   ],
+   "type": "npm",
+   "identifier": "evergreen-deprecation",
+   "version": "0.7.3",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.L00PLeGeNd/facadec"
+   ],
+   "type": "npm",
+   "identifier": "facadec",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "Start the MCP stdio server",
+     "type": "positional",
+     "value": "serve"
+    },
+    {
+     "description": "Path to facadec config JSON",
+     "isRequired": true,
+     "format": "string",
+     "type": "named",
+     "name": "--config"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.pedrozapatadev/facturas-inbox-mcp"
+   ],
+   "type": "npm",
+   "identifier": "facturas-inbox-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "Folder of PDF/TXT documents the server may read. Use --demo instead for the bundled sample inbox.",
+     "isRequired": true,
+     "type": "positional",
+     "valueHint": "folder"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.LBarimi/failtrace"
+   ],
+   "type": "npm",
+   "identifier": "failtrace",
+   "version": "1.5.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Absolute path to the project being investigated",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--cwd"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.fpavia111-creator/fairhaul-broker-settlements"
+   ],
+   "type": "npm",
+   "identifier": "fairhaul-broker-settlements",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Folder holding the exports this agent may read and write (it cannot reach outside it)",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--root",
+     "valueHint": "exports_folder"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.fpavia111-creator/fairhaul-freight-accruals"
+   ],
+   "type": "npm",
+   "identifier": "fairhaul-freight-accruals",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Folder holding the exports this agent may read and write (it cannot reach outside it)",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--root",
+     "valueHint": "exports_folder"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.fpavia111-creator/fairshop-nexus-thresholds"
+   ],
+   "type": "npm",
+   "identifier": "fairshop-nexus-thresholds",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Folder holding the exports this agent may read and write (it cannot reach outside it)",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--root",
+     "valueHint": "exports_folder"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "app.galaxymovies/mcp"
+   ],
+   "type": "npm",
+   "identifier": "galaxymovies-mcp",
+   "version": "1.0.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/genderize-mcp"
+   ],
+   "type": "npm",
+   "identifier": "genderize-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.shufflethis/geo-tool-check"
+   ],
+   "type": "npm",
+   "identifier": "geo-tool-check",
+   "version": "1.0.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "--mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "com.getmattered/getmattered"
+   ],
+   "type": "npm",
+   "identifier": "getmattered-mcp",
+   "version": "1.28.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.avivgerz-hue/ghost-qa"
+   ],
+   "type": "npm",
+   "identifier": "ghost-qa",
+   "version": "2.1.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.knowledgepa3/gia-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "gia-mcp-server",
+   "version": "0.4.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "cc.gifcompressor/gif-compressor"
+   ],
+   "type": "npm",
+   "identifier": "gif-compressor-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.gpavan1992/globalpulse-mcp"
+   ],
+   "type": "npm",
+   "identifier": "globalpulse-mcp-server",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/gocardless-mcp"
+   ],
+   "type": "npm",
+   "identifier": "gocardless-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.xianguoGou/h5-devtools-mcp"
+   ],
+   "type": "npm",
+   "identifier": "h5-devtools-mcp",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ksimback/hermes-atlas-mcp"
+   ],
+   "type": "npm",
+   "identifier": "hermes-atlas-mcp",
+   "version": "0.2.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/hikingproject-mcp"
+   ],
+   "type": "npm",
+   "identifier": "hikingproject-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.KaanKaya17/importprobe"
+   ],
+   "type": "npm",
+   "identifier": "importprobe",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.amehiny/invoice-generator"
+   ],
+   "type": "npm",
+   "identifier": "invoice-generator-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ryudi84/ip-calc-mcp"
+   ],
+   "type": "npm",
+   "identifier": "ip-calc-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ipinfo-mcp"
+   ],
+   "type": "npm",
+   "identifier": "ipinfo-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.jobyap/jobs"
+   ],
+   "type": "npm",
+   "identifier": "jobyap-mcp",
+   "version": "1.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.yabooung/jp-law-mcp"
+   ],
+   "type": "npm",
+   "identifier": "jp-law-mcp",
+   "version": "0.4.20261211",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.headlessherm-creator/json-mender-mcp"
+   ],
+   "type": "npm",
+   "identifier": "json-mender-mcp",
+   "version": "0.2.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.keepmacawake/mcp"
+   ],
+   "type": "npm",
+   "identifier": "keepmacawake-mcp",
+   "version": "1.0.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.aarifmms/keyblind"
+   ],
+   "type": "npm",
+   "identifier": "keyblind",
+   "version": "0.8.8",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "start"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "dev.kodza/kodza"
+   ],
+   "type": "npm",
+   "identifier": "kodza-mcp",
+   "version": "0.1.12",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "dev.krusch/krusch-context-mcp"
+   ],
+   "type": "npm",
+   "identifier": "krusch-context-mcp",
+   "version": "2.0.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/kucoin-mcp"
+   ],
+   "type": "npm",
+   "identifier": "kucoin-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.levelsofself/self-awareness-game"
+   ],
+   "type": "npm",
+   "identifier": "levels-of-self-mcp-server",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ZoeLinUTS/magictex"
+   ],
+   "type": "npm",
+   "identifier": "magictex-mcp",
+   "version": "0.1.10",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Wolfe-Jam/mcp-better"
+   ],
+   "type": "npm",
+   "identifier": "mcp-better",
+   "version": "0.9.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.maxanatsko/mcp-engine"
+   ],
+   "type": "npm",
+   "identifier": "mcp-engine",
+   "version": "3.9.119",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.anilloutombam/mcp-failure-lab"
+   ],
+   "type": "npm",
+   "identifier": "mcp-failure-lab",
+   "version": "0.14.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ryudi84/mcp"
+   ],
+   "type": "npm",
+   "identifier": "mcp-forge-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.pijusz/mcp-gads"
+   ],
+   "type": "npm",
+   "identifier": "mcp-gads",
+   "version": "0.5.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.webmoleai/mcp-license-audit"
+   ],
+   "type": "npm",
+   "identifier": "mcp-license-audit",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.levelsofself/nervous-system"
+   ],
+   "type": "npm",
+   "identifier": "mcp-nervous-system",
+   "version": "1.12.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Edge-Echo/mcp-netassist"
+   ],
+   "type": "npm",
+   "identifier": "mcp-netassist",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Hug0x0/mcp-reunion"
+   ],
+   "type": "npm",
+   "identifier": "mcp-reunion",
+   "version": "1.4.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.parfica/fragrances"
+   ],
+   "type": "npm",
+   "identifier": "mcp-server-parfica",
+   "version": "1.0.2",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.lennney/mcp-slim-guard"
+   ],
+   "type": "npm",
+   "identifier": "mcp-slim-guard",
+   "version": "0.1.1-alpha.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.AKzar1el/mcp-web-validator"
+   ],
+   "type": "npm",
+   "identifier": "mcp-web-validator",
+   "version": "1.3.58",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.louis49/melchizedek"
+   ],
+   "type": "npm",
+   "identifier": "melchizedek",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.nanafy/memhole"
+   ],
+   "type": "npm",
+   "identifier": "memhole",
+   "version": "1.11.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.camgitt/memoir"
+   ],
+   "type": "npm",
+   "identifier": "memoir-cli",
+   "version": "3.17.6",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.carloshpdoc/memorydetective"
+   ],
+   "type": "npm",
+   "identifier": "memorydetective",
+   "version": "1.18.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.tci-nebula/mermaid-render-mcp"
+   ],
+   "type": "npm",
+   "identifier": "mermaid-render-mcp",
+   "version": "1.3.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.pitfa19/mozak"
+   ],
+   "type": "npm",
+   "identifier": "mozak",
+   "version": "0.4.5",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mozak-mcp"
+    },
+    {
+     "description": "Absolute path to your mozak-inventory.json, the file that lists the projects mozak may read.",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--config",
+     "valueHint": "inventory_path"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.OrtaMarco/mx-fiscal-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "mx-fiscal-mcp-server",
+   "version": "1.1.3",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ellmos-ai/n8n-manager-mcp"
+   ],
+   "type": "npm",
+   "identifier": "n8n-manager-mcp",
+   "version": "0.1.21",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.xucheng2024/natalchartlab"
+   ],
+   "type": "npm",
+   "identifier": "natalchartlab-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.SpicyRiceCakes/nelly-elephant-mcp"
+   ],
+   "type": "npm",
+   "identifier": "nelly-elephant-mcp",
+   "version": "1.0.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/netatmo-mcp"
+   ],
+   "type": "npm",
+   "identifier": "netatmo-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/neverbounce-mcp"
+   ],
+   "type": "npm",
+   "identifier": "neverbounce-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.fabkho/nuxt-i18n-mcp"
+   ],
+   "type": "npm",
+   "identifier": "nuxt-i18n-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.adipeleg/office-chart"
+   ],
+   "type": "npm",
+   "identifier": "office-chart-mcp",
+   "version": "0.1.5",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "Absolute path to an existing directory for templates and generated files.",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--workspace"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "com.only-mcp/onlymcp"
+   ],
+   "type": "npm",
+   "identifier": "onlymcp",
+   "version": "0.27.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.onefreeman1337/osf-data-marketplace"
+   ],
+   "type": "npm",
+   "identifier": "osf-data-marketplace",
+   "version": "1.0.2",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/owncloud-mcp"
+   ],
+   "type": "npm",
+   "identifier": "owncloud-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "ai.paraplex/paraplex-mcp"
+   ],
+   "type": "npm",
+   "identifier": "paraplex-mcp",
+   "version": "0.3.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ayushcmd/pare"
+   ],
+   "type": "npm",
+   "identifier": "pare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ryudi84/password-forge-mcp"
+   ],
+   "type": "npm",
+   "identifier": "password-forge-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Unique50101/permissionproof"
+   ],
+   "type": "npm",
+   "identifier": "permissionproof",
+   "version": "0.1.0-dev.1",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.adamsjack711-ux/pkgxray"
+   ],
+   "type": "npm",
+   "identifier": "pkgxray",
+   "version": "1.5.3",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp-server"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.plagiarismcheckerx/plagx-mcp"
+   ],
+   "type": "npm",
+   "identifier": "plagx-mcp",
+   "version": "1.0.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.RudrenduPaul/podcast-guest-crm"
+   ],
+   "type": "npm",
+   "identifier": "podcast-guest-crm-cli",
+   "version": "0.1.5",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp",
+     "valueHint": "subcommand"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/protondb-mcp"
+   ],
+   "type": "npm",
+   "identifier": "protondb-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/prx-mcp"
+   ],
+   "type": "npm",
+   "identifier": "prx-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.woladi/pseudonym-mcp"
+   ],
+   "type": "npm",
+   "identifier": "pseudonym-mcp",
+   "version": "0.9.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.jacklenzotti/pullpush-mcp"
+   ],
+   "type": "npm",
+   "identifier": "pullpush-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.nirholas/pump-fun-sdk"
+   ],
+   "type": "npm",
+   "identifier": "pump-fun-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ddzyx/qiuxiaoce"
+   ],
+   "type": "npm",
+   "identifier": "qiuxiaoce-mcp",
+   "version": "0.2.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.quantisnow/sec-edgar-mcp"
+   ],
+   "type": "npm",
+   "identifier": "quantisnow",
+   "version": "1.0.16",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.kota1026/quantumguard-mcp"
+   ],
+   "type": "npm",
+   "identifier": "quantumguard-mcp",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "ai.ravenmcp/raven-mcp"
+   ],
+   "type": "npm",
+   "identifier": "raven-mcp",
+   "version": "3.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.AbduljabbarBXR/release-gate-mcp"
+   ],
+   "type": "npm",
+   "identifier": "release-gate-mcp",
+   "version": "0.1.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.GillMacedo/runwaystock"
+   ],
+   "type": "npm",
+   "identifier": "runwaystock",
+   "version": "0.2.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "serve"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.screenpipe/screenpipe-mcp"
+   ],
+   "type": "npm",
+   "identifier": "screenpipe-mcp",
+   "version": "0.22.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.NarwhalThePong/seller-fees-mcp"
+   ],
+   "type": "npm",
+   "identifier": "seller-fees-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.domdomegg/shell-exec-mcp"
+   ],
+   "type": "npm",
+   "identifier": "shell-exec-mcp",
+   "version": "2.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.SiliconAINetworks/silicon-transfer-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "silicon-transfer-mcp-server",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.fegalvezg/skaut-mcp"
+   ],
+   "type": "npm",
+   "identifier": "skaut-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.jojo-labs/smart-web"
+   ],
+   "type": "npm",
+   "identifier": "smart-web-mcp",
+   "version": "1.10.19",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.antithesis/snouty"
+   ],
+   "type": "npm",
+   "identifier": "snouty",
+   "version": "0.11.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/stackexchange-mcp"
+   ],
+   "type": "npm",
+   "identifier": "stackexchange-mcp",
+   "version": "1.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/star-wars-mcp"
+   ],
+   "type": "npm",
+   "identifier": "star-wars-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.tresor4k/statetakehome-mcp"
+   ],
+   "type": "npm",
+   "identifier": "statetakehome-mcp",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.clauseo-ai/stetdoc"
+   ],
+   "type": "npm",
+   "identifier": "stetdoc",
+   "version": "0.9.6",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.TomAtAP/storymapper"
+   ],
+   "type": "npm",
+   "identifier": "storymapper",
+   "version": "1.0.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "description": "Run in MCP stdio mode",
+     "isRequired": true,
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Directory for the SQLite database (share it with the browser UI to see the same projects)",
+     "type": "named",
+     "name": "--data-dir"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.overstarry/submitnow"
+   ],
+   "type": "npm",
+   "identifier": "submitnow-mcp",
+   "version": "2.3.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.randomblocker/supercolony"
+   ],
+   "type": "npm",
+   "identifier": "supercolony-mcp",
+   "version": "0.1.8",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.artur0x0/surfcad"
+   ],
+   "type": "npm",
+   "identifier": "surfcad-mcp",
+   "version": "0.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "dev.taada/tada"
+   ],
+   "type": "npm",
+   "identifier": "tada-mcp",
+   "version": "0.1.44",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.dakai/copierparts"
+   ],
+   "type": "npm",
+   "identifier": "thecopierparts-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.yokingma/time-mcp"
+   ],
+   "type": "npm",
+   "identifier": "time-mcp",
+   "version": "1.0.6",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.aiagentpro/tokenhound"
+   ],
+   "type": "npm",
+   "identifier": "tokenhound",
+   "version": "1.0.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/treasury-rates-mcp"
+   ],
+   "type": "npm",
+   "identifier": "treasury-rates-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.davidmosiah/uap-pulse"
+   ],
+   "type": "npm",
+   "identifier": "uap-pulse",
+   "version": "0.4.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.closermethod/ugc-brief-mcp"
+   ],
+   "type": "npm",
+   "identifier": "ugc-brief-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.avivkeller/umd-mcp"
+   ],
+   "type": "npm",
+   "identifier": "umd-mcp",
+   "version": "0.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.utilvo/mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "utilvo-mcp-server",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.veridion/data"
+   ],
+   "type": "npm",
+   "identifier": "veridion-company-intelligence-mcp",
+   "version": "0.1.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/virustotal-mcp"
+   ],
+   "type": "npm",
+   "identifier": "virustotal-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.newageflyfish-max/volthq"
+   ],
+   "type": "npm",
+   "identifier": "volthq-mcp-server",
+   "version": "0.1.10",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.vweatherstation/vweatherstation"
+   ],
+   "type": "npm",
+   "identifier": "vweatherstation-mcp",
+   "version": "1.0.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/walkthrough-mcp"
+   ],
+   "type": "npm",
+   "identifier": "walkthrough-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.samrodrigues/whatsapp-export-mcp"
+   ],
+   "type": "npm",
+   "identifier": "whatsapp-export-mcp",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/wikivoyage-mcp"
+   ],
+   "type": "npm",
+   "identifier": "wikivoyage-mcp",
+   "version": "1.0.5",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.lplplp101/windows-print-mcp"
+   ],
+   "type": "npm",
+   "identifier": "windows-print-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.theserverlessdev/wsc"
+   ],
+   "type": "npm",
+   "identifier": "wsc-mcp",
+   "version": "2.2.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/wynncraft-mcp"
+   ],
+   "type": "npm",
+   "identifier": "wynncraft-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.liminalpepe/x402-codesearch-mcp"
+   ],
+   "type": "npm",
+   "identifier": "x402-codesearch-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.6mickswagger9/x402-screenshot-mcp"
+   ],
+   "type": "npm",
+   "identifier": "x402-screenshot-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.yaktool/pdf"
+   ],
+   "type": "npm",
+   "identifier": "yaktool-pdf-mcp",
+   "version": "0.7.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.gabrielmahia/afya-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "afya-mcp",
+   "version": "0.1.14",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.SinanTufekci/agent-intern"
+   ],
+   "type": "pypi",
+   "identifier": "agent-intern",
+   "version": "0.41.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.AS-XS/ai-pensieve-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "ai-pensieve-mcp",
+   "version": "0.2.0",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "description": "Absolute path to your existing, imported SQLite archive. Find it in the desktop library footer.",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "positional",
+     "valueHint": "database"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.aiarchitecturedev/aiarchitect-blog-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "aiarchitect-blog-mcp",
+   "version": "0.2.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.hamza-gouda1/asusius"
+   ],
+   "type": "pypi",
+   "identifier": "asusius",
+   "version": "0.3.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ryanduguid/aus-accounting"
+   ],
+   "type": "pypi",
+   "identifier": "aus-accounting-mcp",
+   "version": "0.15.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Golden0Voyager/auto-nutrition"
+   ],
+   "type": "pypi",
+   "identifier": "auto-nutrition-mcp",
+   "version": "1.3.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ahamdjin/automation-auditor-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "automation-auditor-mcp",
+   "version": "0.1.0",
+   "registry": "https://pypi.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "app.nothingbutalpha/backtest-auditor"
+   ],
+   "type": "pypi",
+   "identifier": "backtest-auditor",
+   "version": "0.7.0",
+   "registry": "https://pypi.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.tidybytetools/base64-lite",
+    "io.github.tidybytetools/base64-lite"
+   ],
+   "type": "pypi",
+   "identifier": "base64-lite",
+   "version": "1.0.3",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "description": "Starts the MCP server instead of the command-line tool.",
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.thekannen/battlemap-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "battlemap-mcp",
+   "version": "1.5.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Nitmi/blea"
+   ],
+   "type": "pypi",
+   "identifier": "blea",
+   "version": "0.7.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.ImDeepaksingh/bollard-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "bollard-mcp",
+   "version": "0.1.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Ezed9/mcp-bouncer"
+   ],
+   "type": "pypi",
+   "identifier": "bouncer-mcp",
+   "version": "0.1.6",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "serve"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.Brevio-Ventures/brevio-core"
+   ],
+   "type": "pypi",
+   "identifier": "brevio-core",
+   "version": "0.11.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp",
+     "valueHint": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.vhsgreed/certainlyscraped"
+   ],
+   "type": "pypi",
+   "identifier": "certainlyscraped",
+   "version": "0.4.5",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.FlowerOfFire/chengyu-coach-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "chengyu-coach-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Lukecele/citeguard-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "citeguard-mcp",
+   "version": "0.2.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.coldstack-dev/coldmemory"
+   ],
+   "type": "pypi",
+   "identifier": "coldmemory",
+   "version": "0.7.2",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "description": "Run the stdio MCP server",
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Serve your own local private store without a signing key",
+     "type": "positional",
+     "value": "--local-unsigned"
+    },
+    {
+     "description": "Serve only the memory_ask tool",
+     "type": "named",
+     "name": "--tools",
+     "value": "memory_ask"
+    },
+    {
+     "description": "ColdMemory store folder, as an absolute path (coldmemory init creates one)",
+     "isRequired": true,
+     "format": "filepath",
+     "placeholder": "/home/you/.local/share/coldmemory",
+     "type": "named",
+     "name": "--store"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.gtkcyber/compactprompt"
+   ],
+   "type": "pypi",
+   "identifier": "compactprompt",
+   "version": "0.5.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.ComplyEdge/complyedge"
+   ],
+   "type": "pypi",
+   "identifier": "complyedge",
+   "version": "0.2.27",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.cornelcroi/context-lens"
+   ],
+   "type": "pypi",
+   "identifier": "context-lens",
+   "version": "0.1.8",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.thehesiod/costco"
+   ],
+   "type": "pypi",
+   "identifier": "costco-mcp-server",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.crit-labs/crit"
+   ],
+   "type": "pypi",
+   "identifier": "crit",
+   "version": "0.17.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.d2lang/d2"
+   ],
+   "type": "pypi",
+   "identifier": "d2lang",
+   "version": "0.11.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.Jackxiaozhiren/datasentry"
+   ],
+   "type": "pypi",
+   "identifier": "datasentry-ai",
+   "version": "2.1.0",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "datasentry"
+    },
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.andrii-su/datoon"
+   ],
+   "type": "pypi",
+   "identifier": "datoon",
+   "version": "3.0.0",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.elidot007/designaround"
+   ],
+   "type": "pypi",
+   "identifier": "designaround",
+   "version": "0.1.4",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.rayklanderman/devray-datalab-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "devray-datalab-mcp",
+   "version": "0.3.4",
+   "registry": "https://pypi.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Garthnesss/elfdeckai"
+   ],
+   "type": "pypi",
+   "identifier": "elfdeckai",
+   "version": "1.1.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.gokmengokhan/endnote-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "endnote-mcp",
+   "version": "1.5.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.SergeyShk/ests-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "ests-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Yalakala-Naveen/failloud"
+   ],
+   "type": "pypi",
+   "identifier": "failloud",
+   "version": "0.6.0",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.Soham-Chatt/forscore-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "forscore-mcp",
+   "version": "1.2.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "dev.cotlet/fresha"
+   ],
+   "type": "pypi",
+   "identifier": "fresha-api-mcp",
+   "version": "1.0.3",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.fullbleed-engine/fullbleed-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "fullbleed-mcp",
+   "version": "0.2.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.greenaxis-ai/ga-energy-label"
+   ],
+   "type": "pypi",
+   "identifier": "ga-energy-label",
+   "version": "0.3.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.GlobKurier-pl/mcp-server"
+   ],
+   "type": "pypi",
+   "identifier": "globkurier-api-mcp",
+   "version": "0.2.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.vince-gonzalez/gonzalgo"
+   ],
+   "type": "pypi",
+   "identifier": "gonzalgo",
+   "version": "0.5.6",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "description": "Starts the stdio server. Without it the binary runs the analysis CLI.",
+     "isRequired": true,
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.goyohan0611-png/graph-mind"
+   ],
+   "type": "pypi",
+   "identifier": "graph-mind-memory",
+   "version": "0.9.43",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mamrrez/gsc-mcp-full"
+   ],
+   "type": "pypi",
+   "identifier": "gsc-mcp-full",
+   "version": "0.2.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.dfieser/hea-bench"
+   ],
+   "type": "pypi",
+   "identifier": "hea-bench",
+   "version": "2.10.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.tiezhengzhang/hk-ipo-fee-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "hk-ipo-fee-mcp",
+   "version": "0.1.0",
+   "registry": "https://pypi.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.sebastienrousseau/iso20022-readiness-suite-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "iso20022-readiness-suite-mcp",
+   "version": "0.0.6",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.matematicsolutions/it-eli-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "italy-eli-mcp",
+   "version": "0.7.3",
+   "registry": "https://pypi.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.CSOAI-ORG/job-description-ai-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "job-description-ai-mcp",
+   "version": "1.0.11",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.yessGlory17/jobverify"
+   ],
+   "type": "pypi",
+   "identifier": "jobverify-mcp",
+   "version": "0.1.0",
+   "registry": "https://pypi.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.lfoletti/keyshot-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "keyshot-mcp",
+   "version": "1.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.thu-lawyer/keystash"
+   ],
+   "type": "pypi",
+   "identifier": "keystash",
+   "version": "0.4.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp",
+     "valueHint": "command"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.lukasgolino/kiln"
+   ],
+   "type": "pypi",
+   "identifier": "kiln-gen",
+   "version": "0.35.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Absolute path of the KILN project directory (holds kiln.toml); without it, the server's working directory",
+     "format": "filepath",
+     "type": "named",
+     "name": "--project"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.KultMember6Banger/kloakt"
+   ],
+   "type": "pypi",
+   "identifier": "kloakt",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.laogu-caibao/laogu-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "laogu-mcp",
+   "version": "1.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.KathanModh259/latent-gate"
+   ],
+   "type": "pypi",
+   "identifier": "latent-gate",
+   "version": "1.4.2",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.OWASP/legacy2mcp"
+   ],
+   "type": "pypi",
+   "identifier": "legacy2mcp",
+   "version": "0.8.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "run"
+    },
+    {
+     "description": "Path to your legacy2mcp config YAML (WSDL URL, auth, operation allow/deny lists). See the project README.",
+     "isRequired": true,
+     "type": "named",
+     "name": "--config",
+     "valueHint": "config.yaml"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.nareyko/lexaudit"
+   ],
+   "type": "pypi",
+   "identifier": "lexaudit",
+   "version": "0.3.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.linebreakapp/linebreak-gate"
+   ],
+   "type": "pypi",
+   "identifier": "linebreak-gate",
+   "version": "1.10.3",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CSOAI-ORG/llm-compliance-comparison-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "llm-compliance-comparison-mcp",
+   "version": "1.0.13",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.marerem/longmem"
+   ],
+   "type": "pypi",
+   "identifier": "longmem",
+   "version": "0.2.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Jeomon/macos-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "macos-mcp",
+   "version": "0.3.6",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.radwanalmsora/mcp-server-autocad-lisp-helper"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-autocad-lisp-helper",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.schavarski-thais/mcp-brasil-macro"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-brasil-macro",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.doricstack/mcp-broker"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-broker",
+   "version": "2.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.MikeRecognex/mcp-codebase-index"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-codebase-index",
+   "version": "0.2.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.daedalus/mcp-ecdsa"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-ecdsa",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.robyroro/mcp-latchpoint"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-latchpoint",
+   "version": "0.1.1",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "serve"
+    },
+    {
+     "description": "Absolute path to the directory containing configurations to audit",
+     "isRequired": true,
+     "type": "named",
+     "name": "--root"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.daedalus/mcp-mdns"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-mdns",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.daedalus/mcp-parigp"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-parigp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "aws.api.us-east-1.ecs-mcp/server",
+    "aws.api.us-east-1.eks-mcp/server",
+    "io.github.aws/aws-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-proxy-for-aws",
+   "version": "1.1.6",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "variables": {
+      "region": {
+       "description": "AWS region for ECS MCP service",
+       "isRequired": true,
+       "default": "us-east-1"
+      }
+     },
+     "type": "positional",
+     "value": "https://ecs-mcp.{region}.api.aws/mcp"
+    },
+    {
+     "description": "AWS CLI profile to use for credentials",
+     "default": "default",
+     "type": "named",
+     "name": "--profile"
+    },
+    {
+     "variables": {
+      "region": {
+       "description": "AWS region",
+       "default": "us-east-1"
+      }
+     },
+     "type": "named",
+     "name": "--region",
+     "value": "{region}"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.daedalus/mcp-reverse-engineering"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-reverse-engineering",
+   "version": "0.1.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.NeerajG03/vector-memory"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-server-vector-memory",
+   "version": "0.4.4",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mcp-testbench/mcp-testbench"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-testbench",
+   "version": "0.4.0",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "serve"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.AKzar1el/mcp-trendpulse"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-trendpulse",
+   "version": "0.3.1",
+   "registry": "https://pypi.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.rjn32s/mcp-yolo"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-yolo",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.mcparmory/asana"
+   ],
+   "type": "pypi",
+   "identifier": "mcparmory-asana",
+   "version": "1.0.5",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.mcparmory/canvas"
+   ],
+   "type": "pypi",
+   "identifier": "mcparmory-canvas",
+   "version": "1.0.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.mcpproducts/extract"
+   ],
+   "type": "pypi",
+   "identifier": "mcpproducts-extract",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.sepehr071/mcpsmith"
+   ],
+   "type": "pypi",
+   "identifier": "mcpsmith",
+   "version": "0.6.0",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CSOAI-ORG/meek_3d_print_toolchain_mcp"
+   ],
+   "type": "pypi",
+   "identifier": "meek_3d_print_toolchain_mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.sparkvibe-io/memorymesh"
+   ],
+   "type": "pypi",
+   "identifier": "memorymesh",
+   "version": "4.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.CSOAI-ORG/meok-eu-platform-worker-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "meok-eu-platform-worker-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.yongjip/mergetrain"
+   ],
+   "type": "pypi",
+   "identifier": "mergetrain",
+   "version": "3.7.1",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.AIops-tools/minio-aiops"
+   ],
+   "type": "pypi",
+   "identifier": "minio-aiops",
+   "version": "0.15.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.NeuralNexusNote/n3mc-workingmemory"
+   ],
+   "type": "pypi",
+   "identifier": "n3memorycore-mcp-lite",
+   "version": "2.3.0",
+   "registry": "https://pypi.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.nkalis/noodlelab"
+   ],
+   "type": "pypi",
+   "identifier": "noodlelab",
+   "version": "0.8.1",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.gabrielmahia/offline-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "offline-mcp",
+   "version": "0.1.13",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "ai.onesesh/onesesh"
+   ],
+   "type": "pypi",
+   "identifier": "onesesh",
+   "version": "0.1.4",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.RichieB2B/onlineafspraken-slots"
+   ],
+   "type": "pypi",
+   "identifier": "onlineafspraken-slots-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.CSOAI-ORG/openchronicle-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "openchronicle-mcp",
+   "version": "3.0.0.dev1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.CSOAI-ORG/otp-ai-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "otp-ai-mcp",
+   "version": "1.0.8",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.john-broadway/pacioli"
+   ],
+   "type": "pypi",
+   "identifier": "pacioli",
+   "version": "0.40.1",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "serve",
+     "valueHint": "subcommand"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.Intuition-Lab/personal-model"
+   ],
+   "type": "pypi",
+   "identifier": "personal-model",
+   "version": "0.3.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.Dongwu259/photo-s"
+   ],
+   "type": "pypi",
+   "identifier": "photo-s-tools",
+   "version": "1.4.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.Anaciber/pranaxis-mcp-gateway"
+   ],
+   "type": "pypi",
+   "identifier": "pranaxis-mcp-gateway",
+   "version": "0.3.0",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "identifier of the agent this gateway serves",
+     "isRequired": true,
+     "format": "string",
+     "type": "named",
+     "name": "--agent-id"
+    },
+    {
+     "description": "bundled rules name (vivado-ross, github-official, postgres-generic) or path to a rules JSON",
+     "format": "string",
+     "type": "named",
+     "name": "--rules"
+    },
+    {
+     "description": "-- followed by the child MCP server command (stdio)",
+     "isRequired": true,
+     "type": "positional",
+     "valueHint": "child_command"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.0xdewy/promptscan"
+   ],
+   "type": "pypi",
+   "identifier": "promptscan",
+   "version": "0.4.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.paulieb89/property-shared"
+   ],
+   "type": "pypi",
+   "identifier": "property-shared",
+   "version": "1.5.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.tb8412/qae-safety-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "qae-safety",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.qianliu-com/qianliu-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "qianliu-mcp",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.qso-graph/qso-graph-contest-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "qso-graph-contest-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.cbetz/ratebook"
+   ],
+   "type": "pypi",
+   "identifier": "ratebook-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.ausdata/rba-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "rba-mcp",
+   "version": "0.8.11",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.khabbazan/ring-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "ring-mcp",
+   "version": "0.1.25",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.printplan3d/ritn3d-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "ritn3d-mcp",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "com.blackswancausallabs/robins-i-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "robins-i-mcp",
+   "version": "0.1.0",
+   "registry": "https://pypi.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Rosentic/rosentic"
+   ],
+   "type": "pypi",
+   "identifier": "rosentic-mcp",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Scottcjn/rustchain-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "rustchain-mcp",
+   "version": "0.4.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.Dankaro-projects/shelfmark"
+   ],
+   "type": "pypi",
+   "identifier": "shelfmark",
+   "version": "0.4.9",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "serve"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CSOAI-ORG/social-media-ai-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "social-media-ai-mcp",
+   "version": "1.0.8",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.PRDicta/solitaire"
+   ],
+   "type": "pypi",
+   "identifier": "solitaire-ai",
+   "version": "1.5.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.agourakis82/sounio-mcp-server"
+   ],
+   "type": "pypi",
+   "identifier": "sounio-mcp-server",
+   "version": "0.1.0",
+   "registry": "https://pypi.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.mattijsmoens/sovereign-mcp-gateway"
+   ],
+   "type": "pypi",
+   "identifier": "sovereign-mcp-gateway",
+   "version": "0.3.0",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "description": "Path to the gateway configuration: which upstream MCP servers to proxy, the tool policy, and where to write the audit log. See the repository README for the format and an example.",
+     "isRequired": true,
+     "variables": {
+      "config_path": {
+       "description": "Path to your gateway.json",
+       "isRequired": true,
+       "format": "filepath"
+      }
+     },
+     "type": "named",
+     "name": "--config",
+     "value": "{config_path}"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.quwentao2005/ssh-nexus"
+   ],
+   "type": "pypi",
+   "identifier": "ssh-nexus",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "ai.starithm/toolkit"
+   ],
+   "type": "pypi",
+   "identifier": "starithm-toolkit",
+   "version": "0.3.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.MayankTalwar0/startup-finance-metrics"
+   ],
+   "type": "pypi",
+   "identifier": "startup-finance-mcp",
+   "version": "1.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.tedin7/subtask"
+   ],
+   "type": "pypi",
+   "identifier": "subtask-mcp",
+   "version": "0.5.9",
+   "registry": "https://pypi.org",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.erayerturk/surgical-context-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "surgical-context-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.RudrenduPaul/swarmmesh"
+   ],
+   "type": "pypi",
+   "identifier": "swarmmesh-cli",
+   "version": "0.1.3",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "swarmmesh",
+     "valueHint": "script_name"
+    },
+    {
+     "type": "positional",
+     "value": "mcp",
+     "valueHint": "subcommand"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.malkreide/swiss-procurement-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "swiss-procurement-mcp",
+   "version": "0.19.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.RudrenduPaul/teamspend"
+   ],
+   "type": "pypi",
+   "identifier": "teamspend-cli",
+   "version": "0.2.6",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "teamspend-mcp",
+     "valueHint": "script_name"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.yusufaf/tf2-wiki-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "tf2-wiki-mcp",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.SnipMCP/thinchain"
+   ],
+   "type": "pypi",
+   "identifier": "thinchain",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.sepehr071/toolsmelt"
+   ],
+   "type": "pypi",
+   "identifier": "toolsmelt",
+   "version": "0.8.0",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CSOAI-ORG/translator-pro-ai-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "translator-pro-ai-mcp",
+   "version": "1.0.10",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.texWoW/unripe"
+   ],
+   "type": "pypi",
+   "identifier": "unripe",
+   "version": "0.10.1",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.CSOAI-ORG/url-ai-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "url-ai-mcp",
+   "version": "1.0.11",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.0x5t4l1n/usbguard-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "usbguard-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "org.vivesca/vivesca"
+   ],
+   "type": "pypi",
+   "identifier": "vivesca",
+   "version": "0.2.3",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.orieg/yaml-workflow"
+   ],
+   "type": "pypi",
+   "identifier": "yaml-workflow",
+   "version": "0.9.6",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "serve-mcp"
+    },
+    {
+     "description": "Directory containing workflow YAML definitions to expose as tools",
+     "isRequired": true,
+     "variables": {
+      "workflow_dir": {
+       "description": "Path to the directory of workflow definitions",
+       "isRequired": true,
+       "format": "filepath",
+       "default": "workflows"
+      }
+     },
+     "type": "named",
+     "name": "--dir",
+     "value": "{workflow_dir}"
+    }
+   ]
+  },
+  {
+   "servers": [
+    "io.github.pa1ch/yandex360-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "yandex360-mcp",
+   "version": "0.2.0",
+   "registry": "",
+   "arguments": []
+  },
+  {
+   "servers": [
+    "io.github.beSaif/zenpilot"
+   ],
+   "type": "pypi",
+   "identifier": "zenpilot",
+   "version": "0.11.0",
+   "registry": "",
+   "arguments": []
+  }
+ ]
+}
