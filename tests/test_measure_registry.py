@@ -279,6 +279,23 @@ def test_measure_records_a_failure_and_carries_on(tmp_path, monkeypatch):
     assert "\x1b" not in record["detail"]
 
 
+def test_a_server_that_gives_up_at_the_start_still_has_its_network_attempts_counted(tmp_path, monkeypatch):
+    def started_then_stopped(command, app, path, traces):
+        traces.mkdir()
+        (traces / "1.trace").write_text(TRACE)
+        raise measure.Skip("did not answer initialize", "fetch failed")
+
+    monkeypatch.setattr(measure, "scan_package", lambda package, work: {"verdict": "clean", "findings": []})
+    monkeypatch.setattr(measure, "install", lambda package, work: (["server"], "/usr/bin"))
+    monkeypatch.setattr(measure, "exercise", started_then_stopped)
+    package = {"servers": ["a/b"], "type": "npm", "identifier": "x", "version": "1.0.0"}
+    record = measure.measure(package, tmp_path, scan_only=False)
+    assert record["outcome"] == measure.NOT_STARTED and record["network_attempts"] == 3
+    summary = measure.summarise([record, {**package, "outcome": measure.NOT_STARTED, "reason": "install failed"}])
+    assert summary["not_started_tried_network"] == 1
+    assert "Of these, 1 tried the network before they stopped." in measure.render(summary)
+
+
 def test_run_refuses_to_install_anywhere_but_a_throwaway_ci_machine(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     packages = tmp_path / "packages.json"
@@ -406,3 +423,6 @@ def test_a_sampled_report_estimates_the_whole_population():
     text = measure.render(measure.summarise(records, selection))
     assert "a random sample of the 1000 npm or PyPI stdio packages" in text
     assert "Estimated across all 1000 packages: about 200 work offline (95% interval 56 to 510), from the 10 measured." in text
+    # Part of the sample is its first few names, not a random choice.
+    trial = measure.render(measure.summarise(records[:4], selection))
+    assert "a trial on part of a random sample of 10 drawn from the 1000" in trial and "Estimated" not in trial

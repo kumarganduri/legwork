@@ -556,6 +556,10 @@ def network_attempts(trace: str) -> list[tuple[float, str]]:
     return found
 
 
+def trace_attempts(traces: Path) -> list[tuple[float, str]]:
+    return [a for trace in sorted(traces.glob("*.trace")) for a in network_attempts(trace.read_text(errors="replace"))]
+
+
 class Server:
     """One server process: in the sandbox with network off, traced by strace
     from outside it, so the server can't touch the trace."""
@@ -628,7 +632,7 @@ def exercise(command: list[str], app: Path, path: str, traces: Path) -> dict:
                     started = MAX_RESTARTS + 1
     finally:
         server.close()
-    attempts = [a for trace in sorted(traces.glob("*.trace")) for a in network_attempts(trace.read_text(errors="replace"))]
+    attempts = trace_attempts(traces)
     for call in calls:
         call["network"] = sum(1 for when, _ in attempts if call["start"] <= when <= call["end"])
         del call["start"], call["end"]
@@ -680,6 +684,10 @@ def measure(package: dict, work: Path, scan_only: bool) -> dict:
     except Skip as skip:
         record["outcome"] = NOT_STARTED
         record["reason"], record["detail"] = skip.reason, skip.detail
+        if (work / "traces").is_dir():
+            # It was started and gave up. Whether it reached for the internet
+            # first separates "needs the network" from "is broken".
+            record["network_attempts"] = len(trace_attempts(work / "traces"))
     except Exception as exc:  # one package must never end the run
         record["outcome"] = NOT_STARTED
         record["reason"], record["detail"] = "measurement error", clip(f"{type(exc).__name__}: {exc}", 600)
@@ -773,6 +781,7 @@ def summarise(records: list[dict], selection: dict | None = None) -> dict:
         "outcomes": {outcome: by_outcome.get(outcome, 0) for outcome in OUTCOMES},
         "by_type": by_type,
         "not_started_reasons": dict(reasons.most_common()),
+        "not_started_tried_network": sum(1 for r in records if r["outcome"] == NOT_STARTED and r.get("network_attempts")),
         "no_calls": {
             "listed no tools": sum(1 for r in no_calls if not r.get("calls")),
             "every call was refused, timed out or ended the server": sum(1 for r in no_calls if r.get("calls")),
@@ -782,10 +791,19 @@ def summarise(records: list[dict], selection: dict | None = None) -> dict:
     }
 
 
+def _is_trial(summary: dict) -> bool:
+    """Fewer packages than the sample holds: the first few in name order,
+    which is not a random choice, so nothing can be estimated from them."""
+    return summary["packages"] < summary["selection"].get("random sample measured", 0)
+
+
 def _population_line(summary: dict) -> str:
     what = "npm or PyPI stdio packages in the official MCP registry whose entry declares no environment variables"
     population = summary["selection"].get("distinct packages to measure")
-    if summary["selection"].get("random sample measured"):
+    sampled = summary["selection"].get("random sample measured")
+    if _is_trial(summary):
+        return f"a trial on part of a random sample of {sampled} drawn from the {population} {what}"
+    if sampled:
         return f"a random sample of the {population} {what}"
     return f"every one of the {what}"
 
@@ -819,7 +837,9 @@ def render(summary: dict) -> str:
     lines += ["", f"Only the row \"{OFFLINE[0].upper()}{OFFLINE[1:]}\" counts as working offline.", ""]
     population = summary["selection"].get("distinct packages to measure", 0)
     measured = summary["packages"] - summary["outcomes"][NOT_MEASURED]
-    if summary["selection"].get("random sample measured") and measured:
+    if _is_trial(summary):
+        lines += ["A trial covers too few packages, and not randomly chosen ones, to estimate the whole registry from.", ""]
+    elif summary["selection"].get("random sample measured") and measured:
         best, low, high = estimate(summary["outcomes"][OFFLINE], measured, population)
         lines += [
             f"Estimated across all {population} packages: about {best} work offline "
@@ -829,7 +849,7 @@ def render(summary: dict) -> str:
     if summary["not_started_reasons"]:
         lines += ["Why packages failed to install or start:", ""]
         lines += [f"- {reason or 'unknown'}: {n}" for reason, n in summary["not_started_reasons"].items()]
-        lines.append("")
+        lines += ["", f"Of these, {summary['not_started_tried_network']} tried the network before they stopped.", ""]
     if any(summary["no_calls"].values()):
         lines += ["Servers that started but had no tool to call:", ""]
         lines += [f"- {label}: {n}" for label, n in summary["no_calls"].items()]
