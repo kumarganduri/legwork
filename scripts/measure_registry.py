@@ -725,7 +725,11 @@ def cmd_run(args: argparse.Namespace) -> int:
             return 2
     packages = json.loads(Path(args.packages).read_text())["packages"]
     index, count = (int(n) for n in args.shard.split("/"))
-    mine = packages[index::count][: args.limit or None]
+    mine = packages[index::count]
+    if args.limit and args.limit < len(mine):
+        # A trial. The list is in name order, so take it from across the
+        # list: the first few are all scoped npm packages.
+        mine = mine[:: len(mine) // args.limit][: args.limit]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     deadline = time.monotonic() + args.minutes * 60
@@ -792,8 +796,8 @@ def summarise(records: list[dict], selection: dict | None = None) -> dict:
 
 
 def _is_trial(summary: dict) -> bool:
-    """Fewer packages than the sample holds: the first few in name order,
-    which is not a random choice, so nothing can be estimated from them."""
+    """Fewer packages than the sample holds: a few picked at even steps in
+    name order, which is not a random choice, so nothing can be estimated."""
     return summary["packages"] < summary["selection"].get("random sample measured", 0)
 
 

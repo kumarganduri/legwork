@@ -305,6 +305,20 @@ def test_run_refuses_to_install_anywhere_but_a_throwaway_ci_machine(tmp_path, mo
     assert "throwaway" in capsys.readouterr().err
 
 
+def test_a_limited_run_takes_its_packages_from_across_the_list(tmp_path, monkeypatch):
+    packages = tmp_path / "packages.json"
+    packages.write_text(json.dumps({"counts": {}, "packages": [
+        {"servers": ["s"], "type": "npm", "identifier": f"p{n:02d}", "version": "1"} for n in range(40)
+    ]}))
+    monkeypatch.setattr(measure, "measure", lambda package, work, scan_only: {**package, "outcome": measure.NOT_MEASURED})
+    args = ["run", "--scan-only", "--packages", str(packages), "--shard", "1/2", "--work", str(tmp_path)]
+    assert measure.main([*args, "--limit", "5", "--out", str(tmp_path / "few")]) == 0
+    few = [json.loads(line)["identifier"] for line in (tmp_path / "few" / "results-1.jsonl").read_text().splitlines()]
+    assert few == ["p01", "p09", "p17", "p25", "p33"]
+    assert measure.main([*args, "--out", str(tmp_path / "all")]) == 0
+    assert len((tmp_path / "all" / "results-1.jsonl").read_text().splitlines()) == 20
+
+
 def test_report_adds_up_the_shards(tmp_path, capsys):
     results = tmp_path / "results"
     (results / "a").mkdir(parents=True)
