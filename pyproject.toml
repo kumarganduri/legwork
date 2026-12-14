@@ -56,4 +56,4 @@ replacement = '](https://github.com/kumarganduri/legwork/blob/main/\1)'
 # Releases are built by CI from a clean checkout; the dot-folders keep a local
 # `uv build` from packing private notes that only .git/info/exclude hides.
 [tool.hatch.build.targets.sdist]
-exclude = ["docs/assets/*.gif", "/.launch", "/.claude", "/dist"]
+exclude = ["docs/assets/*.gif", "docs/measurements", "/.launch", "/.claude", "/dist"]

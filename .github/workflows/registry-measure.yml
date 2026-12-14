@@ -1,0 +1,106 @@
+name: registry-measure
+
+# One measurement, started by hand: how many of the MCP registry's local,
+# key-free servers work in Legwork's sandbox with no network
+# (docs/designs/legwork-scan-receipts-watch-registry.md, stage 4).
+#
+# The packages are a random sample of the registry, drawn once and kept in
+# docs/measurements/ so the run can be repeated on the same ones
+# (`measure_registry.py list --sample N` draws a new one; it takes about 25
+# minutes to read the registry).
+#
+# It installs and runs strangers' packages. Every job runs on a throwaway
+# machine with a read-only token and no secrets, and the packages run inside
+# Legwork's sandbox. The logs show outcomes without package names.
+#
+# A push to a branch named measure/... runs a small trial (2 shards of 5).
+on:
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: How many machines to split the packages across
+        default: "16"
+      limit:
+        description: Packages per machine (0 for all)
+        default: "0"
+  push:
+    branches: ["measure/**"]
+
+permissions:
+  contents: read
+
+env:
+  SHARDS: ${{ inputs.shards || '2' }}
+  LIMIT: ${{ inputs.limit || '5' }}
+  PACKAGES: docs/measurements/registry-2026-12-13/packages.json
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.shards.outputs.list }}
+    steps:
+      - id: shards
+        run: |
+          case "$SHARDS" in ''|*[!0-9]*) echo "shards must be a number" >&2; exit 1;; esac
+          echo "list=[$(seq -s, 0 $((SHARDS - 1)))]" >> "$GITHUB_OUTPUT"
+
+  measure:
+    needs: plan
+    name: measure (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the sandbox, strace and venv support
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap strace python3-venv
+          python3 -c "from legwork.sandbox_runner import BWRAP_APPARMOR_PROFILE as p; print(p, end='')" > /tmp/bwrap.aa
+          sudo cp /tmp/bwrap.aa /etc/apparmor.d/bwrap && sudo apparmor_parser -r /etc/apparmor.d/bwrap
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - name: Measure this machine's share
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          case "$LIMIT" in ''|*[!0-9]*) echo "limit must be a number" >&2; exit 1;; esac
+          uv run python scripts/measure_registry.py run --packages "$PACKAGES" \
+            --shard "$SHARD/$SHARDS" --limit "$LIMIT" --minutes 170 \
+            --work "$RUNNER_TEMP" --out results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.shard }}
+          path: results
+
+  report:
+    needs: [plan, measure]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: results
+      - name: Add up the results
+        run: |
+          uv run python scripts/measure_registry.py report results --packages "$PACKAGES" --out summary
+          cat summary/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: summary
+          path: summary
