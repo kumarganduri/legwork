@@ -83,6 +83,8 @@ point, 59 made only DNS lookups.
 - A connection made through `io_uring` would not be counted.
 - Each server had 60 seconds to start and 300 seconds for all its tool
   calls. 108 tools were not reached in that time; 7,661 were called.
+- The 600 packages took 10,337 seconds in all, about 17 seconds each (the
+  sum of `seconds` in `results.jsonl`).
 - The packages were the latest versions on 2026-12-13. Rerunning later
   installs the same versions, but their dependencies may have moved.
 - The scan blocked none of the 600 here. Earlier, the same scan run over
