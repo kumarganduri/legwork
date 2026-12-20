@@ -1,0 +1,49 @@
+{
+ "packages": 600,
+ "selection": {
+  "servers": 89837,
+  "servers with an npm or PyPI stdio package": 27973,
+  "of those, declaring no environment variables": 14885,
+  "distinct packages to measure": 14818,
+  "random sample measured": 600,
+  "sample seed": 20261213
+ },
+ "outcomes": {
+  "blocked by the scan": 0,
+  "failed to install or start": 169,
+  "started, but no tool could be called with sample arguments": 5,
+  "at least one tool was called, and every call failed or tried the network": 107,
+  "a tool call worked offline, but the server tried the network at another point": 62,
+  "at least one tool call worked, with no network attempt at any point": 257,
+  "not measured": 0
+ },
+ "by_type": {
+  "npm": {
+   "at least one tool was called, and every call failed or tried the network": 92,
+   "failed to install or start": 110,
+   "at least one tool call worked, with no network attempt at any point": 228,
+   "a tool call worked offline, but the server tried the network at another point": 37,
+   "started, but no tool could be called with sample arguments": 4
+  },
+  "pypi": {
+   "at least one tool call worked, with no network attempt at any point": 29,
+   "failed to install or start": 59,
+   "a tool call worked offline, but the server tried the network at another point": 25,
+   "at least one tool was called, and every call failed or tried the network": 15,
+   "started, but no tool could be called with sample arguments": 1
+  }
+ },
+ "not_started_reasons": {
+  "did not answer initialize": 144,
+  "no executable": 11,
+  "install failed": 11,
+  "did not list its tools": 3
+ },
+ "not_started_tried_network": 14,
+ "no_calls": {
+  "listed no tools": 1,
+  "every call was refused, timed out or ended the server": 4
+ },
+ "tools_called": 7661,
+ "tools_not_reached": 108
+}
