@@ -41,6 +41,11 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync
       - run: uv run pytest -q
+      # The registry measurement counts a server's network attempts with strace on
+      # Linux and from the sandbox's log on macOS. Run by name and required, so a
+      # machine where it cannot run fails here and is not skipped unnoticed.
+      - name: Network counting for the registry measurement (must run)
+        run: LEGWORK_REQUIRE_MEASURE=1 uv run pytest -q -rA tests/test_measure_registry.py -k counts_its_network_attempts
       # What a new user does, with no API key: start the hub, search, install
       # from the public cache, use the tool on a real file, check refusals.
       - name: End to end (hub, no key)

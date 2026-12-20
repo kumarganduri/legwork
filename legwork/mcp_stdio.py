@@ -15,6 +15,7 @@ import queue
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 PROTOCOL_VERSION = "2025-06-18"
 
@@ -24,9 +25,11 @@ class MCPClientError(Exception):
 
 
 class StdioMCPClient:
-    def __init__(self, command: list[str], env: dict[str, str] | None = None, pass_fds: tuple[int, ...] = ()):
+    def __init__(self, command: list[str], env: dict[str, str] | None = None, pass_fds: tuple[int, ...] = (),
+                 cwd: Path | str | None = None):
         self.proc = subprocess.Popen(
             command,
+            cwd=cwd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

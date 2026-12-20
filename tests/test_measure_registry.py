@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import shutil
 import sys
 import tarfile
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from legwork import sandbox_runner
+from legwork import denials, sandbox_runner
 
 _spec = importlib.util.spec_from_file_location(
     "measure_registry", Path(__file__).parent.parent / "scripts" / "measure_registry.py"
@@ -281,9 +282,9 @@ def test_measure_records_a_failure_and_carries_on(tmp_path, monkeypatch):
 
 def test_a_server_that_gives_up_at_the_start_still_has_its_network_attempts_counted(tmp_path, monkeypatch):
     def started_then_stopped(command, app, path, traces):
-        traces.mkdir()
-        (traces / "1.trace").write_text(TRACE)
-        raise measure.Skip("did not answer initialize", "fetch failed")
+        skip = measure.Skip("did not answer initialize", "fetch failed")
+        skip.network_attempts = len(measure.network_attempts(TRACE))
+        raise skip
 
     monkeypatch.setattr(measure, "scan_package", lambda package, work: {"verdict": "clean", "findings": []})
     monkeypatch.setattr(measure, "install", lambda package, work: (["server"], "/usr/bin"))
@@ -345,10 +346,13 @@ def test_report_adds_up_the_shards(tmp_path, capsys):
 
 
 # A server of our own, with one tool that works offline, one that reaches for
-# the internet, one that fails and one that ends the server.
+# the internet, one that has a short-lived child process do so, one that
+# connects to this machine, one that looks a name up, one that fails and one
+# that ends the server.
 SERVER = r'''
-import json, socket, sys
-TOOLS = ["offline", "online", "fails", "dies", "after"]
+import json, socket, subprocess, sys
+TOOLS = ["offline", "online", "child", "local", "lookup", "fails", "dies", "after"]
+CHILD = "import socket; s = socket.socket(); s.settimeout(2); s.connect_ex(('203.0.113.9', 80))"
 for line in sys.stdin:
     msg = json.loads(line)
     if "id" not in msg:
@@ -362,11 +366,18 @@ for line in sys.stdin:
         name = params["name"]
         if name == "dies":
             sys.exit(3)
-        if name == "online":
+        if name in ("online", "local"):
             s = socket.socket()
             s.settimeout(2)
             try:
-                s.connect(("203.0.113.9", 443))
+                s.connect(("203.0.113.9", 443) if name == "online" else ("127.0.0.1", 9))
+            except OSError:
+                pass
+        if name == "child":
+            subprocess.run([sys.executable, "-c", CHILD], stdin=subprocess.DEVNULL)
+        if name == "lookup":
+            try:
+                socket.getaddrinfo("legwork-measure.invalid", 80)
             except OSError:
                 pass
         text = open(params["arguments"]["path"]).read() if name != "fails" else ""
@@ -375,24 +386,47 @@ for line in sys.stdin:
 '''
 
 
+def _can_exercise() -> bool:
+    if not sandbox_runner.available():
+        return False
+    if sys.platform == "linux":
+        return shutil.which("strace") is not None
+    return sys.platform == "darwin" and measure.MacNetwork.available()
+
+
+# CI sets LEGWORK_REQUIRE_MEASURE on the machines that must run this, so that a
+# missing tool there fails the test and does not skip it unnoticed.
 @pytest.mark.skipif(
-    sys.platform != "linux" or shutil.which("strace") is None or not sandbox_runner.available(),
-    reason="needs Linux, strace and the sandbox",
+    not _can_exercise() and not os.environ.get("LEGWORK_REQUIRE_MEASURE"),
+    reason="needs the sandbox, and strace on Linux or the sandbox log on macOS",
 )
-def test_exercise_a_real_server_in_the_sandbox_under_strace(tmp_path):
+def test_exercise_a_real_server_in_the_sandbox_counts_its_network_attempts(tmp_path, monkeypatch):
+    """On Linux under strace; on macOS from the sandbox's own log."""
+    monkeypatch.delenv(denials.RECORD_ENV, raising=False)  # the suite turns the log reader off; this test is about it
+    monkeypatch.setattr(measure, "_mac_network", None)
     app = tmp_path / "app"
     app.mkdir()
     (app / "server.py").write_text(SERVER)
     python = shutil.which("python3", path=sandbox_runner.MINIMAL_PATH)
     result = measure.exercise([python, str(app / "server.py")], app, sandbox_runner.MINIMAL_PATH, tmp_path / "traces")
-    assert [(c["tool"], c["status"], c["network"]) for c in result["calls"]] == [
-        ("offline", "result", 0),
-        ("online", "result", 1),
-        ("fails", "tool error", 0),
-        ("dies", "server exited", 0),
-        ("after", "result", 0),  # the server was started again
-    ]
-    assert result["network_attempts"] == 1 and result["addresses"] == ["203.0.113.9:443"]
+    calls = {c["tool"]: (c["status"], c["network"]) for c in result["calls"]}
+    assert list(calls) == ["offline", "online", "child", "local", "lookup", "fails", "dies", "after"]
+    assert calls["offline"] == ("result", 0)
+    assert calls["online"] == ("result", 1)
+    assert calls["child"] == ("result", 1)  # a child process's attempt is the server's
+    assert calls["lookup"][0] == "result" and calls["lookup"][1] >= 1  # a lookup is an attempt on both
+    assert calls["fails"] == ("tool error", 0)
+    assert calls["dies"] == ("server exited", 0)
+    assert calls["after"] == ("result", 0)  # the server was started again
+    if sys.platform == "linux":
+        # strace gives the address, so a connection to this machine is left out.
+        assert calls["local"] == ("result", 0)
+        assert {"203.0.113.9:443", "203.0.113.9:80"} <= set(result["addresses"])
+    else:
+        # The macOS log gives a port and no address: this machine counts too.
+        assert calls["local"] == ("result", 1)
+        assert {"*:443", "*:80", "*:9"} <= set(result["addresses"])
+    assert result["network_outside_calls"] == 0
     assert result["starts"] == 2
     assert measure.classify(result) == measure.PARTLY
 
