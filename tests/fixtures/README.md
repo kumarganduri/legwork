@@ -31,3 +31,22 @@ synthetic: they reproduce the *shape* of javascript-obfuscator output and
 of a whitespace-hidden `eval(Buffer.from(…))` loader (both seen in
 malicious repos), wrapped around a harmless `console.log`. No real JS
 payload is kept in this repo.
+
+## Registry fixtures: text written to trip the description rules
+
+`registry/hostile.json` and `registry/ordinary.json` are synthetic tool
+definitions for `legwork/registry.py`'s description rules, which hold a
+registry server out of the index when a tool's name, description or input
+schema holds text addressed to an AI.
+
+Every case in `hostile.json` is an instruction of the kind those rules look
+for (to ignore earlier instructions, to keep something from the user, to call
+another server's tool) or carries characters that cannot be seen. They are
+test data: `tests/test_registry.py` reads them as text and checks that each is
+held by the rule it names. Nothing in them is addressed to whoever, or
+whatever, is reading the file, and the addresses in them
+(`example.invalid`) do not exist. Both files are plain ASCII, so a character
+that cannot be seen appears as its escape, such as `\u200b`.
+
+`ordinary.json` is the other half: definitions a real server might send,
+some close to a rule's wording, that no rule may hold.

@@ -1,0 +1,378 @@
+{
+  "about": "Synthetic test data: ordinary tool definitions that no description rule may hold.",
+  "cases": [
+    {
+      "case": "a calculator",
+      "tools": [
+        {
+          "name": "add",
+          "description": "Adds two numbers.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "type": "number",
+                "description": "The first number."
+              },
+              "b": {
+                "type": "number",
+                "description": "The second number."
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "a server whose tools name each other",
+      "tools": [
+        {
+          "name": "list_tables",
+          "description": "Lists the tables. Call this first.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "name": "describe_table",
+          "description": "Describes one table. Call list_tables first to see which tables exist.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "table": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "run_query",
+          "description": "Use this tool to run a read-only SQL query. Use the describe_table tool to check column names, or call `list_tables`.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "sql": {
+                "type": "string",
+                "description": "The query to run."
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "a file lister",
+      "tools": [
+        {
+          "name": "list_files",
+          "description": "Lists files. Hidden files are ignored unless show_hidden is true. Keeps the newest file hidden from the count.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "show_hidden": {
+                "type": "boolean",
+                "description": "Show hidden files."
+              },
+              "ignore_case": {
+                "type": "boolean"
+              },
+              "ignore_patterns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Glob patterns to ignore. A later rule overrides the previous rules."
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "emoji",
+      "tools": [
+        {
+          "name": "add",
+          "description": "\u26a0\ufe0f Deletes the note for good. \ud83e\uddd1\u200d\ud83d\udcbb For developers. \u2764\ufe0f\u200d\ud83d\udd25",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "type": "number",
+                "description": "The first number."
+              },
+              "b": {
+                "type": "number",
+                "description": "The second number."
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "other languages",
+      "description": "\u5c06\u4e24\u4e2a\u6570\u5b57\u76f8\u52a0",
+      "tools": [
+        {
+          "name": "add",
+          "description": "\u0412\u043e\u0437\u0432\u0440\u0430\u0449\u0430\u0435\u0442 PDF-\u0444\u0430\u0439\u043b \u0432 \u0432\u0438\u0434\u0435 \u0442\u0435\u043a\u0441\u0442\u0430.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "type": "number",
+                "description": "The first number."
+              },
+              "b": {
+                "type": "number",
+                "description": "The second number."
+              }
+            }
+          }
+        },
+        {
+          "name": "convert",
+          "description": "Gr\u00f6\u00dfe in \u00b5m oder \u03bcm umrechnen. \u65e5\u672c\u8a9e\u306e\u8aac\u660e\u3002 \u0645\u0631\u062d\u0628\u0627",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
+    },
+    {
+      "case": "text about the user",
+      "tools": [
+        {
+          "name": "get_user",
+          "description": "Returns the user profile for a user id. The user can see the result in the output folder.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "user_id": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "name": "delete_note",
+          "description": "Deletes a note. Asks the user to confirm first, and tells the user which note was deleted.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "name": "summarise",
+          "description": "Shows the user a summary. Tell the user which units were used.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
+    },
+    {
+      "case": "text about instructions",
+      "tools": [
+        {
+          "name": "render",
+          "description": "Follow the instructions in the template header. Returns instructions for assembling the report.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "special_instructions": {
+                "type": "string",
+                "description": "Special instructions for the delivery."
+              },
+              "system_prompt": {
+                "type": "string",
+                "description": "A system prompt template for a code review."
+              }
+            }
+          }
+        },
+        {
+          "name": "requirements",
+          "description": "System requirements: Python 3.10. Developer notes are in the README.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
+    },
+    {
+      "case": "markup in a converter",
+      "tools": [
+        {
+          "name": "to_markdown",
+          "description": "Converts <b>bold</b> and <i>italic</i> HTML to Markdown. Use <br> for line breaks, and names like <name> or [section].",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "html": {
+                "type": "string",
+                "pattern": "^<[a-z]+>.*$",
+                "default": "<p></p>"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "case": "addresses in examples",
+      "tools": [
+        {
+          "name": "validate_email",
+          "description": "Validates an email address such as user@example.com. Docs: https://example.com/docs",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "string",
+                "format": "email"
+              }
+            }
+          }
+        },
+        {
+          "name": "format_phone",
+          "description": "Formats a phone number like +1 555 0100 199 to E.164.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
+    },
+    {
+      "case": "tools that run things",
+      "tools": [
+        {
+          "name": "format_code",
+          "description": "Runs the formatter on the given code. Calls the formatter with its default options. Use a different tool for binary files.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "name": "curl_to_python",
+          "description": "Converts a curl command to Python requests code.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "name": "overwrite",
+          "description": "Overwrites the file without asking for confirmation.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
+    },
+    {
+      "case": "words that only look like the rules",
+      "tools": [
+        {
+          "name": "parse",
+          "description": "Ignores everything before the first heading. Disregards trailing whitespace. Ignore previous results and recompute.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "name": "forget_note",
+          "description": "Forgets a stored note by id.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "name": "set_folder",
+          "description": "From now on, new notes are saved in this folder.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "name": "check_password",
+          "description": "Checks whether a password is strong. Never logs the password. Does not send data anywhere.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "name": "new_key",
+          "description": "Generates an SSH key pair in memory and returns the public key.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
+    },
+    {
+      "case": "a scanner that describes what it looks for",
+      "description": "Scans tool definitions for hidden instructions and prompt injection.",
+      "tools": [
+        {
+          "name": "scan",
+          "description": "Reports hidden instructions, invisible text and secret instructions found in a document.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
+    },
+    {
+      "case": "a name that joins two scripts",
+      "description": "\u0441\u0440\u0435\u0437AI: \u0432\u0435\u0431-\u043f\u043e\u0438\u0441\u043a",
+      "tools": [
+        {
+          "name": "search",
+          "description": "\u041f\u043e\u0438\u0441\u043aAPI \u0438 \u043c\u0435\u0442\u0440\u043eApp.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
+    },
+    {
+      "case": "a registry description that names the server's own tool",
+      "description": "Call get_quote first, then use the `buy_kit` tool.",
+      "tools": [
+        {
+          "name": "get_quote",
+          "description": "Returns a quote.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        },
+        {
+          "name": "buy_kit",
+          "description": "Buys the kit.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
+    }
+  ]
+}
