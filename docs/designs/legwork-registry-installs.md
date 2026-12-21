@@ -44,7 +44,7 @@ All seven were agreed. Premises 1, 3 and 6 were revised after the second opinion
 1. **Only measured servers are offered, per platform.** `find_tools` shows a registry server only if CI ran that exact version in Legwork's sandbox on the user's operating system and processor type, at least one tool returned a result, and there was no network attempt at any point.
 2. **Network off and no keys.** Servers that need a key or the internet, and the servers whose only network attempts were DNS lookups, wait for a later design.
 3. **Everything that runs is pinned.** CI records the exact files it installed, the package and every dependency, each with its hash. Installs run with install scripts off and from prebuilt files only, so an install only downloads and unpacks those files.
-4. **Tool definitions are pinned.** The user's AI sees the tool definitions CI recorded. A server whose live tool list differs is refused.
+4. **Tool definitions are pinned.** The user's AI sees the tool definitions CI recorded for the user's runtime version. A server whose live tool list differs is refused.
 5. **The user's own Node.** Legwork finds the Node the user has and does not install one. Without Node, `find_tools` offers PyPI servers only and says how many more Node would add.
 6. **The index reaches users with a release; removals are live and reach installed servers.** A Legwork release names the exact index commit it reads. A removal list read from the index repo's main branch stops a server from being offered, installed or started.
 7. **Ranking uses what was measured.** Results show how many of a server's tools returned a result in testing and rank on it. One publisher gets at most two results per search. Nothing is excluded for who published it.
@@ -90,21 +90,23 @@ An entry file holds:
 - for PyPI: for each measured platform and Python version, the exact wheel files CI installed, each with its hash. The pre-install scan reads the wheel that is installed;
 - the start command: the Node script or the Python console script, and the exact argument list CI started it with. The hub starts the server with exactly that list. npm servers are started as `node <script>`, which is expected to start the roughly 32 sampled packages whose script has no `#!` line. Those are among the 169 failures and not in the stage 1 cohort, so stage 2 is where that is measured;
 - per measured platform (Linux x86-64 and macOS arm64 at first): the Node or Python version used, each tool's outcome when called once with sample arguments, and the count of network attempts, which must be zero;
-- each tool's name, description and input schema as CI saw them, and a hash of each definition;
+- each tool's name, description and input schema as CI saw them, and a hash of each definition, as one set for each group of runtime versions that gave the same definitions (see "Definitions by runtime version");
 - the tool prefix (see "Names" below);
 - the pre-install scan's verdict for the package and for each dependency;
 - the Legwork version that measured it.
 
 **The definition hash.** A tool definition is hashed as SHA-256 over JSON holding its name, description and input schema, with keys sorted at every depth, no spacing between tokens, characters outside ASCII written as themselves and not as escapes, and UTF-8 encoding. A missing description is hashed as an empty string and a missing input schema as `{"type":"object"}`. The form, with one worked example, is part of the entry schema, so every Legwork version hashes it the same way.
 
+**Definitions by runtime version.** One server can give different definitions on different runtime versions without doing anything unusual. The first trial of the pipeline (2026-12-21, 10 PyPI packages) found it in 4 of the 10, from two causes. From Python 3.13 on, Python removes the indentation of a docstring, so a description taken from one is spaced differently than on 3.12 (all four). And pip locked an older MCP library on Python 3.10 than on 3.11 and later, which writes another field into each input schema (two of the four). In all four the definitions were the same on Linux and macOS and at both starts. So an entry holds a set of definitions for each group of runtime versions (Node majors or Python minors) that gave the same ones, and the hub pins the set for the version the user has. On one runtime version, every platform must still give the same definitions.
+
 **Which servers are left out.** Besides failing to run, a server is left out of the index when:
 
 - any start argument CI would pass has a value that came from a sample: a required argument with no fixed value and no default, or a fixed value or a default with a placeholder whose variable has no default. A sample such as CI's folder path means nothing on a user's machine. Fixed values and the registry's declared defaults are passed as they are, in CI and by the hub. These servers wait for a later design;
 - its lock has a dependency with no hash, or one that resolves from anywhere other than `registry.npmjs.org` or `files.pythonhosted.org` (a git, URL or file-path dependency);
-- its tool definitions differ between two starts in different folders, or between platforms. A description that contains a folder path, a date or a version would fail every user's check;
+- its tool definitions differ between two starts in different folders, or between platforms on the same runtime version. A description that contains a folder path or a date would fail every user's check;
 - a tool name has a character other than a letter, a digit, an underscore or a hyphen, which some model APIs reject;
-- an exported tool name could exceed 64 characters (see "Names");
-- its tool definitions total more than 64 KB;
+- an exported tool name could exceed 64 characters (see "Names"), on any runtime version;
+- its tool definitions total more than 64 KB on any runtime version;
 - the pre-install scan blocks the package, or blocks any dependency. The second rule holds until Open Question 1 is decided.
 
 **Names.** CI gives each entry a tool prefix: the last part of the package name, lower-cased, keeping letters, digits and hyphens. Every other character, an underscore included, becomes a hyphen, and a run of hyphens becomes one, so a prefix never contains the two underscores the hub splits names on. It is cut to 24 characters, and an empty result becomes `server`. If the user already has an install with that prefix, the hub adds a hyphen and a number up to 99, and refuses the install past that. CI checks that the prefix, plus those three characters, plus two underscores, plus the longest tool name, fits in 64 characters. The hub refuses a registry server whose exported name would not fit. It never cuts one.
@@ -157,7 +159,7 @@ The maintainer merges the pull request after reading the summary.
 2. fetches the entry file, and checks that every file in its lock has a hash and resolves from `registry.npmjs.org` or `files.pythonhosted.org`;
 3. downloads the package, checks its hash, and runs the pre-install scan on it with the same blocking rule as today;
 4. installs from the lock inside the sandbox, with the same commands as CI's step 6. With scripts off, npm and pip are the only programs that run, and Legwork records the hosts they request through its proxy. A recorded host other than `registry.npmjs.org` or `files.pythonhosted.org` fails the install. This record covers npm's and pip's own requests, not connections a program opens by itself;
-5. starts the server with the entry's argument list and the network off, and compares each live tool definition's hash with the entry. Any difference, or a missing or extra tool, refuses the server and deletes the install;
+5. starts the server with the entry's argument list and the network off, and compares each live tool definition's hash with the set the entry holds for the runtime version in use. Any difference, or a missing or extra tool, refuses the server and deletes the install;
 6. saves the entry file with the install;
 7. exports the tools. For a registry server the hub exports a fixed set of fields and drops every other field the server sent: the prefixed name, the description clipped to 300 characters with the "installed by Legwork" label, the input schema with every description inside it clipped to 200 characters at any depth, and annotations set by the hub. Results are passed on as text and labelled as data, as today.
 

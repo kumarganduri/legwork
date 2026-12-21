@@ -904,16 +904,48 @@ def test_a_server_that_passed_gets_an_entry_the_hub_would_accept(tmp_path, npm, 
     assert registry.validate_entry(entry) == registry.RegistryRef("npm", "some-server")
     assert entry["identifier"] == "registry:npm/some-server" and entry["legwork"] == "0.8.0" and entry["prefix"] == "some-server"
     assert [(m["os"], m["runtime"]) for m in entry["measured"]] == [("linux", "22.11.0"), ("linux", "24.1.0"), ("macos", "22.11.0")]
-    assert [tool["name"] for tool in entry["tools"]] == ["check", "explain"] and entry["tools"][0]["hash"] == registry.definition_hash(TOOLS[0])
+    (only,) = entry["tools"]  # the same definitions on Node 22 and 24: one set
+    assert only["runtimes"] == ["22", "24"] and [tool["name"] for tool in only["definitions"]] == ["check", "explain"]
+    assert only["definitions"][0]["hash"] == registry.definition_hash(TOOLS[0])
     catalogue = json.loads((out / "catalogue.json").read_text())
     assert registry.validate_catalogue(catalogue)[0]["identifier"] == "registry:npm/some-server"
     assert registry.offered_on(catalogue["entries"][0], "linux", "x86_64", "24") == 1
     assert registry.offered_on(catalogue["entries"][0], "linux", "x86_64", "26") == 0  # it did not pass on Node 26
     assert _decisions(out) == [{"type": "npm", "identifier": "some-server", "version": "1.0.0", "decision": "added",
-                                "passed": ["linux/x86_64/22", "linux/x86_64/24", "macos/arm64/22"], "namespace": "io.github.someone"}]
+                                "passed": ["linux/x86_64/22", "linux/x86_64/24", "macos/arm64/22"], "namespace": "io.github.someone",
+                                "definition_sets": 1}]
     summary = json.loads((out / "summary.json").read_text())
     assert (summary["entries"], summary["entries_on_every_system"], summary["namespaces"], summary["held"]) == (1, 1, 1, 0)
-    assert "- `some-server` 1.0.0: linux/x86_64/22, linux/x86_64/24, macos/arm64/22" in capsys.readouterr().out
+    assert summary["entries_with_several_definition_sets"] == 0
+    text = capsys.readouterr().out
+    assert "- `some-server` 1.0.0: linux/x86_64/22, linux/x86_64/24, macos/arm64/22" in text and "more than one set" not in text
+
+
+def test_definitions_that_differ_by_runtime_version_are_each_pinned_to_their_versions(tmp_path, capsys):
+    """What the first trial found: one server, the same on Linux and macOS,
+    whose descriptions are spaced differently from Python 3.13 on and whose
+    schemas hold another field on 3.10, where an older library is locked."""
+    files = PYPI_PREPARED["lock"]["wheels"][0]["files"]
+    package = json.loads(json.dumps(PYPI_PREPARED))
+    package["lock"]["wheels"] = [
+        {"os": system, "arch": arch, "python": python, "files": files}
+        for python in ("3.10", "3.11", "3.12", "3.13") for system, arch in (("linux", "x86_64"), ("macos", "arm64"))
+    ]
+    indented = {"name": "check", "description": "Checks a value.\n\n    Returns yes or no.", "inputSchema": {"type": "object"}}
+    titled = {**indented, "inputSchema": {"type": "object", "title": "checkArguments"}}
+    stripped = {**indented, "description": "Checks a value.\n\nReturns yes or no."}
+    base = {"type": "pypi", "identifier": "my-server", "version": "1.2.0", "outcomes": {"check": "result"}}
+    seen = {"3.10.19": titled, "3.11.14": indented, "3.12.12": indented, "3.13.9": stripped}
+    runs = [_ran(**base, **where, runtime=runtime, tools=[tool]) for runtime, tool in seen.items() for where in ({}, MAC)]
+    out = _assemble(tmp_path, [package], runs)
+    entry = json.loads((out / "entries" / "pypi" / "my-server" / "1.2.0.json").read_text())
+    registry.validate_entry(entry)
+    assert [group["runtimes"] for group in entry["tools"]] == [["3.10"], ["3.11", "3.12"], ["3.13"]]
+    assert [group["definitions"][0]["hash"] for group in entry["tools"]] == [registry.definition_hash(t) for t in (titled, indented, stripped)]
+    assert registry.definitions_on(entry, "3.12")[0]["description"] == indented["description"]
+    assert len(entry["measured"]) == 8 and _decisions(out)[0]["definition_sets"] == 3
+    assert json.loads((out / "summary.json").read_text())["entries_with_several_definition_sets"] == 1
+    assert "1 of the entries hold more than one set of tool definitions" in capsys.readouterr().out
 
 
 def test_the_lock_the_start_command_and_the_scan_come_from_job_1_only(tmp_path, npm):
@@ -932,7 +964,7 @@ def test_the_lock_the_start_command_and_the_scan_come_from_job_1_only(tmp_path, 
     entry = json.loads((out / "entries" / "npm" / "some-server" / "1.0.0.json").read_text())
     for key in ("lock", "start", "scan", "servers", "description"):
         assert entry[key] == (package[key] if key != "servers" else sorted(package[key]))
-    assert set(entry["tools"][0]) == {"name", "description", "inputSchema", "hash"}
+    assert set(entry["tools"][0]["definitions"][0]) == {"name", "description", "inputSchema", "hash"}
     assert "example.com" not in json.dumps(entry)
 
 

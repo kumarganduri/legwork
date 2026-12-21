@@ -119,7 +119,7 @@ NO_LOCK_HERE = "no lock for this platform and runtime"
 NO_INITIALIZE = "did not answer initialize"
 NO_TOOL_LIST = "did not list its tools"
 UNSTABLE = "its tool definitions differ between two starts"
-DIFFER = "its tool definitions differ between platforms or runtime versions"
+DIFFER = "its tool definitions differ between platforms on one runtime version"
 NOT_RUN = "not run on a primary image"
 NO_PASS = "did not pass on a primary image"
 HELD = "held by the description rules"
@@ -1311,14 +1311,35 @@ def _where(run: dict) -> tuple[str, str, str]:
     return run["os"], run["arch"], registry.runtime_key(run["type"], run["runtime"])
 
 
+def definition_sets(runs: dict[tuple[str, str, str], dict]) -> list[dict]:
+    """The entry's tool definitions: one set for each group of runtime
+    versions that gave the same ones. A server may give different
+    definitions on different versions (Python 3.13 keeps a docstring's
+    indentation differently, and an older Python can be locked to an older
+    library), so each version is pinned to what was seen on it. On one
+    version every platform must agree, or Skip."""
+    seen: dict[str, list[dict]] = {}
+    for (_, _, runtime), run in runs.items():
+        if _by_name(run["tools"]) != _by_name(seen.setdefault(runtime, run["tools"])):
+            raise Skip(DIFFER)
+    sets: list[tuple[list[str], list[dict]]] = []
+    for runtime in sorted(seen, key=lambda version: [int(part) for part in version.split(".")]):
+        same = next((runtimes for runtimes, tools in sets if _by_name(tools) == _by_name(seen[runtime])), None)
+        if same is None:
+            sets.append(([runtime], seen[runtime]))
+        else:
+            same.append(runtime)
+    return [
+        {"runtimes": runtimes, "definitions": [{**tool, "hash": registry.definition_hash(tool)} for tool in tools]}
+        for runtimes, tools in sets
+    ]
+
+
 def build_entry(package: dict, passing: list[dict], legwork: str) -> dict:
     """The index entry for a package from job 1's record and the runs that
     passed. Raises Skip or RuleError when a rule leaves it out."""
     kind = package["type"]
     ref = registry.registry_ref(kind, package["identifier"])
-    tools = passing[0]["tools"]
-    if any(_by_name(run["tools"]) != _by_name(tools) for run in passing):
-        raise Skip(DIFFER)
     runs: dict[tuple[str, str, str], dict] = {}
     for run in passing:
         runs.setdefault(_where(run), run)
@@ -1338,7 +1359,7 @@ def build_entry(package: dict, passing: list[dict], legwork: str) -> dict:
         "legwork": legwork,
         "prefix": registry.tool_prefix(ref.name),
         "start": package["start"],
-        "tools": [{**tool, "hash": registry.definition_hash(tool)} for tool in tools],
+        "tools": definition_sets(runs),
         "lock": lock,
         "measured": [
             {"os": run["os"], "arch": run["arch"], "runtime": run["runtime"], "outcomes": run["outcomes"], "network_attempts": 0}
@@ -1374,14 +1395,17 @@ def decide(package: dict, runs: list[dict], primary: set[str], allowed: set[str]
     except (Skip, registry.RuleError) as exc:
         decision.update(decision=LEFT_OUT, reason=exc.reason)
         return decision, None, None
-    findings = registry.description_findings(entry["tools"], entry["description"], entry["servers"])
+    findings = sorted({  # the same text on two runtime versions is one finding
+        finding for group in entry["tools"]
+        for finding in registry.description_findings(group["definitions"], entry["description"], entry["servers"])
+    })
     ref = registry.registry_ref(package["type"], package["identifier"])
     if findings and f"{ref.kind}/{ref.name}@{package['version']}" not in allowed:
         withheld = {**decision, "reason": HELD, "findings": [finding._asdict() for finding in findings]}
         nameless = {"type": package["type"], "identifier": WITHHELD, "version": "", "passed": decision["passed"],
                     "decision": LEFT_OUT, "reason": HELD, "rules": sorted({finding.rule for finding in findings})}
         return nameless, None, withheld
-    decision.update(decision=ADDED, namespace=entry["servers"][0].split("/", 1)[0])
+    decision.update(decision=ADDED, namespace=entry["servers"][0].split("/", 1)[0], definition_sets=len(entry["tools"]))
     return decision, entry, None
 
 
@@ -1437,6 +1461,7 @@ def summarise(left_out: list[dict], decisions: list[dict], runs: dict[tuple[str,
         "entries_by_system": systems,
         "entries_on_every_system": sum(1 for d in added if all(any(w.startswith(s + "/") for w in d["passed"]) for s in registry.SYSTEMS)),
         "namespaces": len({d["namespace"] for d in added}),
+        "entries_with_several_definition_sets": sum(1 for d in added if d["definition_sets"] > 1),
         "held": sum(1 for d in decisions if d.get("reason") == HELD),
         "not_added": dict(collections.Counter(d["reason"] for d in decisions if d["decision"] != ADDED).most_common()),
         "did_not_pass": dict(collections.Counter(d["why"] for d in decisions if d.get("reason") == NO_PASS).most_common()),
@@ -1469,6 +1494,9 @@ def render(summary: dict, added: list[dict]) -> str:
         "and no network attempt was seen. It does not say a server is safe.",
         "",
     ]
+    if summary["entries_with_several_definition_sets"]:
+        lines += [f"{summary['entries_with_several_definition_sets']} of the entries hold more than one set of tool definitions, "
+                  "because the server's definitions were not the same on every runtime version.", ""]
     if summary["left_out_before_running"]:
         lines += ["## Left out before any package code ran", ""]
         lines += _table(["Why", "Packages"], [[_sentence(r), n] for r, n in summary["left_out_before_running"].items()])
