@@ -28,8 +28,10 @@ of a package's code. A connect made through io_uring would not be counted.
 from __future__ import annotations
 
 import argparse
+import atexit
 import collections
 import configparser
+import datetime
 import ipaddress
 import json
 import os
@@ -48,7 +50,7 @@ import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from legwork import receipts, sandbox_runner
+from legwork import denials, receipts, sandbox_runner
 from legwork.mcp_stdio import MCPClientError, StdioMCPClient
 
 REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
@@ -560,19 +562,87 @@ def trace_attempts(traces: Path) -> list[tuple[float, str]]:
     return [a for trace in sorted(traces.glob("*.trace")) for a in network_attempts(trace.read_text(errors="replace"))]
 
 
-class Server:
-    """One server process: in the sandbox with network off, traced by strace
-    from outside it, so the server can't touch the trace."""
+# macOS has no strace. Its sandbox logs each connection it refuses, and
+# Legwork's hub already reads that log (legwork/denials.py). The log gives a
+# port but no address, and its lines arrive up to about 1.5 s late, so each
+# attempt is kept with the kernel's own time for it, not the arrival time.
+MAC_LOG_SETTLE_SECONDS = 2.0
 
-    def __init__(self, command: list[str], app: Path, path: str, trace: Path):
-        strace = shutil.which("strace", path="/usr/bin:/bin:/usr/local/bin")
-        if strace is None:
-            raise RuntimeError("strace is not installed")
-        sandboxed = sandbox_runner._sandboxed_argv(command, app, allow_network=False, profile=None)
-        self.client = StdioMCPClient(
-            [strace, "-f", "-qq", "-ttt", "-e", "trace=connect", "-o", str(trace), "--", *sandboxed],
-            env=sandbox_runner._build_env(app, {"PATH": path}),
-        )
+
+class MacNetwork(denials.Watcher):
+    """The network attempts the macOS sandbox refused, by server process."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._attempts: list[tuple[float, int, str]] = []  # (when, server pid, what)
+
+    def _handle(self, line: str) -> None:
+        super()._handle(line)
+        try:
+            event = json.loads(line)
+            match = denials.DENIAL_RE.match(event.get("eventMessage") or "")
+            if not match or match["op"] != "network-outbound":
+                return
+            when = datetime.datetime.strptime(event["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z").timestamp()
+        except (ValueError, AttributeError, KeyError, TypeError):
+            return
+        root = self._root_of(int(match["pid"]))
+        if root is None:
+            return
+        target = (match["target"] or "").strip()
+        what = "a name lookup" if "mDNSResponder" in target else target.removeprefix("remote:") or "unknown"
+        with self._lock:
+            self._attempts += [(when, root, clip(what, 80))] * int(match["repeat"] or 1)
+
+    def attempts(self, pids: list[int]) -> list[tuple[float, str]]:
+        with self._lock:
+            return sorted((when, what) for when, root, what in self._attempts if root in pids)
+
+
+_mac_network: MacNetwork | None = None
+
+
+def mac_network() -> MacNetwork:
+    """One log reader for the whole run."""
+    global _mac_network
+    if _mac_network is None:
+        if not MacNetwork.available():
+            raise RuntimeError("the macOS sandbox log can't be read here")
+        _mac_network = MacNetwork()
+        _mac_network.start()
+        atexit.register(_mac_network.close)  # `log stream` is its own session and would outlive us
+    return _mac_network
+
+
+class Server:
+    """One server process in the sandbox with network off. On Linux strace
+    traces it from outside the sandbox, so the server can't touch the trace.
+    On macOS the sandbox's own log is read (MacNetwork)."""
+
+    def __init__(self, command: list[str], app: Path, path: str, trace: Path, pids: list[int] | None = None):
+        self.watcher = None
+        if platform.system() == "Darwin":
+            self.watcher = mac_network()
+            # The profile `legwork serve` gives a tool with network off. It
+            # refuses a connection to this machine too, and the log can't
+            # tell that from one to the internet: both are counted here,
+            # where Linux leaves out connections to the machine itself.
+            profile = sandbox_runner._generate_profile(app, allow_network=False, local_network=True)
+            argv = sandbox_runner._sandboxed_argv(command, app, allow_network=False, profile=profile)
+        else:
+            strace = shutil.which("strace", path="/usr/bin:/bin:/usr/local/bin")
+            if strace is None:
+                raise RuntimeError("strace is not installed")
+            sandboxed = sandbox_runner._sandboxed_argv(command, app, allow_network=False, profile=None)
+            argv = [strace, "-f", "-qq", "-ttt", "-e", "trace=connect", "-o", str(trace), "--", *sandboxed]
+        # Started in its own folder, as `legwork serve` does. The macOS sandbox does not
+        # change folder itself, and a server left in ours could not read it.
+        self.client = StdioMCPClient(argv, env=sandbox_runner._build_env(app, {"PATH": path}), cwd=app)
+        self.pid = self.client.proc.pid
+        if pids is not None:
+            pids.append(self.pid)  # before initialize: one that never answers is counted too
+        if self.watcher is not None:
+            self.watcher.watch(self.pid)  # for its whole life, not per call: starting counts too
         try:
             self.client.initialize(client_name="registry-measure", timeout=START_TIMEOUT)
         except MCPClientError:
@@ -581,6 +651,17 @@ class Server:
 
     def close(self) -> None:
         self.client.close()
+        if self.watcher is not None:
+            self.watcher.done(self.pid)
+            self.watcher = None
+
+
+def attempts_seen(traces: Path, pids: list[int]) -> list[tuple[float, str]]:
+    """Every network attempt by the servers started for one package."""
+    if platform.system() != "Darwin":
+        return trace_attempts(traces)
+    time.sleep(MAC_LOG_SETTLE_SECONDS)  # the log's last lines are still arriving
+    return mac_network().attempts(pids)
 
 
 def call_tool(server: Server, name: str, arguments: dict) -> str:
@@ -599,22 +680,31 @@ def exercise(command: list[str], app: Path, path: str, traces: Path) -> dict:
     fixtures = make_fixtures(app)
     traces.mkdir()
     started = 0
+    pids: list[int] = []
 
     def start() -> Server:
         nonlocal started
         started += 1
-        return Server(command, app, path, traces / f"{started}.trace")
+        return Server(command, app, path, traces / f"{started}.trace", pids)
+
+    def gave_up(reason: str, exc: MCPClientError) -> Skip:
+        skip = Skip(reason, clip(str(exc)[-600:], 600))
+        # Whether it reached for the network first separates "needs the
+        # network" from "is broken".
+        skip.network_attempts = len(attempts_seen(traces, pids))
+        return skip
 
     try:
         server = start()
     except MCPClientError as exc:
-        raise Skip("did not answer initialize", clip(str(exc)[-600:], 600)) from exc
+        raise gave_up("did not answer initialize", exc) from exc
     calls: list[dict] = []
     try:
         try:
             tools = server.client.list_tools(timeout=LIST_TIMEOUT)
         except MCPClientError as exc:
-            raise Skip("did not list its tools", clip(str(exc)[-600:], 600)) from exc
+            server.close()
+            raise gave_up("did not list its tools", exc) from exc
         deadline = time.monotonic() + CALLS_BUDGET
         for tool in tools:
             if time.monotonic() > deadline or started > MAX_RESTARTS:
@@ -632,7 +722,7 @@ def exercise(command: list[str], app: Path, path: str, traces: Path) -> dict:
                     started = MAX_RESTARTS + 1
     finally:
         server.close()
-    attempts = trace_attempts(traces)
+    attempts = attempts_seen(traces, pids)
     for call in calls:
         call["network"] = sum(1 for when, _ in attempts if call["start"] <= when <= call["end"])
         del call["start"], call["end"]
@@ -684,10 +774,8 @@ def measure(package: dict, work: Path, scan_only: bool) -> dict:
     except Skip as skip:
         record["outcome"] = NOT_STARTED
         record["reason"], record["detail"] = skip.reason, skip.detail
-        if (work / "traces").is_dir():
-            # It was started and gave up. Whether it reached for the internet
-            # first separates "needs the network" from "is broken".
-            record["network_attempts"] = len(trace_attempts(work / "traces"))
+        if hasattr(skip, "network_attempts"):  # it was started and gave up
+            record["network_attempts"] = skip.network_attempts
     except Exception as exc:  # one package must never end the run
         record["outcome"] = NOT_STARTED
         record["reason"], record["detail"] = "measurement error", clip(f"{type(exc).__name__}: {exc}", 600)
