@@ -19,7 +19,8 @@ An entry, format 1 (one file per package version):
       "legwork": "<the Legwork version that measured it>",
       "prefix": "name",
       "start": {"script": "dist/index.js", "arguments": ["--stdio"]},
-      "tools": [{"name": "...", "description": "...", "inputSchema": {...}, "hash": "<sha-256>"}],
+      "tools": [{"runtimes": ["22", "24"],
+                 "definitions": [{"name": "...", "description": "...", "inputSchema": {...}, "hash": "<sha-256>"}]}],
       "lock": {"package_json": {...}, "package_lock": {...}},
       "measured": [{"os": "linux", "arch": "x86_64", "runtime": "22.11.0",
                     "outcomes": {"<tool>": "result"}, "network_attempts": 0}],
@@ -28,6 +29,12 @@ An entry, format 1 (one file per package version):
 
 For PyPI, "start.script" is a console script's name and "lock" is
 {"wheels": [{"os", "arch", "python": "3.12", "files": [{"url", "sha256"}]}]}.
+
+"tools" holds one set of definitions for each group of runtime versions (Node
+majors or Python minors) that gave the same definitions. One server can give
+different ones on different versions: Python 3.13 changed how a docstring's
+indentation is kept, and an older Python can be locked to an older library.
+The hub pins the set for the version the user has.
 """
 
 from __future__ import annotations
@@ -295,6 +302,22 @@ def _integrity(value: object) -> bool | None:
     return found
 
 
+def matches_integrity(data: bytes, integrity: object) -> bool:
+    """Whether `data` is the file a lock's `integrity` names: true when any
+    SHA-256, SHA-384 or SHA-512 hash in it is the hash of `data`."""
+    for part in integrity.split() if isinstance(integrity, str) else []:
+        algorithm, _, digest = part.partition("-")
+        if algorithm not in _DIGEST_BYTES:
+            continue
+        try:
+            wanted = base64.b64decode(digest.split("?", 1)[0], validate=True)
+        except (binascii.Error, ValueError):
+            continue
+        if hashlib.new(algorithm, data).digest() == wanted:
+            return True
+    return False
+
+
 def npm_lock_problems(lock: object) -> list[Problem]:
     """What stops a `package-lock.json` from being installed from: every
     dependency must name a file on registry.npmjs.org and carry a hash of it.
@@ -346,7 +369,7 @@ def npm_project(name: str, version: str) -> dict:
     return {"name": "legwork-registry-server", "version": "0.0.0", "private": True, "dependencies": {name: version}}
 
 
-def _wheel_package(url: str) -> str:
+def wheel_package(url: str) -> str:
     """The package a wheel's file name says it holds, in its normal spelling."""
     return normal_name(PYPI, url.rsplit("/", 1)[-1].split("-", 1)[0])
 
@@ -431,7 +454,7 @@ def _check_lock(ref: RegistryRef, version: str, lock: object, runs: set[tuple[st
         problems = wheel_problems(group["files"])
         if problems:
             raise RuleError(problems[0].reason, problems[0].where)
-        if sum(1 for file in group["files"] if _wheel_package(file["url"]) == ref.name) != 1:
+        if sum(1 for file in group["files"] if wheel_package(file["url"]) == ref.name) != 1:
             raise RuleError(WRONG_PACKAGE)
         key = (group["os"], group["arch"], group["python"])
         _need(key not in locked, "lock")
@@ -463,17 +486,32 @@ def validate_entry(entry: object) -> RegistryRef:
 
     check_start(ref.kind, entry["start"])
 
-    tools = entry["tools"]
-    _need(isinstance(tools, list) and 0 < len(tools) <= 500, "tools")
-    for tool in tools:
-        _need(isinstance(tool, dict) and set(tool) == {"name", "description", "inputSchema", "hash"}, "tools")
-        _need(definition(tool) == {key: tool[key] for key in ("name", "description", "inputSchema")}, "tools")
-        _need(tool["hash"] == definition_hash(tool), "tool hash")
-    names = [tool["name"] for tool in tools]
     _need(entry["prefix"] == tool_prefix(ref.name), "prefix")
-    check_tool_names(entry["prefix"], names)
-    if definitions_size(tools) > MAX_DEFINITIONS_BYTES:
-        raise RuleError(DEFINITIONS_TOO_LARGE)
+    sets = entry["tools"]
+    _need(isinstance(sets, list) and 0 < len(sets) <= 100, "tools")
+    names_on: dict[str, set[str]] = {}  # runtime version -> the names of its tools
+    seen: set[frozenset[str]] = set()
+    for group in sets:
+        _need(isinstance(group, dict) and set(group) == {"runtimes", "definitions"}, "tools")
+        runtimes, tools = group["runtimes"], group["definitions"]
+        _need(isinstance(runtimes, list) and 0 < len(runtimes) <= 100 and all(isinstance(r, str) for r in runtimes), "tools")
+        _need(isinstance(tools, list) and 0 < len(tools) <= 500, "tools")
+        for tool in tools:
+            _need(isinstance(tool, dict) and set(tool) == {"name", "description", "inputSchema", "hash"}, "tools")
+            _need(definition(tool) == {key: tool[key] for key in ("name", "description", "inputSchema")}, "tools")
+            _need(tool["hash"] == definition_hash(tool), "tool hash")
+        names = [tool["name"] for tool in tools]
+        check_tool_names(entry["prefix"], names)
+        if definitions_size(tools) > MAX_DEFINITIONS_BYTES:
+            raise RuleError(DEFINITIONS_TOO_LARGE)
+        # A hash covers the name, so the hashes say which set this is. Two
+        # sets that are the same are written as one.
+        hashes = frozenset(tool["hash"] for tool in tools)
+        _need(hashes not in seen, "tools")
+        seen.add(hashes)
+        for runtime in runtimes:
+            _need(runtime not in names_on, "tools")  # one set for a version
+            names_on[runtime] = set(names)
 
     measured = entry["measured"]
     _need(isinstance(measured, list) and 0 < len(measured) <= 100, "measured")
@@ -486,12 +524,15 @@ def validate_entry(entry: object) -> RegistryRef:
         _need(key not in runs, "measured")
         runs.add(key)
         outcomes = run["outcomes"]
-        _need(isinstance(outcomes, dict) and set(outcomes) == set(names), "outcomes")
+        _need(isinstance(outcomes, dict) and set(outcomes) == names_on.get(key[2]), "outcomes")
         _need(all(isinstance(status, str) and status in CALL_STATUSES for status in outcomes.values()), "outcomes")
         attempts = run["network_attempts"]
         _need(isinstance(attempts, int) and not isinstance(attempts, bool), "network_attempts")
         if attempts != 0 or RESULT not in outcomes.values():
             raise RuleError(NOT_PASSED)
+
+    # Each run has a set of definitions, and no set is for a version not run.
+    _need(set(names_on) == {runtime for _, _, runtime in runs}, "tools")
 
     _check_lock(ref, version, entry["lock"], runs)
 
@@ -506,8 +547,18 @@ def validate_entry(entry: object) -> RegistryRef:
     return ref
 
 
+def definitions_on(entry: dict, runtime: str) -> list[dict]:
+    """The tool definitions a valid entry records for a runtime version (a
+    Node major or a Python minor version). Empty when it was not run there."""
+    for group in entry["tools"]:
+        if runtime in group["runtimes"]:
+            return group["definitions"]
+    return []
+
+
 def catalogue_item(entry: dict) -> dict:
-    """What `find_tools` searches for one entry, taken from a valid entry."""
+    """What `find_tools` searches for one entry, taken from a valid entry.
+    Its tool names are those of every runtime version, each once."""
     ref = validate_entry(entry)
     return {
         "identifier": entry["identifier"],
@@ -515,7 +566,7 @@ def catalogue_item(entry: dict) -> dict:
         "servers": list(entry["servers"]),
         "description": entry["description"],
         "prefix": entry["prefix"],
-        "tools": [tool["name"] for tool in entry["tools"]],
+        "tools": list(dict.fromkeys(tool["name"] for group in entry["tools"] for tool in group["definitions"])),
         "measured": [
             {
                 "os": run["os"],

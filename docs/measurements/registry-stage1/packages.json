@@ -1,0 +1,3082 @@
+{
+ "counts": {
+  "packages measured on 2026-12-14": 600,
+  "of those, at least one tool call worked with no network attempt": 257,
+  "npm": 228,
+  "pypi": 29
+ },
+ "packages": [
+  {
+   "servers": [
+    "io.github.webaesbyamin/agent-receipts"
+   ],
+   "type": "npm",
+   "identifier": "@agent-receipts/mcp-server",
+   "version": "0.6.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Ed25519-signed receipts for every AI agent action. Local-first, verifiable, no server required."
+  },
+  {
+   "servers": [
+    "io.github.Aimino-Tech/fast-html-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@aimino/fast-html-mcp-server",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": [],
+   "description": "Lightning-fast HTML generation from AI agents with 15 tools, 22 components, and 25 templates."
+  },
+  {
+   "servers": [
+    "io.github.alvinindra/figma-mcp-rust"
+   ],
+   "type": "npm",
+   "identifier": "@alvinindra/figma-mcp-rust",
+   "version": "0.2.2",
+   "registry": "",
+   "arguments": [],
+   "description": "Figma MCP server in Rust: plugin bridge, no API token, no rate limits, 73 tools."
+  },
+  {
+   "servers": [
+    "io.github.Astralchemist/matchstick"
+   ],
+   "type": "npm",
+   "identifier": "@astralchemist/matchstick",
+   "version": "0.1.0-alpha.4",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Checks a site build: sitemaps, structured data, robots.txt and what crawlers see."
+  },
+  {
+   "servers": [
+    "io.github.BackBond/agent-scan"
+   ],
+   "type": "npm",
+   "identifier": "@backbond/agent-scan",
+   "version": "0.6.3",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Vet MCP tool manifests before attachment; returns block, review, or no blocking finding."
+  },
+  {
+   "servers": [
+    "io.github.javierferrersb/dotworkout"
+   ],
+   "type": "npm",
+   "identifier": "@dotworkout/mcp",
+   "version": "0.8.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Build custom Apple Watch workouts: intervals, repeats, and heart rate, pace and power targets."
+  },
+  {
+   "servers": [
+    "io.github.email-love/email-love-sdk"
+   ],
+   "type": "npm",
+   "identifier": "@email-love/cli",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Build email-ready HTML emails from design-system components, check them and edit them visually."
+  },
+  {
+   "servers": [
+    "services.gera/mcp-gera-clinic"
+   ],
+   "type": "npm",
+   "identifier": "@gera-services/mcp-gera-clinic",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Find CQC-registered UK care/health providers and run non-diagnostic health calculators (BMI, etc)."
+  },
+  {
+   "servers": [
+    "io.github.GuardBee/memory-poisoning-scanner"
+   ],
+   "type": "npm",
+   "identifier": "@guardbee/mcp-memory-poisoning-scanner",
+   "version": "0.3.2",
+   "registry": "",
+   "arguments": [],
+   "description": "Scans agent code for untrusted input poisoning persistent cross-session memory"
+  },
+  {
+   "servers": [
+    "io.github.IgniteUI/mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@igniteui/mcp-server",
+   "version": "16.0.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Unified MCP server for Ignite UI \u2014 documentation, API, and CLI scaffolding"
+  },
+  {
+   "servers": [
+    "io.github.Immersive-Media-Technologies/premiere-mcp-imt"
+   ],
+   "type": "npm",
+   "identifier": "@immersive-media-technologies/premiere-mcp-imt",
+   "version": "1.3.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [],
+   "description": "Premiere Pro for AI agents: every UI language, masks and speed keys by sight, skills, generative AI"
+  },
+  {
+   "servers": [
+    "io.github.issuecapture/mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@issuecapture/mcp-server",
+   "version": "1.0.4",
+   "registry": "",
+   "arguments": [],
+   "description": "Install the IssueCapture bug reporting widget for Jira. Auto-detects your framework."
+  },
+  {
+   "servers": [
+    "io.github.siddik-web/helix-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "@joomshaper/helix-mcp-server",
+   "version": "1.1.0",
+   "registry": "",
+   "arguments": [],
+   "description": "MCP server for Helix Ultimate Joomla: layout builder, mega menus, code scaffolding & audits."
+  },
+  {
+   "servers": [
+    "io.github.keyrook/passhold"
+   ],
+   "type": "npm",
+   "identifier": "@keyrook/passhold-cli",
+   "version": "0.6.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Zero-knowledge local MCP vault & HTTP proxy for API keys with human approval & secret scrubbing."
+  },
+  {
+   "servers": [
+    "io.github.werkbank-tools/werkbank-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@ksystemnotifications/werkbank-mcp",
+   "version": "0.5.1",
+   "registry": "",
+   "arguments": [],
+   "description": "66 free tools: E-Rechnung, Minijob, Verzugszins, GoBD, EU AI Act, CRA, 1099, W-9. Hosted or npx."
+  },
+  {
+   "servers": [
+    "io.github.eduardoabreu81/livewiki"
+   ],
+   "type": "npm",
+   "identifier": "@livewiki/mcp",
+   "version": "0.3.4",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "Path to the repository whose wiki should be served.",
+     "isRequired": true,
+     "format": "filepath",
+     "placeholder": "/path/to/repo",
+     "type": "named",
+     "name": "--repo"
+    }
+   ],
+   "description": "A repository wiki of Markdown pages anchored to real code: read, search, and verified writes."
+  },
+  {
+   "servers": [
+    "io.github.Lyellr88/buddy-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@lyellr88/buddy-mcp",
+   "version": "1.4.4",
+   "registry": "",
+   "arguments": [],
+   "description": "Claude Code creature collection game. Hatch buddies, pet to boost roll luck, complete the BuddyDex."
+  },
+  {
+   "servers": [
+    "io.github.ermoluk/mcp-warden"
+   ],
+   "type": "npm",
+   "identifier": "@mcp-warden/cli",
+   "version": "0.6.2",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Local credential broker: agents call APIs, SSH and DBs via scoped presets; secrets stay in keychain."
+  },
+  {
+   "servers": [
+    "io.github.meloduo/meloduo"
+   ],
+   "type": "npm",
+   "identifier": "@meloduo/mcp",
+   "version": "0.4.4",
+   "registry": "",
+   "arguments": [],
+   "description": "Meloduo, a free browser DAW you share with your AI agent. One click undoes its whole turn."
+  },
+  {
+   "servers": [
+    "io.github.mpmcgowen/metricui"
+   ],
+   "type": "npm",
+   "identifier": "@metricui/mcp-server",
+   "version": "0.2.0",
+   "registry": "",
+   "arguments": [],
+   "description": "React dashboard components \u2014 API lookup, code generation, and prop validation for AI tools."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/68000-assembly-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/68000-assembly-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "68000 Assembly MCP: 20 real tools to read, check, lint, scaffold, build and run 68000 Assembly code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/admissions-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/admissions-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of admissions guide in the Universities lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/admissions-planner-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/admissions-planner-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of admissions planner in the Universities lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/aiken-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/aiken-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Aiken MCP: 20 real tools to read, check, lint, scaffold, build and run Aiken code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/alpine-abuild-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/alpine-abuild-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Alpine Abuild MCP: 20 real tools to read, check, lint, scaffold, build and run Alpine Abuild code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/asl-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/asl-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "ASL MCP: 20 real tools to read, check, lint, scaffold, build and run ASL code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/aspectj-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/aspectj-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "AspectJ MCP: 20 real tools to read, check, lint, scaffold, build and run AspectJ code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/asvab-study-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/asvab-study-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of asvab study planner in the Military lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/asvab-study-tracker-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/asvab-study-tracker-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of asvab study tracker in the Military lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/attendance-checklist-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/attendance-checklist-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of attendance checklist in the K-12 Schools lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/autoit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/autoit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "AutoIt MCP: 20 real tools to read, check, lint, scaffold, build and run AutoIt code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/awk-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/awk-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Awk MCP: run programs, filter rows, aggregate columns and join delimited files with 20 real tools."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/band-rehearse-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/band-rehearse-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of band rehearse audit in the Music & Audio lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/bar-mitzvah-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/bar-mitzvah-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of bar mitzvah guide in the Bar Mitzvah lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/barber-chair-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/barber-chair-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of barber chair guide in the Beauty & Body lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/base58-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/base58-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Encode and decode base58 and base58check offline, with version bytes and checksums"
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/birding-bird-bath-care-index-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/birding-bird-bath-care-index-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of bird bath care in the Birding lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/birding-bird-bath-care-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/birding-bird-bath-care-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of bird bath care in the Birding lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/bluespec-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/bluespec-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Bluespec MCP: 20 real tools to read, check, lint, scaffold, build and run Bluespec code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/board-games-game-shelf-audit-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/board-games-game-shelf-audit-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of game shelf audit in the Board Games lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/board-games-game-shelf-audit-track-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/board-games-game-shelf-audit-track-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of game shelf audit in the Board Games lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/board-games-party-game-stack-track-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/board-games-party-game-stack-track-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of party game stack in the Board Games lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/board-games-rule-teach-script-index-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/board-games-rule-teach-script-index-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of rule teach script in the Board Games lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/boy-scouts-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/boy-scouts-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of boy scouts guide in the Boy Scouts lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cable-label-kit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cable-label-kit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of cable label kit in the Listening Room lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cairo-zero-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cairo-zero-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Cairo Zero MCP: 20 real tools to read, check, lint, scaffold, build and run Cairo Zero code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/carseats-fit-by-age-stage-track-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/carseats-fit-by-age-stage-track-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of fit by age stage in the Car Seats lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/carseats-travel-seat-pick-check-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/carseats-travel-seat-pick-check-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of travel seat pick in the Car Seats lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/caulk-line-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/caulk-line-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of caulk line guide in the Caulk Line lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cave-pack-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cave-pack-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of cave pack guide in the Cave Pack lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/child-custody-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/child-custody-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of child custody guide in the Child Custody lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/clam-dig-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/clam-dig-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of clam dig guide in the Clam Dig lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cnn-news-digest-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cnn-news-digest-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of cnn news digest in the Cnn News lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/codeowners-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/codeowners-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "CODEOWNERS MCP: read, check, lint, scaffold and run code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/coldfusion-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/coldfusion-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "ColdFusion MCP: 20 real tools to read, check, lint, scaffold, build and run ColdFusion code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cql-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cql-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "CQL MCP: 20 real tools to read, check, lint, scaffold, build and run CQL code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/crypttab-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/crypttab-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "crypttab MCP: parse encrypted volumes, validate names, devices and options."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/csharp-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/csharp-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "C# MCP: 20 real tools to read, check, lint, scaffold, build and run C# code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/cypher-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/cypher-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Cypher MCP: 20 real tools to read, check, lint, scaffold, build and run Cypher code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/debt-snowball-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/debt-snowball-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of debt snowball plan in the Money Moves lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/dhl-tracking-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/dhl-tracking-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of dhl tracking guide in the Dhl Tracking lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/dorm-life-checklist-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/dorm-life-checklist-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of dorm life checklist in the Universities lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ear-train-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/ear-train-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of ear train audit in the Music & Audio lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ear-train-tracker-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/ear-train-tracker-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of ear train tracker in the Music & Audio lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ecl-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/ecl-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "ECL MCP: 20 real tools to read, check, lint, scaffold, build and run ECL code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/electrical-diy-led-retrofit-plan-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/electrical-diy-led-retrofit-plan-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of led retrofit plan in the DIY Electrical lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/fantom-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/fantom-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Fantom MCP: 20 real tools to read, check, lint, scaffold, build and run Fantom code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/fire-truck-party-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/fire-truck-party-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of fire truck party in the Fire Truck lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/focaccia-dimple-timing-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/focaccia-dimple-timing-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of focaccia dimple timing in the Bake Lab lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/food-waste-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/food-waste-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of food waste compare in the Food & Farm lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/freelancing-invoice-terms-net-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/freelancing-invoice-terms-net-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of invoice terms net in the Freelancing lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/freelancing-rate-setting-math-check-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/freelancing-rate-setting-math-check-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of rate setting math in the Freelancing lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/front-load-smell-fix-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/front-load-smell-fix-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of front load smell in the Front Load lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/game-film-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/game-film-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of game film compare in the Sports Coaching lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/gentoo-ebuild-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/gentoo-ebuild-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Gentoo Ebuild MCP: 20 real tools to read, check, lint, scaffold, build and run Gentoo Ebuild code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/gff3-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/gff3-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "GFF3 MCP: parse annotations, validate columns, ranges, strands and attributes."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/gmat-prep-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/gmat-prep-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of gmat prep guide in the Gmat Prep lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/grease-trap-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/grease-trap-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of grease trap guide in the Water & Waste lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/hand-cream-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/hand-cream-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of hand cream compare in the Groom Kit lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/home-depot-tool-rental-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/home-depot-tool-rental-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of home depot tool rental in the Home Depot lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/hyperx-mic-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/hyperx-mic-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of hyperx mic guide in the Hyperx Mic lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/inform7-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/inform7-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Inform 7 MCP: 20 real tools to read, check, lint, scaffold, build and run Inform 7 code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ini-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/ini-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Parse, validate, convert and generate INI configuration offline: sections, comments, quotes"
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/interviews-salary-ask-script-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/interviews-salary-ask-script-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of salary ask script in the Interviews lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/interviews-thank-you-note-send-index-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/interviews-thank-you-note-send-index-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of thank you note send in the Interviews lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/invoicing-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/invoicing-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of invoicing guide in the Money & Books lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/k9-unit-guide-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/k9-unit-guide-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of k9 unit guide audit in the Police lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/knit-gauge-calc-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/knit-gauge-calc-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of knit gauge calc in the Craft Table lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/lesson-plan-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/lesson-plan-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of lesson plan guide in the K-12 Schools lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/libraries-card-signup-visit-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/libraries-card-signup-visit-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of card signup visit in the Libraries lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/libraries-holds-list-queue-check-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/libraries-holds-list-queue-check-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of holds list queue in the Libraries lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/libraries-summer-reading-log-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/libraries-summer-reading-log-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of summer reading log in the Libraries lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/lobster-gauge-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/lobster-gauge-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of lobster gauge guide in the Lobster Gauge lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/locale-format-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/locale-format-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Format numbers, currencies, dates and relative times for any locale using ICU data - fully local."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/logitech-keyboard-picker-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/logitech-keyboard-picker-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of logitech keyboard picker in the Logitech Keyboard lane. 25 MCP tools"
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/london-rain-gear-kit-track-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/london-rain-gear-kit-track-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of rain gear kit in the London lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/lsl-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/lsl-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "LSL MCP: 20 real tools to read, check, lint, scaffold, build and run LSL code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/makita-drill-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/makita-drill-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of makita drill guide in the Makita Drill lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/matcha-whisk-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/matcha-whisk-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of matcha whisk guide in the Matcha Whisk lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/meal-train-schedule-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/meal-train-schedule-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of meal train schedule in the Care Circle lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/metapost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/metapost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "MetaPost MCP: 20 real tools to read, check, lint, scaffold, build and run MetaPost code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/mill-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/mill-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Mill MCP: 20 real tools to read, check, lint, scaffold, build and run Mill code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/mls-score-tracker-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/mls-score-tracker-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of mls score tracker in the Mls Score lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/motoko-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/motoko-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Motoko MCP: 20 real tools to read, check, lint, scaffold, build and run Motoko code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/move-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/move-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Move MCP: 20 real tools to read, check, lint, scaffold, build and run Move code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/moving-diy-furniture-wrap-pads-index-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/moving-diy-furniture-wrap-pads-index-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of furniture wrap pads in the DIY Moving lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/moving-diy-stair-carry-plan-index-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/moving-diy-stair-carry-plan-index-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of stair carry plan in the DIY Moving lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/moving-diy-truck-size-estimate-cost-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/moving-diy-truck-size-estimate-cost-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of truck size estimate in the DIY Moving lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/moving-diy-utility-transfer-dates-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/moving-diy-utility-transfer-dates-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of utility transfer dates in the DIY Moving lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/music-studio-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/music-studio-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of music studio audit in the Music & Audio lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/newlisp-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/newlisp-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "NewLisp MCP: 20 real tools to read, check, lint, scaffold, build and run NewLisp code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/no-show-track-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/no-show-track-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of no show track guide in the Beauty & Body lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/notary-exam-prep-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/notary-exam-prep-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of notary exam prep in the Test Prep lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/npc-dialogue-bank-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/npc-dialogue-bank-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of npc dialogue bank in the Dungeon Guide lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/overhead-press-path-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/overhead-press-path-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of overhead press path in the Strength Plan lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/painting-home-paint-disposal-drop-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/painting-home-paint-disposal-drop-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of paint disposal drop in the Home Painting lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/parrot-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/parrot-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Parrot MCP: 20 real tools to read, check, lint, scaffold, build and run Parrot code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/passport-renew-tracker-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/passport-renew-tracker-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of passport renew tracker in the Trip Ready lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/patio-slab-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/patio-slab-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of patio slab guide in the Patio Slab lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/permit-pull-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/permit-pull-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of permit pull audit in the Build & Factory lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/pest-control-pantry-moth-trap-sim-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/pest-control-pantry-moth-trap-sim-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of pantry moth trap in the Pest Control lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/pharo-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/pharo-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Pharo MCP: 20 real tools to read, check, lint, scaffold, build and run Pharo code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/photo-shot-list-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/photo-shot-list-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of photo shot list in the Wedding Day lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/plant-sitter-note-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/plant-sitter-note-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of plant sitter note in the Jungle Shelf lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/playgrounds-meetup-plan-saturday-match-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/playgrounds-meetup-plan-saturday-match-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of meetup plan saturday in the Playgrounds lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/playgrounds-surface-check-mulch-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/playgrounds-surface-check-mulch-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of surface check mulch in the Playgrounds lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/plumbing-diy-toilet-flapper-swap-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/plumbing-diy-toilet-flapper-swap-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of toilet flapper swap in the DIY Plumbing lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/plumbing-diy-toilet-flapper-swap-sim-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/plumbing-diy-toilet-flapper-swap-sim-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of toilet flapper swap in the DIY Plumbing lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/prompt-test-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/prompt-test-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of prompt test compare in the AI Test Tools lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/quartus-simulation-ip-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/quartus-simulation-ip-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Quartus Simulation IP MCP: read, check, lint, scaffold and run code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/referee-log-audit-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/referee-log-audit-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of referee log audit in the Sports Coaching lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/resumes-bullet-verb-bank-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/resumes-bullet-verb-bank-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of bullet verb bank in the Resumes lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/roth-ira-ladder-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/roth-ira-ladder-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of roth ira ladder guide in the Money Moves lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/router-bit-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/router-bit-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of router bit guide in the Router Bit lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/salt-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/salt-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Salt MCP: 20 real tools to read, check, lint, scaffold, build and run Salt code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/seattle-rain-gear-kit-plan-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/seattle-rain-gear-kit-plan-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of rain gear kit in the Seattle lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/sewing-bobbin-tension-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/sewing-bobbin-tension-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of sewing bobbin tension in the Craft Table lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/ski-lesson-finder-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/ski-lesson-finder-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of ski lesson finder in the Ski Lesson lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/snomed-ct-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/snomed-ct-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "SNOMED CT MCP: parse RF2 files, validate SCTIDs, columns and active flags."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/sonos-setup-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/sonos-setup-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of sonos setup guide in the Sonos Setup lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/soup-kitchen-rota-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/soup-kitchen-rota-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of soup kitchen rota in the Good Neighbor lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/stargazing-moon-phase-log-compare-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/stargazing-moon-phase-log-compare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of moon phase log in the Stargazing lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/steam-mop-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/steam-mop-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of steam mop guide in the Steam Mop lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/storm-drain-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/storm-drain-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of storm drain guide in the Water & Waste lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/tailgate-pack-list-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/tailgate-pack-list-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of tailgate pack list in the Bracket Season lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/textgrid-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/textgrid-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "TextGrid MCP: read, check, lint, scaffold and run code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/toilet-flapper-fix-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/toilet-flapper-fix-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of toilet flapper fix in the Toilet Flapper lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/toy-hauler-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/toy-hauler-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of toy hauler guide in the Toy Hauler lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/truck-camper-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/truck-camper-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of truck camper guide in the Truck Camper lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/tutoring-phonics-drill-deck-track-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/tutoring-phonics-drill-deck-track-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of phonics drill deck in the Tutoring lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/tutoring-progress-notes-share-sim-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/tutoring-progress-notes-share-sim-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of progress notes share in the Tutoring lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/udon-broth-guide-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/udon-broth-guide-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of udon broth guide in the Dumpling House lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/unified-parallel-c-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/unified-parallel-c-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Unified Parallel C MCP: read, check, lint, scaffold and run code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/unrealscript-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/unrealscript-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "UnrealScript MCP: 20 real tools to read, check, lint, scaffold, build and run UnrealScript code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/upf-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/upf-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "UPF MCP: parse power intent, validate commands, domains and braces."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/valve-data-format-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/valve-data-format-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Valve Data Format MCP: read, check, lint, scaffold and run code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/visual-basic-net-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/visual-basic-net-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Visual Basic .NET MCP: read, check, lint, scaffold and run code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/woodworking-lumber-buying-guide-sim-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/woodworking-lumber-buying-guide-sim-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real local JSON analysis of lumber buying guide in the Woodworking lane. 25 MCP tools, no paywall."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/xcompose-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/xcompose-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "XCompose MCP: read, check, lint, scaffold and run code."
+  },
+  {
+   "servers": [
+    "io.github.mrfentmen/zonnon-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@mrfentmen/zonnon-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Zonnon MCP: 20 real tools to read, check, lint, scaffold, build and run Zonnon code."
+  },
+  {
+   "servers": [
+    "io.github.normahubcc/1c-copilot"
+   ],
+   "type": "npm",
+   "identifier": "@normahub/1c-copilot-mcp",
+   "version": "2.0.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [],
+   "description": "18 local 1C/BSL MCP tools: metadata, queries, SKD, forms, CFE, YAxUnit, BSP, tech logs, CI review."
+  },
+  {
+   "servers": [
+    "io.nowline/nowline"
+   ],
+   "type": "npm",
+   "identifier": "@nowline/mcp",
+   "version": "0.15.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Create and edit your roadmaps in a plain-text format."
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/cachemiss"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/cachemiss",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "CI cache-miss analysis: which hashed key inputs changed and why runs missed or fell back."
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/deadpath"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/deadpath",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Find exported-but-never-used names across a module set, with import-graph proof."
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/litebase"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/litebase",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "SQLite database access for agents: query, write, create and describe tables, record insights."
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/loglens"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/loglens",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Homelab log investigation over local logs: tail, errors, search, timeline, context."
+  },
+  {
+   "servers": [
+    "io.github.CloudCorpRecords/parallelmap"
+   ],
+   "type": "npm",
+   "identifier": "@reneturcios/parallelmap",
+   "version": "0.1.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Dependency graph of jobs or tests that can safely parallelize: levels, critical path, schedule."
+  },
+  {
+   "servers": [
+    "io.github.viosca/schemanix"
+   ],
+   "type": "npm",
+   "identifier": "@schemanix/mcp",
+   "version": "0.6.5",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [],
+   "description": "Token-compact POSIX & JSON-tree VFS over Wikipedia, Wikidata, MediaWiki, and AI Dungeon."
+  },
+  {
+   "servers": [
+    "com.scopeblind/verify-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@scopeblind/verify-mcp",
+   "version": "0.1.3",
+   "registry": "",
+   "arguments": [],
+   "description": "Offline Ed25519 verification of signed receipts, bundles, and trust artifacts."
+  },
+  {
+   "servers": [
+    "io.github.mcp-tool-shop-org/storyboard-os"
+   ],
+   "type": "npm",
+   "identifier": "@storyboard-os/mcp",
+   "version": "1.6.0",
+   "registry": "",
+   "arguments": [
+    {
+     "description": "Directory confining all storyboard pack reads and optional writes (defaults to cwd).",
+     "type": "named",
+     "name": "--workspace"
+    },
+    {
+     "description": "Enable writing handoffs, compiled artifacts, new packs, and .storyboard-patch.json files.",
+     "type": "named",
+     "name": "--allow-write"
+    }
+   ],
+   "description": "Local stdio MCP server for Storyboard OS packs, validation, handoffs, compiles, and C3 patches."
+  },
+  {
+   "servers": [
+    "io.github.benediktgirz/storylenses"
+   ],
+   "type": "npm",
+   "identifier": "@storylenses/mcp-server",
+   "version": "0.1.3",
+   "registry": "",
+   "arguments": [],
+   "description": "AI cover letter generation for agents. Job analysis, profile matching, narrative letters."
+  },
+  {
+   "servers": [
+    "ai.testiv/mcp"
+   ],
+   "type": "npm",
+   "identifier": "@testivai/mcp",
+   "version": "0.9.5",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [],
+   "description": "Local-first visual regression for AI agents: verdicts, diff images, explain_snapshot. No API key."
+  },
+  {
+   "servers": [
+    "io.github.chutingyean/agent-cockpit"
+   ],
+   "type": "npm",
+   "identifier": "@tingyen/agent-cockpit",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Evidence-chain whiteboard for AI research agents: every claim traces back to its run and code."
+  },
+  {
+   "servers": [
+    "io.github.stevecrates489-commits/tokcalc"
+   ],
+   "type": "npm",
+   "identifier": "@tokcalc/mcp-server",
+   "version": "0.3.4",
+   "registry": "",
+   "arguments": [],
+   "description": "LLM serving capacity planner: VRAM, KV cache, GPU topology, latency, and cost."
+  },
+  {
+   "servers": [
+    "io.github.malamutemayhem/amber"
+   ],
+   "type": "npm",
+   "identifier": "@unclick/amber-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Real-time Australian electricity spot prices and renewables data from Amber Electric. By UnClick."
+  },
+  {
+   "servers": [
+    "io.github.vargov3-spec/vargov-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@vargov/mcp",
+   "version": "0.3.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [],
+   "description": "Vargov\u00aeDesign catalogue, 3D configuration guides, production briefs, PRO, IFC4 and FBX"
+  },
+  {
+   "servers": [
+    "io.github.xiaoxuzhu303-prog/harmony-mcp"
+   ],
+   "type": "npm",
+   "identifier": "@yujiamei/harmony-mcp",
+   "version": "0.4.2",
+   "registry": "",
+   "arguments": [],
+   "description": "AI copilot for WeChat Mini Program - compile-fix, size analysis, compliance. 20 tools."
+  },
+  {
+   "servers": [
+    "io.github.zenitheditor/zenith"
+   ],
+   "type": "npm",
+   "identifier": "@zenitheditor/zenith-mcp",
+   "version": "0.0.8",
+   "registry": "",
+   "arguments": [],
+   "description": "Author, validate, edit, and render deterministic .zen design docs to PNG/PDF."
+  },
+  {
+   "servers": [
+    "io.github.rxolve/zpup"
+   ],
+   "type": "npm",
+   "identifier": "@zpup/mcp",
+   "version": "0.7.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Write a small 3D scene as JSON, get fixable errors back, and see the flat SVG from any angle."
+  },
+  {
+   "servers": [
+    "io.github.Aelethion/agentsocks"
+   ],
+   "type": "npm",
+   "identifier": "agentsocks",
+   "version": "0.4.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Which agent runs this server: claude for Claude Code, codex for Codex CLI.",
+     "isRequired": true,
+     "default": "claude",
+     "choices": [
+      "claude",
+      "codex"
+     ],
+     "type": "named",
+     "name": "--host"
+    }
+   ],
+   "description": "Claude Code and Codex sessions message each other and share tracked tasks, one machine by default."
+  },
+  {
+   "servers": [
+    "io.github.AdityaaaTiwari/anvil"
+   ],
+   "type": "npm",
+   "identifier": "anvil-engineering-workbench",
+   "version": "2.6.1",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "type": "positional",
+     "value": "start"
+    }
+   ],
+   "description": "Local verification layer for AI coding agents: test integrity, change risk, and policy gate."
+  },
+  {
+   "servers": [
+    "io.github.A7OM-AI/atom-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "atom-mcp-server",
+   "version": "1.1.2",
+   "registry": "",
+   "arguments": [],
+   "description": "The Global Price Benchmark for AI Inference. 1,600+ SKUs, 40+ vendors, 14 price indexes."
+  },
+  {
+   "servers": [
+    "io.github.Tlalvarez/auxiliar-mcp"
+   ],
+   "type": "npm",
+   "identifier": "auxiliar-mcp",
+   "version": "0.22.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Web access for AI agents \u2014 search/scrape/extract/crawl via the auxiliar.ai gateway."
+  },
+  {
+   "servers": [
+    "io.github.AnonymousOnyx22/brightspace-d2l-mcp"
+   ],
+   "type": "npm",
+   "identifier": "brightspace-d2l-mcp",
+   "version": "1.4.8",
+   "registry": "",
+   "arguments": [],
+   "description": "Brightspace MCP server for D2L: what's due and submitted, grades, exams, what's new, course files."
+  },
+  {
+   "servers": [
+    "io.github.tresor4k/calcuris-mcp"
+   ],
+   "type": "npm",
+   "identifier": "calcuris-mcp",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Tax calculators for US, UK, Canada, Australia: income tax, property tax, stamp duty."
+  },
+  {
+   "servers": [
+    "io.github.getlarkwright/computer-vitals"
+   ],
+   "type": "npm",
+   "identifier": "computer-vitals",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Why is my computer slow, and is it safe? Read-only checks on your own computer. Plain words."
+  },
+  {
+   "servers": [
+    "io.github.course-code-framework/coursecode"
+   ],
+   "type": "npm",
+   "identifier": "coursecode",
+   "version": "0.4.6",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Preview, screenshot, lint, and test SCORM, cmi5, and LTI courses built with CourseCode Framework."
+  },
+  {
+   "servers": [
+    "io.github.devx-agent/repo-run-check"
+   ],
+   "type": "npm",
+   "identifier": "devx-repo-check",
+   "version": "1.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Check GitHub repos and shell commands for malware-delivery tricks before an AI agent runs them"
+  },
+  {
+   "servers": [
+    "io.github.OsamaHassouna/email-playbook-mcp"
+   ],
+   "type": "npm",
+   "identifier": "email-playbook-mcp",
+   "version": "0.8.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [],
+   "description": "Teaches AI to write HTML email that renders in Outlook, Gmail, and Apple Mail. 21 rules, 6 comps."
+  },
+  {
+   "servers": [
+    "io.github.ZUHcYa/eu-food-regulatory"
+   ],
+   "type": "npm",
+   "identifier": "eu-food-regulatory-mcp",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": [],
+   "description": "EU food regulatory data: additives (E-numbers), allergens, nutrition references."
+  },
+  {
+   "servers": [
+    "io.github.arminazimi/evergreen"
+   ],
+   "type": "npm",
+   "identifier": "evergreen-deprecation",
+   "version": "0.7.3",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Evidence-backed deprecation and end-of-life checks for dependencies, runtimes, and Actions."
+  },
+  {
+   "servers": [
+    "io.github.LBarimi/failtrace"
+   ],
+   "type": "npm",
+   "identifier": "failtrace",
+   "version": "1.5.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Absolute path to the project being investigated",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--cwd"
+    }
+   ],
+   "description": "Debugging experiments for coding agents: reproduce failures and verify fixes with test evidence."
+  },
+  {
+   "servers": [
+    "io.github.fpavia111-creator/fairhaul-broker-settlements"
+   ],
+   "type": "npm",
+   "identifier": "fairhaul-broker-settlements",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Folder holding the exports this agent may read and write (it cannot reach outside it)",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--root",
+     "valueHint": "exports_folder"
+    }
+   ],
+   "description": "For freight brokers: settles every carrier payment against its rate confirmation, approved\u2026"
+  },
+  {
+   "servers": [
+    "io.github.fpavia111-creator/fairhaul-freight-accruals"
+   ],
+   "type": "npm",
+   "identifier": "fairhaul-freight-accruals",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Folder holding the exports this agent may read and write (it cannot reach outside it)",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--root",
+     "valueHint": "exports_folder"
+    }
+   ],
+   "description": "Fairhaul Freight Accruals: builds the month-end freight accrual from your shipments and carrier\u2026"
+  },
+  {
+   "servers": [
+    "io.github.fpavia111-creator/fairshop-nexus-thresholds"
+   ],
+   "type": "npm",
+   "identifier": "fairshop-nexus-thresholds",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    },
+    {
+     "description": "Folder holding the exports this agent may read and write (it cannot reach outside it)",
+     "isRequired": true,
+     "format": "filepath",
+     "type": "named",
+     "name": "--root",
+     "valueHint": "exports_folder"
+    }
+   ],
+   "description": "Tracks sales and order counts by state against the economic nexus thresholds you confirm, over the\u2026"
+  },
+  {
+   "servers": [
+    "io.github.avivgerz-hue/ghost-qa"
+   ],
+   "type": "npm",
+   "identifier": "ghost-qa",
+   "version": "2.1.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Autonomous headless browser QA & self-healing verification loop for AI coding agents."
+  },
+  {
+   "servers": [
+    "cc.gifcompressor/gif-compressor"
+   ],
+   "type": "npm",
+   "identifier": "gif-compressor-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Inspect and compress local GIF files privately without uploading them."
+  },
+  {
+   "servers": [
+    "io.github.ryudi84/ip-calc-mcp"
+   ],
+   "type": "npm",
+   "identifier": "ip-calc-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": [],
+   "description": "IP address and subnet calculator, CIDR notation"
+  },
+  {
+   "servers": [
+    "io.github.headlessherm-creator/json-mender-mcp"
+   ],
+   "type": "npm",
+   "identifier": "json-mender-mcp",
+   "version": "0.2.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [],
+   "description": "Local MCP server: JSON repair, regex testing, JSON-Schema validation for AI agents."
+  },
+  {
+   "servers": [
+    "dev.krusch/krusch-context-mcp"
+   ],
+   "type": "npm",
+   "identifier": "krusch-context-mcp",
+   "version": "2.0.3",
+   "registry": "",
+   "arguments": [],
+   "description": "Persistent working memory and SHA-256 span drift verification for AI coding agents in 5 MCP verbs."
+  },
+  {
+   "servers": [
+    "io.github.ZoeLinUTS/magictex"
+   ],
+   "type": "npm",
+   "identifier": "magictex-mcp",
+   "version": "0.1.10",
+   "registry": "",
+   "arguments": [],
+   "description": "LaTeX editor for AI agents: live PDF preview, PDF comments that drive edits, git history"
+  },
+  {
+   "servers": [
+    "io.github.ryudi84/mcp"
+   ],
+   "type": "npm",
+   "identifier": "mcp-forge-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": [],
+   "description": "Meta MCP server that generates other MCP servers \u2014 the factory that builds factories"
+  },
+  {
+   "servers": [
+    "io.github.webmoleai/mcp-license-audit"
+   ],
+   "type": "npm",
+   "identifier": "mcp-license-audit",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Audit dependency licenses for compatibility issues. Flags GPL/AGPL conflicts."
+  },
+  {
+   "servers": [
+    "io.github.levelsofself/nervous-system"
+   ],
+   "type": "npm",
+   "identifier": "mcp-nervous-system",
+   "version": "1.12.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Governance for LLM agents: 7 enforced rules + read-only reference tools. Safe in any MCP client."
+  },
+  {
+   "servers": [
+    "io.github.carloshpdoc/memorydetective"
+   ],
+   "type": "npm",
+   "identifier": "memorydetective",
+   "version": "1.18.1",
+   "registry": "",
+   "arguments": [],
+   "description": "iOS leak/perf debugging via MCP: memgraph cycles, .trace analysis, SourceKit-LSP bridging."
+  },
+  {
+   "servers": [
+    "io.github.OrtaMarco/mx-fiscal-mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "mx-fiscal-mcp-server",
+   "version": "1.1.3",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [],
+   "description": "Validate RFC, CURP, CLABE and NSS, read CFDI 4.0 invoices and check their SAT status. No keys."
+  },
+  {
+   "servers": [
+    "io.github.ellmos-ai/n8n-manager-mcp"
+   ],
+   "type": "npm",
+   "identifier": "n8n-manager-mcp",
+   "version": "0.1.21",
+   "registry": "",
+   "arguments": [],
+   "description": "MCP server for n8n workflow management -- view, create, sync and manage workflows via AI."
+  },
+  {
+   "servers": [
+    "io.github.SpicyRiceCakes/nelly-elephant-mcp"
+   ],
+   "type": "npm",
+   "identifier": "nelly-elephant-mcp",
+   "version": "1.0.3",
+   "registry": "",
+   "arguments": [],
+   "description": "Search and resume past Claude Code conversations. An elephant never forgets."
+  },
+  {
+   "servers": [
+    "ai.paraplex/paraplex-mcp"
+   ],
+   "type": "npm",
+   "identifier": "paraplex-mcp",
+   "version": "0.3.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Build and edit 3D motion design scenes in your open Paraplex tab, look at frames, and export."
+  },
+  {
+   "servers": [
+    "io.github.ayushcmd/pare"
+   ],
+   "type": "npm",
+   "identifier": "pare-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Inspect AI context for token waste and review conservative cleanup suggestions."
+  },
+  {
+   "servers": [
+    "io.github.ryudi84/password-forge-mcp"
+   ],
+   "type": "npm",
+   "identifier": "password-forge-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Generate secure passwords with configurable rules and strength check"
+  },
+  {
+   "servers": [
+    "io.github.plagiarismcheckerx/plagx-mcp"
+   ],
+   "type": "npm",
+   "identifier": "plagx-mcp",
+   "version": "1.0.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [],
+   "description": "APA/MLA citations, reference list checks, BibTeX, DOI lookup and an essay draft checker."
+  },
+  {
+   "servers": [
+    "io.github.woladi/pseudonym-mcp"
+   ],
+   "type": "npm",
+   "identifier": "pseudonym-mcp",
+   "version": "0.9.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Locally pseudonymizes sensitive text before cloud LLM work and restores the tokens afterward."
+  },
+  {
+   "servers": [
+    "io.github.kota1026/quantumguard-mcp"
+   ],
+   "type": "npm",
+   "identifier": "quantumguard-mcp",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Post-quantum cryptography security scanner. Detect ECDSA/RSA vulnerabilities, NIST compliance."
+  },
+  {
+   "servers": [
+    "io.github.AbduljabbarBXR/release-gate-mcp"
+   ],
+   "type": "npm",
+   "identifier": "release-gate-mcp",
+   "version": "0.1.3",
+   "registry": "",
+   "arguments": [],
+   "description": "Release intelligence for AI agents. Detects breaking changes and recommends semver."
+  },
+  {
+   "servers": [
+    "io.github.NarwhalThePong/seller-fees-mcp"
+   ],
+   "type": "npm",
+   "identifier": "seller-fees-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Gumroad, Stripe, PayPal and Etsy seller fees, payouts and break-even prices. Local, no API key."
+  },
+  {
+   "servers": [
+    "io.github.domdomegg/shell-exec-mcp"
+   ],
+   "type": "npm",
+   "identifier": "shell-exec-mcp",
+   "version": "2.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Execute bash commands with background job support."
+  },
+  {
+   "servers": [
+    "io.github.fegalvezg/skaut-mcp"
+   ],
+   "type": "npm",
+   "identifier": "skaut-mcp",
+   "version": "1.0.2",
+   "registry": "",
+   "arguments": [],
+   "description": "Tech product recommendations for Chile with real prices in CLP."
+  },
+  {
+   "servers": [
+    "com.antithesis/snouty"
+   ],
+   "type": "npm",
+   "identifier": "snouty",
+   "version": "0.11.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Launch and triage Antithesis runs, run commands at a moment of a run, and search the docs"
+  },
+  {
+   "servers": [
+    "io.github.tresor4k/statetakehome-mcp"
+   ],
+   "type": "npm",
+   "identifier": "statetakehome-mcp",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": [],
+   "description": "US take-home pay calculator by state: federal and state tax, FICA, deductions."
+  },
+  {
+   "servers": [
+    "io.github.clauseo-ai/stetdoc"
+   ],
+   "type": "npm",
+   "identifier": "stetdoc",
+   "version": "0.9.6",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Read, redline and compare Word .docx files with real tracked changes"
+  },
+  {
+   "servers": [
+    "io.github.yokingma/time-mcp"
+   ],
+   "type": "npm",
+   "identifier": "time-mcp",
+   "version": "1.0.6",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [],
+   "description": "Time MCP Server, giving LLMs time awareness capabilities."
+  },
+  {
+   "servers": [
+    "io.github.aiagentpro/tokenhound"
+   ],
+   "type": "npm",
+   "identifier": "tokenhound",
+   "version": "1.0.1",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Find leaked AI keys, verify them read-only and price the exposure. Never returns a full key."
+  },
+  {
+   "servers": [
+    "io.github.davidmosiah/uap-pulse"
+   ],
+   "type": "npm",
+   "identifier": "uap-pulse",
+   "version": "0.4.0",
+   "registry": "https://registry.npmjs.org",
+   "arguments": [],
+   "description": "Search and map the Pentagon UAP/UFO releases plus curated official archives from 12 nations."
+  },
+  {
+   "servers": [
+    "io.github.closermethod/ugc-brief-mcp"
+   ],
+   "type": "npm",
+   "identifier": "ugc-brief-mcp",
+   "version": "1.0.1",
+   "registry": "",
+   "arguments": [],
+   "description": "Turn a brand brief into deliverables, shot lists, and the right UGC format, catching scope traps."
+  },
+  {
+   "servers": [
+    "com.utilvo/mcp-server"
+   ],
+   "type": "npm",
+   "identifier": "utilvo-mcp-server",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Exact NIST SP 811 unit conversion, ISO 14289-1 PDF/UA inspection, and RGBA alpha halo unmixing."
+  },
+  {
+   "servers": [
+    "io.github.theserverlessdev/wsc"
+   ],
+   "type": "npm",
+   "identifier": "wsc-mcp",
+   "version": "2.2.2",
+   "registry": "",
+   "arguments": [],
+   "description": "Prose linter + AI-slop detector: weasel words, passive voice, hedging, and research-cited AI tells"
+  },
+  {
+   "servers": [
+    "com.yaktool/pdf"
+   ],
+   "type": "npm",
+   "identifier": "yaktool-pdf-mcp",
+   "version": "0.7.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Merge, split, compress, unlock, organize, extract, fill forms and check PDFs \u2014 12 local tools."
+  },
+  {
+   "servers": [
+    "io.github.ryanduguid/aus-accounting"
+   ],
+   "type": "pypi",
+   "identifier": "aus-accounting-mcp",
+   "version": "0.15.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Keyless hosted HTTP calculators and local stdio server with 181 worksheet kinds. Not advice."
+  },
+  {
+   "servers": [
+    "io.github.ahamdjin/automation-auditor-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "automation-auditor-mcp",
+   "version": "0.1.0",
+   "registry": "https://pypi.org",
+   "arguments": [],
+   "description": "Inspect n8n, Dify, Trigger.dev and Activepieces automation exports before deployment."
+  },
+  {
+   "servers": [
+    "com.tidybytetools/base64-lite",
+    "io.github.tidybytetools/base64-lite"
+   ],
+   "type": "pypi",
+   "identifier": "base64-lite",
+   "version": "1.0.3",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "description": "Starts the MCP server instead of the command-line tool.",
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Free Base64 tool. Use it when you ask: Decode this base64 text and show me what it says."
+  },
+  {
+   "servers": [
+    "io.github.Nitmi/blea"
+   ],
+   "type": "pypi",
+   "identifier": "blea",
+   "version": "0.7.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Safe BLE diagnostics, evidence workflows, and guarded automation for AI agents."
+  },
+  {
+   "servers": [
+    "io.github.Ezed9/mcp-bouncer"
+   ],
+   "type": "pypi",
+   "identifier": "bouncer-mcp",
+   "version": "0.1.6",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "serve"
+    }
+   ],
+   "description": "Stdio MCP proxy that denies agent sends to destinations first seen in untrusted tool output."
+  },
+  {
+   "servers": [
+    "io.github.Brevio-Ventures/brevio-core"
+   ],
+   "type": "pypi",
+   "identifier": "brevio-core",
+   "version": "0.11.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp",
+     "valueHint": "mcp"
+    }
+   ],
+   "description": "Code rules for coding agents: scan, explain a rule, learn a guard. Local, with no model call."
+  },
+  {
+   "servers": [
+    "io.github.FlowerOfFire/chengyu-coach-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "chengyu-coach-mcp",
+   "version": "1.0.0",
+   "registry": "",
+   "arguments": [],
+   "description": "\u6210\u8bed\u5b66\u4e60\u670d\u52a1\u5668\uff1a\u968f\u673a\u62bd\u6210\u8bed\u3001\u67e5\u91ca\u4e49\u4e0e\u51fa\u5904\uff0c\u5e76\u6309\u5bf9\u8bdd\u8868\u73b0\u8bb0\u5f55\u638c\u63e1\u7a0b\u5ea6"
+  },
+  {
+   "servers": [
+    "io.github.crit-labs/crit"
+   ],
+   "type": "pypi",
+   "identifier": "crit",
+   "version": "0.17.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Build, evaluate and serve a bespoke LLM inference engine for your own GPU with crit's commands."
+  },
+  {
+   "servers": [
+    "io.github.d2lang/d2"
+   ],
+   "type": "pypi",
+   "identifier": "d2lang",
+   "version": "0.11.0",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Look up D2 syntax, render diagrams locally, and review animations with storyboards and motion lint."
+  },
+  {
+   "servers": [
+    "io.github.rayklanderman/devray-datalab-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "devray-datalab-mcp",
+   "version": "0.3.4",
+   "registry": "https://pypi.org",
+   "arguments": [],
+   "description": "Local-first data science and machine learning MCP server"
+  },
+  {
+   "servers": [
+    "io.github.Garthnesss/elfdeckai"
+   ],
+   "type": "pypi",
+   "identifier": "elfdeckai",
+   "version": "1.1.3",
+   "registry": "",
+   "arguments": [],
+   "description": "Virtual keyboard, gamepad and mouse for AI agents on Linux / Steam Deck."
+  },
+  {
+   "servers": [
+    "io.github.Soham-Chatt/forscore-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "forscore-mcp",
+   "version": "1.2.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Read and clean up forScore sheet-music library metadata (composers, opus numbers, keys, tags)."
+  },
+  {
+   "servers": [
+    "io.github.fullbleed-engine/fullbleed-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "fullbleed-mcp",
+   "version": "0.2.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Create, preview, inspect, verify, and compile deterministic PDF documents with Fullbleed."
+  },
+  {
+   "servers": [
+    "io.github.mamrrez/gsc-mcp-full"
+   ],
+   "type": "pypi",
+   "identifier": "gsc-mcp-full",
+   "version": "0.2.2",
+   "registry": "",
+   "arguments": [],
+   "description": "Google Search Console: 37 tools, every API endpoint, hourly data, history beyond 16 months."
+  },
+  {
+   "servers": [
+    "io.github.sebastienrousseau/iso20022-readiness-suite-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "iso20022-readiness-suite-mcp",
+   "version": "0.0.6",
+   "registry": "",
+   "arguments": [],
+   "description": "Orchestration MCP server: ISO 20022 readiness scoring, remediation, bank-response simulation."
+  },
+  {
+   "servers": [
+    "io.github.thu-lawyer/keystash"
+   ],
+   "type": "pypi",
+   "identifier": "keystash",
+   "version": "0.4.2",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp",
+     "valueHint": "command"
+    }
+   ],
+   "description": "Keychain-backed secret broker: an AI agent can use your keys, but no tool ever returns one."
+  },
+  {
+   "servers": [
+    "com.linebreakapp/linebreak-gate"
+   ],
+   "type": "pypi",
+   "identifier": "linebreak-gate",
+   "version": "1.10.3",
+   "registry": "",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Approved acceptance criteria served over MCP to Claude Code, Cursor, or Codex. Git-only, sealed."
+  },
+  {
+   "servers": [
+    "io.github.radwanalmsora/mcp-server-autocad-lisp-helper"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-autocad-lisp-helper",
+   "version": "0.1.1",
+   "registry": "",
+   "arguments": [],
+   "description": "High-precision static analysis and debug server for AutoCAD AutoLISP (.lsp) files."
+  },
+  {
+   "servers": [
+    "io.github.mcp-testbench/mcp-testbench"
+   ],
+   "type": "pypi",
+   "identifier": "mcp-testbench",
+   "version": "0.4.0",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "serve"
+    }
+   ],
+   "description": "Lint, diff and validate MCP server definitions: breaking changes and tool-poisoning checks."
+  },
+  {
+   "servers": [
+    "io.github.sepehr071/mcpsmith"
+   ],
+   "type": "pypi",
+   "identifier": "mcpsmith",
+   "version": "0.6.0",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Curated MCP tools from OpenAPI, websites, apps, Postman, cURL or SQL; your agent designs them."
+  },
+  {
+   "servers": [
+    "io.github.printplan3d/ritn3d-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "ritn3d-mcp",
+   "version": "0.1.2",
+   "registry": "",
+   "arguments": [],
+   "description": "Tools for floor plan validation, GLB checks, and 3D-print unit math \u2014 Ritn3D companion."
+  },
+  {
+   "servers": [
+    "com.blackswancausallabs/robins-i-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "robins-i-mcp",
+   "version": "0.1.0",
+   "registry": "https://pypi.org",
+   "arguments": [],
+   "description": "ROBINS-I V2 (not V1): risk of bias in one result of a non-randomized cohort study"
+  },
+  {
+   "servers": [
+    "io.github.agourakis82/sounio-mcp-server"
+   ],
+   "type": "pypi",
+   "identifier": "sounio-mcp-server",
+   "version": "0.1.0",
+   "registry": "https://pypi.org",
+   "arguments": [],
+   "description": "Check, compile, run, and test Sounio programs locally."
+  },
+  {
+   "servers": [
+    "ai.starithm/toolkit"
+   ],
+   "type": "pypi",
+   "identifier": "starithm-toolkit",
+   "version": "0.3.2",
+   "registry": "",
+   "arguments": [],
+   "description": "Astronomy & astrophysics: GRB afterglow and light-curve fits, extinction, k-corrections, plots."
+  },
+  {
+   "servers": [
+    "io.github.tedin7/subtask"
+   ],
+   "type": "pypi",
+   "identifier": "subtask-mcp",
+   "version": "0.5.9",
+   "registry": "https://pypi.org",
+   "arguments": [],
+   "description": "Background sub-agents for Claude Code, Codex, Kimi and OpenCode, over MCP, with a spend cap."
+  },
+  {
+   "servers": [
+    "io.github.erayerturk/surgical-context-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "surgical-context-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Local Tree-sitter code graph: surgical edit context for AI agents instead of full-file reads."
+  },
+  {
+   "servers": [
+    "io.github.sepehr071/toolsmelt"
+   ],
+   "type": "pypi",
+   "identifier": "toolsmelt",
+   "version": "0.8.0",
+   "registry": "https://pypi.org",
+   "arguments": [
+    {
+     "type": "positional",
+     "value": "mcp"
+    }
+   ],
+   "description": "Curated MCP tools from OpenAPI, websites, apps, Postman, cURL or SQL; your agent designs them."
+  },
+  {
+   "servers": [
+    "io.github.0x5t4l1n/usbguard-mcp"
+   ],
+   "type": "pypi",
+   "identifier": "usbguard-mcp",
+   "version": "0.1.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Read-only MCP server for Linux USB security: inspect USBGuard devices, audit policy, watch events."
+  },
+  {
+   "servers": [
+    "io.github.beSaif/zenpilot"
+   ],
+   "type": "pypi",
+   "identifier": "zenpilot",
+   "version": "0.11.0",
+   "registry": "",
+   "arguments": [],
+   "description": "Let Claude use your Zen Browser, like Claude in Chrome. No extension, only sites you allow."
+  }
+ ]
+}

@@ -102,6 +102,8 @@ point, 59 made only DNS lookups.
 The run: <https://github.com/kumarganduri/legwork/actions/runs/49277121556>
 (commit 6491ad6).
 
-To repeat it, start the `registry-measure` workflow by hand. To draw a new
-sample, run `python scripts/measure_registry.py list --sample 600 --seed N
+The `registry-measure` workflow has since been changed to build the registry
+index (`docs/designs/legwork-registry-installs.md`), so repeating this
+measurement means running the workflow and script as they were at commit
+6491ad6. To draw a new sample, run `python scripts/measure_registry.py list --sample 600 --seed N
 --out packages.json`; reading the registry takes about 25 minutes.
