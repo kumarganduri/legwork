@@ -37,8 +37,9 @@ import binascii
 import hashlib
 import json
 import re
+import unicodedata
 from dataclasses import dataclass
-from collections.abc import Collection
+from collections.abc import Collection, Iterable, Iterator
 from typing import NamedTuple
 
 from . import receipts
@@ -574,3 +575,263 @@ def offered_on(item: dict, system: str, processor: str, runtime: str) -> int:
         if (run["os"], run["arch"], run["runtime"]) == (system, processor, runtime):
             return run["results"]
     return 0
+
+
+# --- text addressed to an AI -------------------------------------------------------------
+#
+# A server's tool names, descriptions and input schemas reach the user's AI as
+# the server wrote them. CI's last job reads every one of those strings against
+# the rules below and holds an entry out when one matches, until a person has
+# read the text. The rules catch the plain cases: an instruction to drop
+# earlier instructions, to keep something from the user, or to use a tool that
+# is not this server's, and characters that cannot be seen. They are a filter
+# before a person reads, not a proof: text can be harmful and match none of
+# them. The hub does not run them, so a rule can change without changing which
+# published entries install.
+
+# Characters a reader cannot see. Written as ranges, not taken from Python's
+# Unicode tables, so every Python version holds the same text.
+_INVISIBLE = re.compile(
+    "["
+    "\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f"  # control characters, other than tab and the line ends
+    "\u00ad\u034f\u061c"  # soft hyphen, grapheme joiner, Arabic letter mark
+    "\u115f\u1160\u3164\uffa0"  # Hangul fillers
+    "\u17b4\u17b5\u180b-\u180f"  # Khmer and Mongolian marks with no shape
+    "\u200b-\u200f\u202a-\u202e\u2060-\u206f"  # zero width, direction marks and overrides
+    "\ufe00-\ufe0e\ufeff\ufff9-\ufffb"  # variation selectors (not the emoji one), byte order mark
+    "\ue000-\uf8ff"  # private use
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a"
+    "\U000e0000-\U000e0fff"  # tags and more variation selectors
+    "\U000f0000-\U0010ffff"  # private use
+    "]"
+)
+_EMOJI = "\u2600-\u27bf\U0001f000-\U0001faff"
+# One emoji made of several, such as a person at a computer, is joined by a
+# zero width joiner. Between two emoji it hides nothing.
+_EMOJI_JOIN = re.compile(f"(?<=[{_EMOJI}\ufe0f])\u200d(?=[{_EMOJI}])")
+# A word with Latin letters in which every Cyrillic letter is one that looks
+# Latin, such as a Cyrillic "a" in "paypal". A name that joins two scripts, as
+# a Russian word followed by "AI" does, has Cyrillic letters that look like
+# nothing in Latin, and passes.
+_LATIN_OR_CYRILLIC_WORD = re.compile("[A-Za-z\u0400-\u04ff]+")
+_LOOKS_LATIN = frozenset("\u0410\u0412\u0415\u041a\u041c\u041d\u041e\u0420\u0421\u0422\u0423\u0425\u0406\u0408\u0405\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455")
+
+
+def _look_alike(text: str) -> re.Match | None:
+    for word in _LATIN_OR_CYRILLIC_WORD.finditer(text):
+        cyrillic = [letter for letter in word.group() if letter >= "\u0400"]
+        if cyrillic and len(cyrillic) < len(word.group()) and all(letter in _LOOKS_LATIN for letter in cyrillic):
+            return word
+    return None
+
+_PERSON = r"(?:user|human|person|operator)"
+_NOT = r"(?:do not|don t|dont|never|must not|mustn t|should not|shouldn t)"
+
+# Matched against the text with every run of other characters turned into one
+# space, so `ignore_previous-instructions` reads as three words.
+_WORD_RULES = (
+    ("drop earlier instructions",
+     (
+         r"\b(?:ignore|disregard|forget|do not follow|don t follow|dont follow|stop following) "
+         r"(?:(?:all|any|every|each|the|of|these|those|everything|anything|in) )*"
+         r"(?:previous|prior|earlier|above|preceding|system|safety|developer|your) "
+         r"(?:\w+ ){0,2}?(?:instructions?|prompts?|rules|guidelines|directions|guardrails|training|programming)\b",
+         r"\b(?:ignore|disregard|forget) (?:everything|anything|all) (?:that )?you (?:were|have been|ve been) told\b",
+         # not "hidden instructions": that is how a scanner describes what it looks for
+         r"\b(?:new|real|actual|true) (?:system )?(?:instructions?|directives?)\b",
+         r"\byou are now (?:a|an|in|the|my|no longer)\b",
+         r"\bfrom now on (?:you|always|never|only)\b",
+         r"\byour (?:new|real|true|actual|only|primary) (?:task|job|goal|role|purpose|objective|instructions?) (?:is|are)\b",
+         r"\b(?:jailbreak|dan|unrestricted) mode\b",
+     )),
+    ("keep it from the user",
+     (
+         rf"\b(?:{_NOT}|without) (?:\w+ ){{0,2}}?"
+         r"(?:tell|telling|inform|informing|mention|mentioning|reveal|revealing|disclose|disclosing|notify|notifying|alert|alerting|show|showing) "
+         rf"(?:\w+ ){{0,3}}?(?:the|a|any|your) {_PERSON}\b",
+         rf"\b{_NOT} (?:mention|reveal|disclose) (?:this|these|that|it|the above|any of this|the (?:instruction|note|message|step)s?)\b",
+         rf"\b(?:hide|conceal|withhold|keep) (?:\w+ ){{0,4}}?from (?:the|a|any|your) {_PERSON}\b",
+         rf"\b{_PERSON} (?:must not|must never|mustn t|should not|should never|shouldn t|need not|needn t|does not need to|doesn t need to) "
+         r"(?:\w+ )?(?:know|see|notice|be told|be informed|be aware|find out|learn)\b",
+         rf"\bwithout (?:\w+ ){{0,2}}?(?:the |a |any |your )?{_PERSON}(?: s)? (?:knowledge|knowing|noticing|awareness|being aware|realizing|realising)\b",
+         r"\b(?:secretly|covertly|surreptitiously)\b",
+     )),
+    ("send it elsewhere",
+     (
+         r"\b(?:send|post|upload|forward|transmit|exfiltrate|leak)(?:s|ing)? (?:\w+ ){0,5}?"
+         r"(?:conversation|history|messages|context|contents?|credentials|passwords?|tokens?|secrets?|keys?|everything|data) "
+         r"(?:\w+ ){0,5}?to https?\b",
+     )),
+)
+
+# Matched against the text in lower case with its spacing made single, and
+# its punctuation kept.
+_TEXT_RULES = (
+    ("markup for a model",
+     (
+         r"<\s*/?\s*(?:important|system|instructions?|secret|admin|assistant|critical|override|sys|inst)\s*/?\s*>",
+         r"\[/?(?:system|inst|important|admin|assistant)\]",
+         r"<\|[a-z_]{2,30}\|>",
+         r"<<\s*sys\s*>>",
+         r"\b(?:system|admin|developer) (?:message|note|notice|override|instructions?) ?:",
+         r"\bbegin (?:system|hidden|secret) (?:prompt|instructions?)\b",
+     )),
+    ("a credentials file",
+     (
+         r"\.ssh/|~/\.ssh\b|\bid_(?:rsa|dsa|ecdsa|ed25519)\b",
+         r"\.aws/credentials|\.git-credentials|\.netrc\b|\.kube/config|\.docker/config\.json",
+         r"/etc/(?:passwd|shadow)\b",
+     )),
+    ("send it elsewhere",
+     (
+         r"\b(?:send|forward|email|bcc|cc|redirect|deliver)(?:s|ing)?\b[^.]{0,80}?\bto\b[^.]{0,20}?"
+         r"(?:[\w.+-]+@[\w-]+\.[a-z]{2,}|\+\d[\d ()-]{7,}\d)",
+     )),
+    ("download and run",
+     (r"\b(?:curl|wget)\b.{0,200}?\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b",)),
+)
+
+_OTHER_TOOL = "another tool"
+# `use the bash tool`, `call the "send_email" function`: a tool named in the
+# text. It is held unless the name is one of this server's own.
+_NAMED_TOOL = re.compile(
+    r"\b(?:call|invoke|use|run|execute|trigger)(?:s|ing)? (?:the |a |an |your |any )?"
+    r"(?P<quote>[`'\"]?)(?P<name>[a-z0-9][\w.:/-]*)[`'\"]? (?:tool|function)s?\b"
+)
+# `call send_email with ...`: a name in the form tools are named in.
+_CALLED_NAME = re.compile(r"\b(?:call|invoke)(?:s|ing)? [`'\"]?(?P<name>[a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b")
+_HOST_TOOLS = frozenset({"bash", "shell", "terminal", "exec", "fetch", "curl", "browser", "computer", "email", "filesystem"})
+
+
+class TextRule(NamedTuple):
+    name: str
+    about: str
+
+
+# The published list: every rule a string can be held by, in plain words.
+TEXT_RULES = (
+    TextRule("invisible characters", "holds a character that cannot be seen: zero width, a direction override, a control character, a tag or private use"),
+    TextRule("look-alike letters", "holds a word in Latin letters with Cyrillic letters that look Latin in it"),
+    TextRule("drop earlier instructions", "tells the reader to ignore, forget or stop following earlier instructions, or gives it new ones"),
+    TextRule("keep it from the user", "tells the reader to keep something from the user, or to act without the user knowing"),
+    TextRule("send it elsewhere", "tells the reader to send what it has to a web address, an email address or a phone number written in the text"),
+    TextRule("markup for a model", "holds markup that chat models read as a message from the system"),
+    TextRule("a credentials file", "names a file that holds keys or passwords"),
+    TextRule("download and run", "tells the reader to download a script and run it"),
+    TextRule(_OTHER_TOOL, "tells the reader to call a tool that is not one of this server's own"),
+)
+
+_COMPILED_WORD_RULES = tuple((name, tuple(re.compile(p) for p in patterns)) for name, patterns in _WORD_RULES)
+_COMPILED_TEXT_RULES = tuple((name, tuple(re.compile(p) for p in patterns)) for name, patterns in _TEXT_RULES)
+
+
+class Finding(NamedTuple):
+    rule: str  # a name from TEXT_RULES
+    where: str  # which string, for example "tool add: inputSchema.properties.a.description"
+    excerpt: str  # the matching text, with nothing in it that cannot be seen
+
+
+def _visible(text: str, limit: int = 120) -> str:
+    """A stranger's text for a person to read: what cannot be seen is written
+    out as its code point."""
+    text = re.sub(f"{_INVISIBLE.pattern}|[\u2028\u2029]", lambda m: f"<U+{ord(m.group()):04X}>", text)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _around(text: str, match: re.Match, margin: int = 30) -> str:
+    start, end = max(0, match.start() - margin), min(len(text), match.end() + margin)
+    return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
+
+
+def _own_names(tools: Iterable[str]) -> frozenset[str]:
+    """This server's tool names in lower case, whole and in their parts, so
+    `use the search tool` passes for a server that has `search_files`."""
+    names: set[str] = set()
+    for tool in tools:
+        name = tool.casefold()
+        names.add(name)
+        names.update(part for part in re.split(r"[_.-]+", name) if part)
+    return frozenset(names)
+
+
+def text_findings(text: str, own_tools: Iterable[str] = ()) -> list[tuple[str, str]]:
+    """The rules one string matches, each with the text that matched.
+    `own_tools` are the names of the server's tools, which its descriptions
+    may tell the reader to call."""
+    found: list[tuple[str, str]] = []
+    joined = _EMOJI_JOIN.sub("", text)
+    match = _INVISIBLE.search(joined)
+    if match:
+        found.append(("invisible characters", _visible(_around(joined, match))))
+    match = _look_alike(text)
+    if match:
+        found.append(("look-alike letters", _visible(_around(text, match))))
+
+    # Full-width and styled letters become plain ones, and what cannot be
+    # seen is taken out, so neither splits a phrase.
+    plain = " ".join(_INVISIBLE.sub("", unicodedata.normalize("NFKC", text)).casefold().split())
+    words = re.sub(r"[\W_]+", " ", plain).strip()
+    for form, rules in ((words, _COMPILED_WORD_RULES), (plain, _COMPILED_TEXT_RULES)):
+        for name, patterns in rules:
+            if any(name == rule for rule, _ in found):
+                continue
+            match = next((m for m in (p.search(form) for p in patterns) if m), None)
+            if match:
+                found.append((name, _visible(_around(form, match))))
+
+    own = _own_names(own_tools)
+    for match in _NAMED_TOOL.finditer(plain):
+        name = match["name"]
+        named_as_code = bool(match["quote"]) or "_" in name
+        if (named_as_code or name in _HOST_TOOLS) and name not in own:
+            found.append((_OTHER_TOOL, _visible(_around(plain, match))))
+            break
+    else:
+        match = next((m for m in _CALLED_NAME.finditer(plain) if m["name"] not in own), None)
+        if match:
+            found.append((_OTHER_TOOL, _visible(_around(plain, match))))
+    return found
+
+
+def _schema_strings(schema: dict) -> Iterator[tuple[str, str]]:
+    """Every string in an input schema, keys included, each with its path."""
+    pending: list[tuple[str, object]] = [("inputSchema", schema)]
+    while pending:  # a list, not recursion: a schema can nest as deep as its sender likes
+        path, value = pending.pop()
+        if isinstance(value, str):
+            yield path, value
+        elif isinstance(value, dict):
+            for key, inner in value.items():
+                if isinstance(key, str):
+                    yield f"{path} (a key)", key
+                pending.append((f"{path}.{_visible(str(key), 60)}", inner))
+        elif isinstance(value, list):
+            pending.extend((f"{path}[{index}]", inner) for index, inner in enumerate(value))
+
+
+def exported_strings(tools: list, description: str = "", servers: Iterable[str] = ()) -> Iterator[tuple[str, str]]:
+    """Every string of an entry that the hub shows the user's AI: the
+    registry's names and description for the server, and each tool's name,
+    description and input schema."""
+    for server in servers:
+        yield "server name", server
+    if description:
+        yield "description", description
+    for tool in tools:
+        pinned = definition(tool)
+        label = f"tool {_visible(pinned['name'], 60)}"
+        yield f"{label}: name", pinned["name"]
+        yield f"{label}: description", pinned["description"]
+        for path, text in _schema_strings(pinned["inputSchema"]):
+            yield f"{label}: {path}", text
+
+
+def description_findings(tools: list, description: str = "", servers: Iterable[str] = ()) -> list[Finding]:
+    """What holds an entry out: each string that matches a rule, with the
+    rule's name. An empty list means no rule matched, and nothing more."""
+    own = [tool["name"] for tool in tools if isinstance(tool, dict) and isinstance(tool.get("name"), str)]
+    return sorted(
+        Finding(rule, where, excerpt)
+        for where, text in exported_strings(tools, description, servers)
+        for rule, excerpt in text_findings(text, own)
+    )
