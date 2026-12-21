@@ -3,6 +3,7 @@ Nothing here touches a file or the network; the fixtures are plain values."""
 
 from __future__ import annotations
 
+import base64
 import copy
 import hashlib
 import json
@@ -256,6 +257,21 @@ def test_each_failing_dependency_is_named_so_they_can_be_counted():
 ])
 def test_a_lock_in_another_form_fails(lock):
     assert registry.npm_lock_problems(lock) == [registry.Problem(registry.BAD_LOCK, "")]
+
+
+def _sri(algorithm: str, data: bytes) -> str:
+    return f"{algorithm}-" + base64.b64encode(hashlib.new(algorithm, data).digest()).decode()
+
+
+def test_a_file_is_the_locks_when_a_strong_hash_in_the_lock_is_its_hash():
+    data = b"the archive"
+    assert registry.matches_integrity(data, _sri("sha512", data))
+    assert registry.matches_integrity(data, _sri("sha256", data))
+    assert registry.matches_integrity(data, f"{SHA1} {_sri('sha512', data)}")
+    assert not registry.matches_integrity(b"another file", _sri("sha512", data))
+    assert not registry.matches_integrity(data, _sri("sha1", data))  # a weak hash alone proves nothing
+    for junk in (None, "", 7, "sha512-not base64", "sha512"):
+        assert not registry.matches_integrity(data, junk)
 
 
 WHEEL = "https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl"

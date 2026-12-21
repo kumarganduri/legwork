@@ -1,0 +1,3 @@
+# Entries the description rules held that the maintainer has read and allows.
+# One package version a line: npm/<name>@<version> or pypi/<name>@<version>.
+# Text after a # is a note: say when it was read and why it is ordinary.

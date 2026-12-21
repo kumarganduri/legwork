@@ -210,7 +210,7 @@ Questions 1, 2, 3 and 5 are decided from stage 1's counts, before the stage 1 in
 1. **Does a scan finding in a dependency block the entry?** Until this is decided, yes: an entry with a blocked dependency is left out. Legwork's scan blocks lodash today, for a real `eval` of decoded text in a 2009 debugging script, and lodash is a common dependency. Stage 1 counts how many cohort servers this rule leaves out.
 2. **Processor type.** Most npm packages are plain JavaScript and do not depend on the processor. Should an entry measured on one processor type be offered on another with the same operating system? Stage 1 can test this on the cohort using the arm64 Linux and Intel macOS runners Legwork's CI already uses.
 3. **Python versions.** Measuring every supported Python minor version multiplies the PyPI work. Stage 1 reports that cost and how many PyPI servers pass on each version. The alternative is to measure fewer versions and offer PyPI servers to fewer users.
-4. **macOS job limits.** GitHub limits how many macOS jobs run at once; the limit for this account's plan needs confirming before stage 2 is scheduled.
+4. **macOS job limits.** GitHub limits how many macOS jobs run at once; the limit for this account's plan needs confirming before stage 2 is scheduled. Looked up on 2026-12-21: GitHub's documentation gives 5 concurrent macOS jobs, and 20 jobs in all, on the Free plan (`docs.github.com/en/actions/reference/limits`). Which plan this account is on was not checked.
 5. **Operating system version.** CI runs on recent Linux and macOS versions. Should an entry be offered only on the version CI used or newer? Until this is decided there is no floor: a server that cannot run on an older system is refused at install or first start, with a message. Stage 1 also runs the cohort on the oldest Linux and macOS runner images GitHub offers and counts the servers that pass on the newer image only.
 
 ## Success Criteria
@@ -826,15 +826,15 @@ Conflict flags: lanes A and B both touch `legwork/` and `tests/` but different f
 Synthesized from this review's findings. Each task derives from a specific
 finding above. Run with Claude Code or Codex; checkbox as you ship.
 
-- [ ] **T1 (P1, human: ~4h / CC: ~20min)** — CI — Prove the macOS denial log counts network attempts on a GitHub macOS runner
+- [x] **T1 (P1, human: ~4h / CC: ~20min)** — CI — Prove the macOS denial log counts network attempts on a GitHub macOS runner
   - Surfaced by: Scope Challenge finding 1, premise P10 unverified
   - Files: .github/workflows/registry-measure.yml, tests/fixtures/registry/
   - Verify: a fixture server's connecting tool is counted and its offline tool is not, on macos-latest
-- [ ] **T2 (P1, human: ~2d / CC: ~1h)** — legwork/registry.py — Write the rules module: identifier, name checks, definition hash, lock rules, prefix, entry and catalogue validation
+- [x] **T2 (P1, human: ~2d / CC: ~1h)** — legwork/registry.py — Write the rules module: identifier, name checks, definition hash, lock rules, prefix, entry and catalogue validation
   - Surfaced by: D1; Code quality finding 1; Architecture finding 5
   - Files: legwork/registry.py, tests/test_registry.py, scripts/measure_registry.py
   - Verify: uv run pytest -q tests/test_registry.py tests/test_measure_registry.py
-- [ ] **T3 (P1, human: ~1d / CC: ~30min)** — legwork/registry.py — Write the description rules and their hostile fixtures
+- [x] **T3 (P1, human: ~1d / CC: ~30min)** — legwork/registry.py — Write the description rules and their hostile fixtures
   - Surfaced by: Test review, description_rules gap
   - Files: legwork/registry.py, tests/fixtures/registry/, tests/test_registry.py
   - Verify: every hostile fixture is held and the ordinary fixtures pass
@@ -850,7 +850,7 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Surfaced by: Architecture finding 1 (D3)
   - Files: legwork/seccomp_notify.py, legwork/sandbox_runner.py, tests/test_seccomp_notify.py
   - Verify: on Linux CI a Node fixture's blocked connection appears in the record
-- [ ] **T7 (P1, human: ~2h / CC: ~10min)** — tests/test_hub.py — Write the two regression tests that pass on today's code: repo-only saved state restores; an unknown-kind entry is skipped on restore and kept on save
+- [x] **T7 (P1, human: ~2h / CC: ~10min)** — tests/test_hub.py — Write the two regression tests that pass on today's code: repo-only saved state restores; an unknown-kind entry is skipped on restore and kept on save
   - Surfaced by: Test review (D5)
   - Files: tests/test_hub.py
   - Verify: both pass before any hub change

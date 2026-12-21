@@ -295,6 +295,22 @@ def _integrity(value: object) -> bool | None:
     return found
 
 
+def matches_integrity(data: bytes, integrity: object) -> bool:
+    """Whether `data` is the file a lock's `integrity` names: true when any
+    SHA-256, SHA-384 or SHA-512 hash in it is the hash of `data`."""
+    for part in integrity.split() if isinstance(integrity, str) else []:
+        algorithm, _, digest = part.partition("-")
+        if algorithm not in _DIGEST_BYTES:
+            continue
+        try:
+            wanted = base64.b64decode(digest.split("?", 1)[0], validate=True)
+        except (binascii.Error, ValueError):
+            continue
+        if hashlib.new(algorithm, data).digest() == wanted:
+            return True
+    return False
+
+
 def npm_lock_problems(lock: object) -> list[Problem]:
     """What stops a `package-lock.json` from being installed from: every
     dependency must name a file on registry.npmjs.org and carry a hash of it.
@@ -346,7 +362,7 @@ def npm_project(name: str, version: str) -> dict:
     return {"name": "legwork-registry-server", "version": "0.0.0", "private": True, "dependencies": {name: version}}
 
 
-def _wheel_package(url: str) -> str:
+def wheel_package(url: str) -> str:
     """The package a wheel's file name says it holds, in its normal spelling."""
     return normal_name(PYPI, url.rsplit("/", 1)[-1].split("-", 1)[0])
 
@@ -431,7 +447,7 @@ def _check_lock(ref: RegistryRef, version: str, lock: object, runs: set[tuple[st
         problems = wheel_problems(group["files"])
         if problems:
             raise RuleError(problems[0].reason, problems[0].where)
-        if sum(1 for file in group["files"] if _wheel_package(file["url"]) == ref.name) != 1:
+        if sum(1 for file in group["files"] if wheel_package(file["url"]) == ref.name) != 1:
             raise RuleError(WRONG_PACKAGE)
         key = (group["os"], group["arch"], group["python"])
         _need(key not in locked, "lock")

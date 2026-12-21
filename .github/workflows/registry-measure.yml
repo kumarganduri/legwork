@@ -1,28 +1,41 @@
 name: registry-measure
 
-# One measurement, started by hand: how many of the MCP registry's local,
-# key-free servers work in Legwork's sandbox with no network
-# (docs/designs/legwork-scan-receipts-watch-registry.md, stage 4).
+# Builds index entries for MCP registry servers: which of them run in Legwork's
+# sandbox with no network, and from exactly which files
+# (docs/designs/legwork-registry-installs.md). Started by hand.
 #
-# The packages are a random sample of the registry, drawn once and kept in
-# docs/measurements/ so the run can be repeated on the same ones
-# (`measure_registry.py list --sample N` draws a new one; it takes about 25
-# minutes to read the registry).
+# The work is split by whether a package's own code runs:
 #
-# It installs and runs strangers' packages. Every job runs on a throwaway
-# machine with a read-only token and no secrets, and the packages run inside
-# Legwork's sandbox. The logs show outcomes without package names.
+#   prepare   job 1  downloads, scans and locks. Runs no package code.
+#   run       job 2  installs from the lock with scripts off and runs each
+#                    server in the sandbox, network off. Runs package code.
+#   assemble  job 3  checks what job 2 wrote and writes the entries. Runs no
+#                    package code, and takes locks and start commands from
+#                    job 1's files only.
 #
-# A push to a branch named measure/... runs a small trial (2 shards of 5).
+# Linux runs first, on every maintained Node LTS and every supported Python.
+# macOS then runs only the packages that passed on Linux.
+#
+# Every job runs on a throwaway machine with a read-only token and no secrets.
+# Logs and public files give counts; they name only the entries added. The
+# names of packages the scan blocks or the description rules hold are kept
+# only if the repository variable REGISTRY_AGE_RECIPIENT holds the
+# maintainer's age public key, and then only encrypted to it.
+#
+# A push to a branch named measure/... runs a trial: 10 npm and 10 PyPI
+# packages, one machine per runtime, and the oldest images for comparison.
 on:
   workflow_dispatch:
     inputs:
       shards:
-        description: How many machines to split the packages across
-        default: "16"
+        description: How many machines to split the npm packages across
+        default: "4"
       limit:
-        description: Packages per machine (0 for all)
+        description: Packages of each kind per machine (0 for all)
         default: "0"
+      compare:
+        description: "Comparison images to add: oldest, processor"
+        default: "oldest processor"
   push:
     branches: ["measure/**"]
 
@@ -30,30 +43,118 @@ permissions:
   contents: read
 
 env:
-  SHARDS: ${{ inputs.shards || '2' }}
-  LIMIT: ${{ inputs.limit || '5' }}
-  PACKAGES: docs/measurements/registry-2026-12-13/packages.json
+  SHARDS: ${{ inputs.shards || '1' }}
+  LIMIT: ${{ inputs.limit || '10' }}
+  COMPARE: ${{ inputs.compare || 'oldest' }}
+  PACKAGES: docs/measurements/registry-stage1/packages.json
+  ALLOW: docs/measurements/registry-stage1/allow.txt
+  # Node and Python are put here, outside the home folder, which the sandbox hides.
+  RUNTIMES: /opt/legwork-runtimes
 
 jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
-      shards: ${{ steps.shards.outputs.list }}
+      prepare: ${{ steps.plan.outputs.prepare }}
+      linux: ${{ steps.plan.outputs.linux }}
+      macos: ${{ steps.plan.outputs.macos }}
+      linux_image: ${{ steps.plan.outputs.linux_image }}
+      macos_image: ${{ steps.plan.outputs.macos_image }}
+      pythons: ${{ steps.plan.outputs.pythons }}
+      primary: ${{ steps.plan.outputs.primary }}
     steps:
-      - id: shards
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - id: plan
         run: |
-          case "$SHARDS" in ''|*[!0-9]*) echo "shards must be a number" >&2; exit 1;; esac
-          echo "list=[$(seq -s, 0 $((SHARDS - 1)))]" >> "$GITHUB_OUTPUT"
+          case "$SHARDS$LIMIT" in ''|*[!0-9]*) echo "shards and limit must be numbers" >&2; exit 1;; esac
+          uv run python scripts/measure_registry.py plan --shards "$SHARDS" --compare "$COMPARE"
 
-  measure:
+  # Job 1 on Linux: every package. No package code runs.
+  prepare-linux:
     needs: plan
-    name: measure (${{ matrix.shard }})
+    name: prepare (linux, ${{ matrix.id }})
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 200
+        include: ${{ fromJSON(needs.plan.outputs.prepare) }}
+    runs-on: ${{ needs.plan.outputs.linux_image }}
+    timeout-minutes: 340
+    env:
+      PYTHONS: ${{ needs.plan.outputs.pythons }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the sandbox
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          python3 -c "from legwork.sandbox_runner import BWRAP_APPARMOR_PROFILE as p; print(p, end='')" > /tmp/bwrap.aa
+          sudo cp /tmp/bwrap.aa /etc/apparmor.d/bwrap && sudo apparmor_parser -r /etc/apparmor.d/bwrap
+      - uses: actions/setup-node@v4
+        if: matrix.only == 'npm'
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - name: Install every Python to lock for
+        if: matrix.only == 'pypi'
+        run: |
+          sudo mkdir -p "$RUNTIMES/python" && sudo chown -R "$USER" "$RUNTIMES"
+          UV_PYTHON_INSTALL_DIR="$RUNTIMES/python" uv python install $PYTHONS
+      - name: Download, scan and lock
+        env:
+          ONLY: ${{ matrix.only }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          pythons=()
+          if [ "$ONLY" = pypi ]; then
+            for version in $PYTHONS; do pythons+=(--python "$(echo "$RUNTIMES"/python/cpython-"$version".*/bin/python"$version")"); done
+          fi
+          uv run python scripts/measure_registry.py prepare --packages "$PACKAGES" --only "$ONLY" \
+            --shard "$SHARD" --limit "$LIMIT" --minutes 300 --work "$RUNNER_TEMP" \
+            --out prepared --withheld withheld "${pythons[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prepared-linux-${{ matrix.id }}
+          path: prepared
+      - name: Keep the names of blocked packages for the maintainer only
+        if: always()
+        env:
+          RECIPIENT: ${{ vars.REGISTRY_AGE_RECIPIENT }}
+        run: |
+          if [ -n "$RECIPIENT" ] && [ -d withheld ]; then
+            sudo apt-get install -y -q age
+            tar -cf - withheld | age -r "$RECIPIENT" -o withheld.age
+          fi
+          rm -rf withheld
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: withheld-linux-${{ matrix.id }}
+          path: withheld.age
+          if-no-files-found: ignore
+
+  # Job 2 on Linux. Package code runs here, in the sandbox.
+  run-linux:
+    needs: [plan, prepare-linux]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    name: run (${{ matrix.id }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.linux) }}
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 340
+    env:
+      ONLY: ${{ matrix.only }}
+      RUNTIME: ${{ matrix.runtime }}
+      SHARD: ${{ matrix.shard }}
+      IMAGE: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,31 +162,164 @@ jobs:
       - name: Install the sandbox, strace and venv support
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q bubblewrap strace python3-venv
-          python3 -c "from legwork.sandbox_runner import BWRAP_APPARMOR_PROFILE as p; print(p, end='')" > /tmp/bwrap.aa
-          sudo cp /tmp/bwrap.aa /etc/apparmor.d/bwrap && sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          # Only where the kernel restricts user namespaces (Ubuntu 24.04 and later).
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+            python3 -c "from legwork.sandbox_runner import BWRAP_APPARMOR_PROFILE as p; print(p, end='')" > /tmp/bwrap.aa
+            sudo cp /tmp/bwrap.aa /etc/apparmor.d/bwrap && sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          fi
       - uses: actions/setup-node@v4
+        if: matrix.only == 'npm'
         with:
-          node-version: 22
+          node-version: ${{ matrix.runtime }}
       - uses: astral-sh/setup-uv@v6
       - run: uv sync
-      - name: Measure this machine's share
-        env:
-          SHARD: ${{ matrix.shard }}
+      - name: Put the runtime outside the home folder
         run: |
-          case "$LIMIT" in ''|*[!0-9]*) echo "limit must be a number" >&2; exit 1;; esac
-          uv run python scripts/measure_registry.py run --packages "$PACKAGES" \
-            --shard "$SHARD/$SHARDS" --limit "$LIMIT" --minutes 170 \
-            --work "$RUNNER_TEMP" --out results
+          sudo mkdir -p "$RUNTIMES" && sudo chown -R "$USER" "$RUNTIMES"
+          if [ "$ONLY" = npm ]; then
+            cp -R "$(dirname "$(dirname "$(command -v node)")")" "$RUNTIMES/node"
+            echo "$RUNTIMES/node/bin" >> "$GITHUB_PATH"
+          else
+            UV_PYTHON_INSTALL_DIR="$RUNTIMES/python" uv python install "$RUNTIME"
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: prepared-linux-*
+          path: prepared
+          merge-multiple: true
+      - name: Install from the lock and run, network off
+        run: |
+          python=()
+          if [ "$ONLY" = pypi ]; then python=(--python "$(echo "$RUNTIMES"/python/cpython-"$RUNTIME".*/bin/python"$RUNTIME")"); fi
+          uv run python scripts/measure_registry.py run --prepared prepared --only "$ONLY" --shard "$SHARD" \
+            --image "$IMAGE" --minutes 300 --work "$RUNNER_TEMP" --out ran "${python[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: results-${{ matrix.shard }}
-          path: results
+          name: ran-${{ matrix.id }}
+          path: ran
 
-  report:
-    needs: [plan, measure]
-    if: always() && needs.plan.result == 'success'
+  # Job 1 on macOS: PyPI wheels differ by system, so the PyPI packages that
+  # passed on Linux are locked again here. An npm lock covers every system.
+  prepare-macos:
+    needs: [plan, run-linux]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ${{ needs.plan.outputs.macos_image }}
+    timeout-minutes: 340
+    env:
+      PYTHONS: ${{ needs.plan.outputs.pythons }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - name: Install every Python to lock for
+        run: |
+          sudo mkdir -p "$RUNTIMES/python" && sudo chown -R "$USER" "$RUNTIMES"
+          UV_PYTHON_INSTALL_DIR="$RUNTIMES/python" uv python install $PYTHONS
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ran-${{ needs.plan.outputs.linux_image }}-pypi-*
+          path: passed
+          merge-multiple: true
+      - name: Download, scan and lock what passed on Linux
+        run: |
+          pythons=()
+          for version in $PYTHONS; do pythons+=(--python "$(echo "$RUNTIMES"/python/cpython-"$version".*/bin/python"$version")"); done
+          mkdir -p passed
+          uv run python scripts/measure_registry.py prepare --packages "$PACKAGES" --only pypi --passed passed \
+            --minutes 300 --work "$RUNNER_TEMP" --out prepared --withheld withheld "${pythons[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prepared-macos-pypi-0
+          path: prepared
+      - name: Keep the names of blocked packages for the maintainer only
+        if: always()
+        env:
+          RECIPIENT: ${{ vars.REGISTRY_AGE_RECIPIENT }}
+        run: |
+          if [ -n "$RECIPIENT" ] && [ -d withheld ]; then
+            brew install age
+            tar -cf - withheld | age -r "$RECIPIENT" -o withheld.age
+          fi
+          rm -rf withheld
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: withheld-macos-pypi-0
+          path: withheld.age
+          if-no-files-found: ignore
+
+  # Job 2 on macOS, for what passed on Linux. GitHub runs five macOS jobs at
+  # a time on the Free plan; the rest wait their turn.
+  run-macos:
+    needs: [plan, prepare-linux, run-linux, prepare-macos]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    name: run (${{ matrix.id }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.macos) }}
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 340
+    env:
+      ONLY: ${{ matrix.only }}
+      RUNTIME: ${{ matrix.runtime }}
+      SHARD: ${{ matrix.shard }}
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: matrix.only == 'npm'
+        with:
+          node-version: ${{ matrix.runtime }}
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - name: Put the runtime outside the home folder
+        run: |
+          sudo mkdir -p "$RUNTIMES" && sudo chown -R "$USER" "$RUNTIMES"
+          if [ "$ONLY" = npm ]; then
+            cp -R "$(dirname "$(dirname "$(command -v node)")")" "$RUNTIMES/node"
+            echo "$RUNTIMES/node/bin" >> "$GITHUB_PATH"
+          else
+            UV_PYTHON_INSTALL_DIR="$RUNTIMES/python" uv python install "$RUNTIME"
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: prepared-*
+          path: prepared
+          merge-multiple: true
+      # The primary Linux image's results only: [np] is npm or pypi, so a
+      # comparison image whose name starts the same way is left out.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ran-${{ needs.plan.outputs.linux_image }}-[np]*
+          path: passed
+          merge-multiple: true
+      - name: Install from the lock and run, network off
+        run: |
+          python=()
+          if [ "$ONLY" = pypi ]; then python=(--python "$(echo "$RUNTIMES"/python/cpython-"$RUNTIME".*/bin/python"$RUNTIME")"); fi
+          mkdir -p passed
+          uv run python scripts/measure_registry.py run --prepared prepared --only "$ONLY" --shard "$SHARD" \
+            --image "$IMAGE" --passed passed --minutes 300 --work "$RUNNER_TEMP" --out ran "${python[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ran-${{ matrix.id }}
+          path: ran
+
+  # Job 3. No package code, and nothing job 2 wrote is taken on trust.
+  assemble:
+    needs: [plan, prepare-linux, run-linux, prepare-macos, run-macos]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
+    env:
+      PRIMARY: ${{ needs.plan.outputs.primary }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,13 +328,39 @@ jobs:
       - run: uv sync
       - uses: actions/download-artifact@v4
         with:
-          pattern: results-*
-          path: results
-      - name: Add up the results
+          pattern: prepared-*
+          path: prepared
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ran-*
+          path: ran
+          merge-multiple: true
+      - name: Check the results and write the entries
         run: |
-          uv run python scripts/measure_registry.py report results --packages "$PACKAGES" --out summary
-          cat summary/summary.md >> "$GITHUB_STEP_SUMMARY"
+          primary=()
+          for image in $PRIMARY; do primary+=(--primary "$image"); done
+          mkdir -p prepared ran
+          uv run python scripts/measure_registry.py assemble --prepared prepared --ran ran "${primary[@]}" \
+            --allow "$ALLOW" --out index --withheld withheld
+          cat index/summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: summary
-          path: summary
+          name: index
+          path: index
+      - name: Keep the names of held packages for the maintainer only
+        if: always()
+        env:
+          RECIPIENT: ${{ vars.REGISTRY_AGE_RECIPIENT }}
+        run: |
+          if [ -n "$RECIPIENT" ] && [ -d withheld ]; then
+            sudo apt-get install -y -q age
+            tar -cf - withheld | age -r "$RECIPIENT" -o withheld.age
+          fi
+          rm -rf withheld
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: withheld-held
+          path: withheld.age
+          if-no-files-found: ignore
