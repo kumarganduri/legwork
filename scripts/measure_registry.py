@@ -52,6 +52,7 @@ from pathlib import Path, PurePosixPath
 
 from legwork import denials, receipts, sandbox_runner
 from legwork.mcp_stdio import MCPClientError, StdioMCPClient
+from legwork import registry  # the rules CI and the hub share
 
 REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
 NPM_REGISTRY = "https://registry.npmjs.org"
@@ -81,9 +82,6 @@ CALL_TIMEOUT = 20
 CALLS_BUDGET = 300  # seconds of tool calls per server
 MAX_RESTARTS = 5
 
-_NPM_NAME = re.compile(r"^(@[A-Za-z0-9][A-Za-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*$")
-_PYPI_NAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$")
-_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+!_-]*$")
 _BIN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
@@ -207,9 +205,10 @@ def check_names(package: dict) -> None:
     default = NPM_REGISTRY if kind == "npm" else PYPI
     if package.get("registry") and package["registry"].rstrip("/") != default:
         raise Skip("not on the default registry")
-    pattern = _NPM_NAME if kind == "npm" else _PYPI_NAME
-    if not pattern.match(identifier) or not _VERSION.match(version) or len(identifier) > 214:
-        raise Skip("bad name or version")
+    try:
+        registry.check_package(kind, identifier, version)
+    except registry.RuleError as exc:
+        raise Skip(exc.reason) from exc
 
 
 # --- step 1: download, unpack, scan --------------------------------------------

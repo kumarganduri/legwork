@@ -249,6 +249,71 @@ def test_a_narrower_restart_doesnt_erase_installs_it_skips(limits, tmp_path):
     wide.close()
 
 
+# --- the saved state's format (registry installs plan, D5) --------------------------------
+# hub.json is read and written by every Legwork version a user has run. These
+# two passed on the code from before registry installs and must keep passing.
+
+
+def write_state(entries):
+    path = local_store.legwork_home() / "hub.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"installed": entries}, indent=2) + "\n")
+    return path
+
+
+def tool_names(h):
+    return [t["name"] for t in h.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]]
+
+
+def test_a_state_file_holding_only_repos_restores_and_is_saved_as_it_was(limits):
+    """The file as 0.7 writes it: three keys for each repo, nothing else."""
+    for owner, repo in (("alice", "first"), ("bob", "second")):
+        fake_build(RepoRef(owner, repo), progress=lambda _line: None)
+    entries = [
+        {"repo": "alice/first", "allow_read": [str(limits)], "allow_net": False},
+        {"repo": "bob/second", "allow_read": [], "allow_net": True},
+    ]
+    path = write_state(entries)
+    h, _ = make_hub([limits], net=True)
+    assert [(i.slug, i.allow_read, i.allow_net) for i in h.installed.values()] == [
+        ("alice/first", (limits,), False),
+        ("bob/second", (), True),
+    ]
+    _, text = call(h, "list_installed_tools")
+    assert "alice/first is installed" in text and "bob/second is installed" in text
+    assert {"first__echo", "second__echo"} <= set(tool_names(h))
+    h._save()
+    assert json.loads(path.read_text()) == {"installed": entries}
+    h.close()
+
+
+def test_an_entry_of_a_kind_this_version_cant_read_is_skipped_and_kept(limits):
+    """A newer Legwork may have written an entry this one can't read. It must
+    not stop the hub from starting, must not be offered, and must still be in
+    the file, whole, after this version saves: going back a version and forward
+    again loses nothing. The code before registry installs keeps an entry only
+    if it has a "repo" key, so every later kind stores its name under it."""
+    fake_build(RepoRef("owner", "known"), progress=lambda _line: None)
+    newer = [
+        {"repo": "future:npm/@scope/some-server", "kind": "future", "version": "1.2.3", "allow_read": [], "allow_net": False},
+        {"repo": "another-kind:thing", "anything": {"nested": [1, 2]}},
+    ]
+    path = write_state([newer[0], {"repo": "owner/known", "allow_read": [], "allow_net": False}, newer[1]])
+    h, _ = make_hub([limits])
+    assert set(h.installed) == {"owner/known"}
+    _, text = call(h, "list_installed_tools")
+    assert "owner/known is installed" in text and "future" not in text and "another-kind" not in text
+    assert [n for n in tool_names(h) if "__" in n] == ["known__echo"]
+    install(h, "owner/added")  # a save, with something new to write
+    h.close()
+    saved = json.loads(path.read_text())["installed"]
+    assert [e for e in saved if e["repo"] in ("future:npm/@scope/some-server", "another-kind:thing")] == newer
+    assert {e["repo"] for e in saved} == {"future:npm/@scope/some-server", "another-kind:thing", "owner/known", "owner/added"}
+    again, _ = make_hub([limits])  # and the file still restores
+    assert set(again.installed) == {"owner/known", "owner/added"}
+    again.close()
+
+
 @pytest.mark.parametrize(
     ("tool", "args"),
     [
