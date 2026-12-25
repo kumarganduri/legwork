@@ -1,0 +1,425 @@
+{
+ "packages": 257,
+ "prepared": 250,
+ "left_out_before_running": {
+  "a start argument needs a value the registry entry does not give": 5,
+  "the scan blocks a dependency": 2
+ },
+ "lock_problems": {},
+ "legs": [
+  {
+   "image": "macos-15",
+   "runtime": "Node 22",
+   "primary": false,
+   "packages": 220,
+   "passed": 213,
+   "seconds_each": 7.0,
+   "not_passed": {
+    "a tool call worked offline, but the server tried the network at another point": 4,
+    "did not list its tools": 1,
+    "did not answer initialize": 1,
+    "its tool definitions differ between two starts": 1
+   }
+  },
+  {
+   "image": "macos-15",
+   "runtime": "Python 3.12",
+   "primary": false,
+   "packages": 25,
+   "passed": 24,
+   "seconds_each": 16.5,
+   "not_passed": {
+    "a tool call worked offline, but the server tried the network at another point": 1
+   }
+  },
+  {
+   "image": "macos-26",
+   "runtime": "Node 22",
+   "primary": true,
+   "packages": 220,
+   "passed": 213,
+   "seconds_each": 7.5,
+   "not_passed": {
+    "a tool call worked offline, but the server tried the network at another point": 4,
+    "did not list its tools": 1,
+    "did not answer initialize": 1,
+    "its tool definitions differ between two starts": 1
+   }
+  },
+  {
+   "image": "macos-26",
+   "runtime": "Node 24",
+   "primary": true,
+   "packages": 220,
+   "passed": 213,
+   "seconds_each": 7.3,
+   "not_passed": {
+    "a tool call worked offline, but the server tried the network at another point": 4,
+    "did not list its tools": 1,
+    "did not answer initialize": 1,
+    "its tool definitions differ between two starts": 1
+   }
+  },
+  {
+   "image": "macos-26",
+   "runtime": "Node 26",
+   "primary": true,
+   "packages": 220,
+   "passed": 213,
+   "seconds_each": 7.6,
+   "not_passed": {
+    "a tool call worked offline, but the server tried the network at another point": 4,
+    "did not list its tools": 1,
+    "did not answer initialize": 1,
+    "its tool definitions differ between two starts": 1
+   }
+  },
+  {
+   "image": "macos-26",
+   "runtime": "Python 3.10",
+   "primary": true,
+   "packages": 25,
+   "passed": 16,
+   "seconds_each": 12.4,
+   "not_passed": {
+    "no lock for this platform and runtime": 9
+   }
+  },
+  {
+   "image": "macos-26",
+   "runtime": "Python 3.11",
+   "primary": true,
+   "packages": 25,
+   "passed": 22,
+   "seconds_each": 15.0,
+   "not_passed": {
+    "no lock for this platform and runtime": 3
+   }
+  },
+  {
+   "image": "macos-26",
+   "runtime": "Python 3.12",
+   "primary": true,
+   "packages": 25,
+   "passed": 24,
+   "seconds_each": 13.6,
+   "not_passed": {
+    "a tool call worked offline, but the server tried the network at another point": 1
+   }
+  },
+  {
+   "image": "macos-26",
+   "runtime": "Python 3.13",
+   "primary": true,
+   "packages": 25,
+   "passed": 24,
+   "seconds_each": 19.4,
+   "not_passed": {
+    "a tool call worked offline, but the server tried the network at another point": 1
+   }
+  },
+  {
+   "image": "macos-26",
+   "runtime": "Python 3.14",
+   "primary": true,
+   "packages": 25,
+   "passed": 24,
+   "seconds_each": 20.0,
+   "not_passed": {
+    "a tool call worked offline, but the server tried the network at another point": 1
+   }
+  },
+  {
+   "image": "macos-26",
+   "runtime": "Python 3.15",
+   "primary": true,
+   "packages": 25,
+   "passed": 24,
+   "seconds_each": 18.4,
+   "not_passed": {
+    "a tool call worked offline, but the server tried the network at another point": 1
+   }
+  },
+  {
+   "image": "macos-26-intel",
+   "runtime": "Node 22",
+   "primary": false,
+   "packages": 220,
+   "passed": 213,
+   "seconds_each": 12.7,
+   "not_passed": {
+    "a tool call worked offline, but the server tried the network at another point": 4,
+    "did not list its tools": 1,
+    "did not answer initialize": 1,
+    "its tool definitions differ between two starts": 1
+   }
+  },
+  {
+   "image": "macos-26-intel",
+   "runtime": "Python 3.12",
+   "primary": false,
+   "packages": 25,
+   "passed": 3,
+   "seconds_each": 9.0,
+   "not_passed": {
+    "install failed": 22
+   }
+  },
+  {
+   "image": "ubuntu-22.04",
+   "runtime": "Node 22",
+   "primary": false,
+   "packages": 223,
+   "passed": 218,
+   "seconds_each": 24.5,
+   "not_passed": {
+    "did not answer initialize": 3,
+    "its tool definitions differ between two starts": 1,
+    "the tool definitions are larger than 64 KB": 1
+   }
+  },
+  {
+   "image": "ubuntu-22.04",
+   "runtime": "Python 3.12",
+   "primary": false,
+   "packages": 27,
+   "passed": 25,
+   "seconds_each": 33.1,
+   "not_passed": {
+    "no lock for this platform and runtime": 1,
+    "the tool definitions are larger than 64 KB": 1
+   }
+  },
+  {
+   "image": "ubuntu-26.04",
+   "runtime": "Node 22",
+   "primary": true,
+   "packages": 223,
+   "passed": 220,
+   "seconds_each": 24.2,
+   "not_passed": {
+    "did not answer initialize": 2,
+    "the tool definitions are larger than 64 KB": 1
+   }
+  },
+  {
+   "image": "ubuntu-26.04",
+   "runtime": "Node 24",
+   "primary": true,
+   "packages": 223,
+   "passed": 219,
+   "seconds_each": 24.4,
+   "not_passed": {
+    "did not answer initialize": 2,
+    "its tool definitions differ between two starts": 1,
+    "the tool definitions are larger than 64 KB": 1
+   }
+  },
+  {
+   "image": "ubuntu-26.04",
+   "runtime": "Node 26",
+   "primary": true,
+   "packages": 223,
+   "passed": 219,
+   "seconds_each": 24.6,
+   "not_passed": {
+    "did not answer initialize": 2,
+    "its tool definitions differ between two starts": 1,
+    "the tool definitions are larger than 64 KB": 1
+   }
+  },
+  {
+   "image": "ubuntu-26.04",
+   "runtime": "Python 3.10",
+   "primary": true,
+   "packages": 27,
+   "passed": 16,
+   "seconds_each": 19.9,
+   "not_passed": {
+    "no lock for this platform and runtime": 11
+   }
+  },
+  {
+   "image": "ubuntu-26.04",
+   "runtime": "Python 3.11",
+   "primary": true,
+   "packages": 27,
+   "passed": 22,
+   "seconds_each": 31.8,
+   "not_passed": {
+    "no lock for this platform and runtime": 4,
+    "the tool definitions are larger than 64 KB": 1
+   }
+  },
+  {
+   "image": "ubuntu-26.04",
+   "runtime": "Python 3.12",
+   "primary": true,
+   "packages": 27,
+   "passed": 25,
+   "seconds_each": 34.8,
+   "not_passed": {
+    "no lock for this platform and runtime": 1,
+    "the tool definitions are larger than 64 KB": 1
+   }
+  },
+  {
+   "image": "ubuntu-26.04",
+   "runtime": "Python 3.13",
+   "primary": true,
+   "packages": 27,
+   "passed": 25,
+   "seconds_each": 35.0,
+   "not_passed": {
+    "no lock for this platform and runtime": 1,
+    "the tool definitions are larger than 64 KB": 1
+   }
+  },
+  {
+   "image": "ubuntu-26.04",
+   "runtime": "Python 3.14",
+   "primary": true,
+   "packages": 27,
+   "passed": 25,
+   "seconds_each": 33.5,
+   "not_passed": {
+    "the tool definitions are larger than 64 KB": 2
+   }
+  },
+  {
+   "image": "ubuntu-26.04",
+   "runtime": "Python 3.15",
+   "primary": true,
+   "packages": 27,
+   "passed": 25,
+   "seconds_each": 33.5,
+   "not_passed": {
+    "the tool definitions are larger than 64 KB": 2
+   }
+  },
+  {
+   "image": "ubuntu-26.04-arm",
+   "runtime": "Node 22",
+   "primary": false,
+   "packages": 223,
+   "passed": 219,
+   "seconds_each": 24.4,
+   "not_passed": {
+    "did not answer initialize": 2,
+    "its tool definitions differ between two starts": 1,
+    "the tool definitions are larger than 64 KB": 1
+   }
+  },
+  {
+   "image": "ubuntu-26.04-arm",
+   "runtime": "Python 3.12",
+   "primary": false,
+   "packages": 27,
+   "passed": 3,
+   "seconds_each": 5.4,
+   "not_passed": {
+    "install failed": 23,
+    "no lock for this platform and runtime": 1
+   }
+  }
+ ],
+ "entries": 143,
+ "entries_by_type": {
+  "npm": 118,
+  "pypi": 25
+ },
+ "entries_by_system": {
+  "linux": 143,
+  "macos": 136
+ },
+ "entries_on_every_system": 136,
+ "namespaces": 94,
+ "entries_with_several_definition_sets": 12,
+ "held": 3,
+ "not_added": {
+  "an exported tool name could be longer than 64 characters": 98,
+  "did not pass on a primary image": 5,
+  "held by the description rules": 3,
+  "a tool name has a character some model APIs refuse": 1
+ },
+ "did_not_pass": {
+  "did not answer initialize": 2,
+  "the tool definitions are larger than 64 KB": 2,
+  "no lock for this platform and runtime": 1
+ },
+ "comparisons": [
+  {
+   "image": "macos-15",
+   "against": "macos-26",
+   "runtime": "Node 22",
+   "both": 213,
+   "primary only": 0,
+   "comparison only": 0,
+   "neither": 7
+  },
+  {
+   "image": "macos-15",
+   "against": "macos-26",
+   "runtime": "Python 3.12",
+   "both": 24,
+   "primary only": 0,
+   "comparison only": 0,
+   "neither": 1
+  },
+  {
+   "image": "macos-26-intel",
+   "against": "macos-26",
+   "runtime": "Node 22",
+   "both": 213,
+   "primary only": 0,
+   "comparison only": 0,
+   "neither": 7
+  },
+  {
+   "image": "macos-26-intel",
+   "against": "macos-26",
+   "runtime": "Python 3.12",
+   "both": 3,
+   "primary only": 21,
+   "comparison only": 0,
+   "neither": 1
+  },
+  {
+   "image": "ubuntu-22.04",
+   "against": "ubuntu-26.04",
+   "runtime": "Node 22",
+   "both": 218,
+   "primary only": 2,
+   "comparison only": 0,
+   "neither": 3
+  },
+  {
+   "image": "ubuntu-22.04",
+   "against": "ubuntu-26.04",
+   "runtime": "Python 3.12",
+   "both": 25,
+   "primary only": 0,
+   "comparison only": 0,
+   "neither": 2
+  },
+  {
+   "image": "ubuntu-26.04-arm",
+   "against": "ubuntu-26.04",
+   "runtime": "Node 22",
+   "both": 219,
+   "primary only": 1,
+   "comparison only": 0,
+   "neither": 3
+  },
+  {
+   "image": "ubuntu-26.04-arm",
+   "against": "ubuntu-26.04",
+   "runtime": "Python 3.12",
+   "both": 3,
+   "primary only": 22,
+   "comparison only": 0,
+   "neither": 2
+  }
+ ],
+ "prepare_seconds_each": 5.2
+}
