@@ -24,7 +24,7 @@ Installing one of these also means running a stranger's code and its dependencie
 
 ## What Makes This Cool
 
-Every registry server Legwork offers has already been run by CI on the user's operating system and processor type, with the network off, using the user's own Node major version or Python minor version. What the user installs is the same files CI installed, each checked by hash. No stranger's code runs while the network is on, during install or after. The install takes seconds and needs no model key.
+Every registry server Legwork offers has already been run by CI on the user's operating system (and, for PyPI servers, processor type), with the network off, using the user's own Node major version or Python minor version. What the user installs is the same files CI installed, each checked by hash. No stranger's code runs while the network is on, during install or after. The install takes seconds and needs no model key.
 
 Each index entry is public evidence: this package, these dependencies, these tools, and what happened when each tool was called.
 
@@ -39,9 +39,9 @@ Each index entry is public evidence: this package, these dependencies, these too
 
 ## Premises
 
-All seven were agreed. Premises 1, 3 and 6 were revised after the second opinion; the text below is the revised form.
+All seven were agreed. Premises 1, 3 and 6 were revised after the second opinion, and premise 1 again after stage 1 (open question 2); the text below is the revised form.
 
-1. **Only measured servers are offered, per platform.** `find_tools` shows a registry server only if CI ran that exact version in Legwork's sandbox on the user's operating system and processor type, at least one tool returned a result, and there was no network attempt at any point.
+1. **Only measured servers are offered, per platform.** `find_tools` shows a registry server only if CI ran that exact version in Legwork's sandbox on the user's operating system (and, for a PyPI server, the user's processor type), at least one tool returned a result, and there was no network attempt at any point.
 2. **Network off and no keys.** Servers that need a key or the internet, and the servers whose only network attempts were DNS lookups, wait for a later design.
 3. **Everything that runs is pinned.** CI records the exact files it installed, the package and every dependency, each with its hash. Installs run with install scripts off and from prebuilt files only, so an install only downloads and unpacks those files.
 4. **Tool definitions are pinned.** The user's AI sees the tool definitions CI recorded for the user's runtime version. A server whose live tool list differs is refused.
@@ -107,7 +107,7 @@ An entry file holds:
 - a tool name has a character other than a letter, a digit, an underscore or a hyphen, which some model APIs reject;
 - an exported tool name could exceed 64 characters (see "Names"), on any runtime version;
 - its tool definitions total more than 64 KB on any runtime version;
-- the pre-install scan blocks the package, or blocks any dependency. The second rule holds until Open Question 1 is decided.
+- the pre-install scan blocks the package, or blocks any dependency (open question 1).
 
 **Names.** CI gives each entry a tool prefix: the last part of the package name, lower-cased, keeping letters, digits and hyphens. Every other character, an underscore included, becomes a hyphen, and a run of hyphens becomes one, so a prefix never contains the two underscores the hub splits names on. It is cut to 24 characters, and an empty result becomes `server`. If the user already has an install with that prefix, the hub adds a hyphen and a number up to 99, and refuses the install past that. CI checks that the prefix, plus those three characters, plus two underscores, plus the longest tool name, fits in 64 characters. The hub refuses a registry server whose exported name would not fit. It never cuts one.
 
@@ -136,7 +136,7 @@ This extends `scripts/measure_registry.py` in the Legwork repo, and the index re
 
 A package that escaped the sandbox in job 2 could still falsify outcomes or tool definitions for its shard. False definitions fail the hub's check on the user's machine, so that server is refused. False outcomes could list a server that does not work. Neither changes which files a user installs.
 
-Linux runs first, for every package. macOS runs only for the packages that passed on Linux. npm packages are measured on every long-term-support Node major version still maintained. PyPI packages are measured on each Python minor version Legwork supports. An entry is offered on a platform and runtime version only if it passed there.
+Linux runs first, for every package. macOS runs only for the packages that passed on Linux. npm packages are measured on every long-term-support Node major version still maintained. PyPI packages are measured on Python 3.11 to 3.15 (open question 3). An entry is offered on an operating system and runtime version only if it passed there. A PyPI entry is also offered only on the processor type it passed on; an npm entry is offered on both (open question 2).
 
 **What is public.** The pull request and the run summary give counts of entries added, dropped, held by the description rules and blocked by the scan. They name only the entries added and dropped. The names of held and blocked packages go into an artifact encrypted to the maintainer's public key, because a hold or a block is a pattern match nobody has read yet. A published entry records a dependency finding only in the form the scan receipts use: the pattern and the file, with no claim about intent.
 
@@ -171,9 +171,9 @@ The maintainer merges the pull request after reading the summary.
 
 **Folders and network.** `allow_read` works as it does today. A request for network access for a registry server is refused with a message saying this version runs registry servers with the network off.
 
-**Node.** The hub looks for `node` on its own PATH, which is the one the AI client gives it and can differ from the PATH in the user's terminal. Some version managers put a small launcher on the PATH, so the hub asks the `node` it finds for the path of the real Node program. The sandbox hides the home folder, and Node installed by a version manager lives there, so when the real Node is under the home folder the hub grants the sandbox read-only access to that Node installation's folder and nothing else, the way it already does for a Python interpreter under the home folder. When the hub finds no Node, the result says so and how to add Node's folder to the PATH in the client's configuration for Legwork. An npm entry is offered only when the user's Node major version is one CI measured that entry on. Without Node, or with a version CI does not measure, the result says what is needed.
+**Node.** The hub looks for `node` on its own PATH, which is the one the AI client gives it and can differ from the PATH in the user's terminal. Some version managers put a small launcher on the PATH, so the hub asks the `node` it finds for the path of the real Node program. The sandbox hides the home folder, and Node installed by a version manager lives there, so when the real Node is under the home folder the hub grants the sandbox read-only access to that Node installation's folder and nothing else, the way it already does for a Python interpreter under the home folder. When the hub finds no Node, the result says so and how to add Node's folder to the PATH in the client's configuration for Legwork. An npm entry is offered only when the user's Node major version is one CI measured that entry on, on the user's operating system; the processor type does not matter. Without Node, or with a version CI does not measure, the result says what is needed.
 
-**Python.** The hub builds a PyPI server's environment with the system Python it already uses for other tools, which need not be the Python that runs Legwork. A PyPI entry is offered only when that interpreter's minor version is one CI measured the entry on, because the install uses the exact wheel files recorded for that version.
+**Python.** The hub builds a PyPI server's environment with a Python it finds in the same order as for other tools: the system Pythons first, then the one running Legwork. For a registry server it passes over any version CI does not measure, such as 3.10, and tries the next. Other tools are not affected. A PyPI entry is offered only when that interpreter's minor version is one CI measured the entry on, because the install uses the exact wheel files recorded for that version and processor type. When the hub finds no measured version, no PyPI entry is offered, and the result says which versions work.
 
 **Updates.** When the index holds a newer version of an installed server, `list_installed_tools` says so. Nothing updates by itself. Calling `install_tool` on an installed identifier installs the index's version when it is newer; otherwise it answers that the server is already installed. The newer version goes into a new folder and becomes the current one only when every check passes. If it fails, the old version stays installed and working, and the reply says why.
 
@@ -196,7 +196,7 @@ Users get new entries only with a Legwork release, and a default `uvx` install k
 - A tool definition can be harmful without matching a description rule, and a tool's output can contain instructions even though the hub labels it as data. Pinning only guarantees that the definitions the user's AI sees are the ones CI published.
 - The pre-install scan reads Python and JavaScript or TypeScript source. It does not read compiled files inside wheels or npm packages.
 - On Linux, a connection made through `io_uring` is not counted. On macOS, the denial log shows a port but not an address and can miss a process that lives a few milliseconds.
-- Processor types that CI does not measure (Intel Macs, arm64 Linux) are offered nothing at first.
+- Intel Macs and arm64 Linux are offered npm entries only. CI does not build PyPI entries for them.
 - Servers that need a start argument the registry gives no value for, a key, or the network.
 
 ### Stages
@@ -207,13 +207,13 @@ Users get new entries only with a Legwork release, and a default `uvx` install k
 
 ## Open Questions
 
-Questions 1, 2, 3 and 5 are decided from stage 1's counts, before the stage 1 index is created. Question 4 has its own deadline.
+Questions 1, 2, 3 and 5 were decided on 2026-12-25 from stage 1's counts (`docs/measurements/registry-stage1/README.md`). Question 4 is still open and is due before stage 2 is scheduled.
 
-1. **Does a scan finding in a dependency block the entry?** Until this is decided, yes: an entry with a blocked dependency is left out. Legwork's scan blocks lodash today, for a real `eval` of decoded text in a 2009 debugging script, and lodash is a common dependency. Stage 1 counts how many cohort servers this rule leaves out.
-2. **Processor type.** Most npm packages are plain JavaScript and do not depend on the processor. Should an entry measured on one processor type be offered on another with the same operating system? Stage 1 can test this on the cohort using the arm64 Linux and Intel macOS runners Legwork's CI already uses.
-3. **Python versions.** Measuring every supported Python minor version multiplies the PyPI work. Stage 1 reports that cost and how many PyPI servers pass on each version. The alternative is to measure fewer versions and offer PyPI servers to fewer users.
+1. **Does a scan finding in a dependency block the entry?** Decided: yes. An entry with a blocked dependency is left out. The rule left out 2 of the 257, both PyPI. The question was raised because Legwork's scan blocks lodash, for a real `eval` of decoded text in a 2009 debugging script, and lodash is a common dependency; no npm package in stage 1 was left out by this rule. Stage 2 counts it again over the whole registry.
+2. **Processor type.** Decided: an npm entry is offered on both processor types of an operating system it passed on; a PyPI entry only on the processor type it passed on. Installed from the same lock on Node 22, all 112 npm entries for macOS also passed on an Intel Mac, and 117 of the 118 for Linux passed on arm64. The one that did not is a server whose definitions change between starts. A few locks hold processor-specific packages (9 of the 118, 7 of the 112), so this rests on few examples of that kind; a server that does not work on the other processor is refused by the definition check at install. For PyPI, 3 of 24 passed on an Intel Mac and 3 of 25 on arm64 Linux, because the lock names wheel files built for one processor.
+3. **Python versions.** Decided: measure 3.11 to 3.15 and drop 3.10. On Linux 16 of 27 packages passed on 3.10, 22 on 3.11 and 25 on each later version, and no entry passed on 3.10 only. Each version costs about 20 to 35 seconds per package on Linux. The system Python on Ubuntu 22.04 is 3.10, and 16 of the 25 PyPI entries passed on it. So that those users are not left with none, the hub passes over 3.10 for registry servers and tries the next Python it finds, the one running Legwork included (see "Python" above). A user whose only Python is 3.10 is offered no PyPI entry.
 4. **macOS job limits.** GitHub limits how many macOS jobs run at once; the limit for this account's plan needs confirming before stage 2 is scheduled. Looked up on 2026-12-21: GitHub's documentation gives 5 concurrent macOS jobs, and 20 jobs in all, on the Free plan (`docs.github.com/en/actions/reference/limits`). Which plan this account is on was not checked.
-5. **Operating system version.** CI runs on recent Linux and macOS versions. Should an entry be offered only on the version CI used or newer? Until this is decided there is no floor: a server that cannot run on an older system is refused at install or first start, with a message. Stage 1 also runs the cohort on the oldest Linux and macOS runner images GitHub offers and counts the servers that pass on the newer image only.
+5. **Operating system version.** Decided: no floor. An entry does not depend on the user's operating system version, and a server that cannot run on an older system is refused at install or first start, with a message. macOS 15 gave the same passes as macOS 26. Ubuntu 22.04 lost 2 of the 220 npm packages that passed on 26.04 (one with definitions that change between starts, one that did not answer `initialize`) and no PyPI package. The PyPI comparison used Python 3.12 on both.
 
 ## Success Criteria
 
@@ -233,7 +233,7 @@ Questions 1, 2, 3 and 5 are decided from stage 1's counts, before the stage 1 in
 
 1. Extend `scripts/measure_registry.py`, starting with the PyPI install command, whose options were not run during this design: the three jobs, locking and installing with scripts off, two starts, tool definitions and their hashes, the dependency scan, and the macOS run with the denial log.
 2. Write the description rules and their hostile fixtures.
-3. Run stage 1 on the 257, publish the counts, and decide open questions 1, 2, 3 and 5.
+3. Run stage 1 on the 257, publish the counts, and decide open questions 1, 2, 3 and 5. Done 2026-12-25.
 4. Write the entry and catalogue formats down as a small schema with a version field. Create the index repo with the cohort's entries, the catalogue and an empty removal list.
 5. Add hub support: catalogue search in `find_tools`, the `registry:` identifier across `install_tool`, `install_status`, `use_tool` and `list_installed_tools`, the lock, hash and tool-definition checks, Node discovery, the removal checks, and the tamper tests.
 6. Release, with the index commit pinned.
@@ -777,7 +777,7 @@ Dispositions: 1 accepted, option A (D4). 2 accepted as required work with no new
 
 - Stage 2 (the whole registry, weekly) and stage 3 (public pages): later stages of the same design.
 - Servers that need a key, the network or a start argument with no declared value: a later design.
-- Intel Macs and arm64 Linux: open question 2 decides after stage 1.
+- PyPI entries for Intel Macs and arm64 Linux: open question 2, decided after stage 1. npm entries are offered there.
 - Prebuilt bundles: rejected in the design.
 - Checking that a tool's result is correct: listed under "What this does not cover".
 - A complete record of every host an install contacts: the record covers npm's and pip's own requests.
@@ -840,11 +840,11 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Surfaced by: Test review, description_rules gap
   - Files: legwork/registry.py, tests/fixtures/registry/, tests/test_registry.py
   - Verify: every hostile fixture is held and the ordinary fixtures pass
-- [ ] **T4 (P1, human: ~1w / CC: ~3h)** — scripts/measure_registry.py — Split into three jobs; lock and install with scripts off; two starts; record definitions; scan dependencies; apply the argument rule; add the macOS run; measure npm packages on every maintained long-term-support Node major (D6); run the cohort on the oldest runner images too (D7)
+- [x] **T4 (P1, human: ~1w / CC: ~3h)** — scripts/measure_registry.py — Split into three jobs; lock and install with scripts off; two starts; record definitions; scan dependencies; apply the argument rule; add the macOS run; measure npm packages on every maintained long-term-support Node major (D6); run the cohort on the oldest runner images too (D7)
   - Surfaced by: Test review, measure_registry gaps; Architecture finding 4; Outside voice 1 (D6, D7)
   - Files: scripts/measure_registry.py, .github/workflows/registry-measure.yml, tests/test_measure_registry.py
   - Verify: a 10-package trial on a measure/ branch passes on Linux and macOS
-- [ ] **T5 (P1, human: ~1d / CC: ~1h)** — docs/measurements — Run stage 1 on the 257, publish the counts including bundled dependencies, the oldest-image comparison and time per package, decide open questions 1, 2, 3 and 5
+- [x] **T5 (P1, human: ~1d / CC: ~1h)** — docs/measurements — Run stage 1 on the 257, publish the counts including bundled dependencies, the oldest-image comparison and time per package, decide open questions 1, 2, 3 and 5
   - Surfaced by: Architecture finding 5; Performance finding 2; premises P11 and P12; Outside voice 1 (D7)
   - Files: docs/measurements/, docs/designs/legwork-registry-installs.md
   - Verify: counts published; the four answers written into the design
@@ -856,7 +856,7 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Surfaced by: Test review (D5)
   - Files: tests/test_hub.py
   - Verify: both pass before any hub change
-- [ ] **T8 (P1, human: ~1w / CC: ~2h)** — legwork/registry_store.py — Fetch and keep the catalogue, entries and removal list with background refresh; install from the lock into a new folder that becomes current only when every check passes (D8); check the start script and arguments; find Node and refuse an unmeasured Node major (D6)
+- [ ] **T8 (P1, human: ~1w / CC: ~2h)** — legwork/registry_store.py — Fetch and keep the catalogue, entries and removal list with background refresh; install from the lock into a new folder that becomes current only when every check passes (D8); check the start script and arguments; find Node and refuse an unmeasured Node major (D6); for PyPI servers, pass over a Python version CI does not measure and try the next (open question 3)
   - Surfaced by: Architecture findings 2 and 4 (D4); Performance finding 2; Outside voice 1 and 2 (D6, D8)
   - Files: legwork/registry_store.py, legwork/sandbox_runner.py, legwork/local_store.py, tests/test_registry_store.py
   - Verify: uv run pytest -q tests/test_registry_store.py
