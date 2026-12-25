@@ -56,6 +56,10 @@ def test_a_command_is_started_through_the_loader_with_its_own_python_or_a_borrow
     assert seccomp_notify.wrap(["/w/.venv/bin/python", "w.py"], 7, "x86_64", python="/usr/bin/python3")[0] == "/w/.venv/bin/python"
     borrowed = seccomp_notify.wrap(["/usr/bin/node", "w.js"], 7, "x86_64", python="/usr/bin/python3")
     assert borrowed[:4] == ["/usr/bin/python3", "-I", "-c", seccomp_notify.LOADER] and borrowed[-2:] == ["/usr/bin/node", "w.js"]
+    for name in ("python3", "python3.12"):
+        assert seccomp_notify.wrap([f"/w/{name}", "w.py"], 7, "x86_64", python="/usr/bin/python3")[0] == f"/w/{name}"
+    for name in ("python-lint-mcp", "python3-tools", "python.sh"):  # a server's start script, not an interpreter
+        assert seccomp_notify.wrap([f"/w/.venv/bin/{name}"], 7, "x86_64", python="/usr/bin/python3")[0] == "/usr/bin/python3"
     assert seccomp_notify.wrap(["/usr/bin/node", "w.js"], 7, "x86_64") is None  # no Python in the sandbox
     assert seccomp_notify.wrap(["/w/python"], 7, "riscv64", python="/usr/bin/python3") is None
 

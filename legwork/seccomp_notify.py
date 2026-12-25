@@ -25,6 +25,7 @@ import fcntl
 import ipaddress
 import os
 import platform
+import re
 import select
 import socket
 import struct
@@ -111,13 +112,17 @@ os.execv(command[0], command)
 """
 
 
+_PYTHON = re.compile(r"python(\d+(\.\d+)?)?")
+
+
 def wrap(command: list[str], sock_fd: int, machine: str | None = None, python: str | None = None) -> list[str] | None:
     """`command`, started through LOADER, or None when it can't be: another
     architecture, or a command that isn't started with Python when there is
     no `python` to lend it."""
     arch = ARCHES.get((machine or platform.machine()).lower())
     program = filter_program(machine)
-    runner = command[0] if os.path.basename(command[0]).startswith("python") else python
+    # The whole name: a server's own script can be called `python-lint-mcp`.
+    runner = command[0] if _PYTHON.fullmatch(os.path.basename(command[0])) else python
     if arch is None or program is None or runner is None:
         return None
     return [runner, "-I", "-c", LOADER, str(sock_fd), program.hex(), str(arch[2]), *command]
