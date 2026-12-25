@@ -77,14 +77,16 @@ USER_AGENT = "registry-measure (python-urllib)"
 # What is measured. Node: every long-term-support line still maintained
 # (github.com/nodejs/Release schedule.json, read 2026-12-21: 22 until April
 # 2027, 24 until April 2028, 26 until April 2029). Python: every minor version
-# Legwork itself runs on.
+# Legwork itself runs on but 3.10, where stage 1 found 16 of 27 packages
+# passing against 25 on 3.12 and later (the design's open question 3).
 NODE_MAJORS = ("22", "24", "26")
-PYTHONS = ("3.10", "3.11", "3.12", "3.13", "3.14", "3.15")
+PYTHONS = ("3.11", "3.12", "3.13", "3.14", "3.15")
 
-# The machines. An entry is offered only where it passed on a primary image.
-# The others are run for comparison, on one runtime each, with the primary
-# image's lock: the oldest image GitHub offers (does an entry need a version
-# floor?) and the other processor (may an entry be offered across processors?).
+# The machines. An entry records only what passed on a primary image; where it
+# is then offered is registry.offered_on. The others are run for comparison,
+# on one runtime each, with the primary image's lock: the oldest image GitHub
+# offers and the other processor. Stage 1 decided both from these: no version
+# floor, and npm entries offered across processors but PyPI ones not.
 IMAGES = {"linux": "ubuntu-26.04", "macos": "macos-26"}
 COMPARISONS = {
     "oldest": {"linux": "ubuntu-22.04", "macos": "macos-15"},

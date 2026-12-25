@@ -607,14 +607,28 @@ def test_the_catalogue_says_what_passed_where():
     assert registry.validate_catalogue({"schema": 1, "entries": []}) == []
 
 
-def test_an_entry_is_offered_only_where_it_was_run():
+def test_an_npm_entry_is_offered_on_the_system_and_node_it_was_run_on_whatever_the_processor():
     item = registry.catalogue_item(npm_entry())
     assert registry.offered_on(item, "linux", "x86_64", "22") == 1
     assert registry.offered_on(item, "linux", "x86_64", "20") == 2
     assert registry.offered_on(item, "macos", "arm64", "22") == 1
     assert registry.offered_on(item, "macos", "arm64", "20") == 0  # that Node major was not run on a Mac
-    assert registry.offered_on(item, "macos", "x86_64", "22") == 0  # nor was an Intel Mac
     assert registry.offered_on(item, "linux", "x86_64", "24") == 0
+    assert registry.offered_on(item, "macos", "x86_64", "22") == 1  # an Intel Mac, from the run on an Apple one
+    assert registry.offered_on(item, "linux", "arm64", "20") == 2
+    assert registry.offered_on(item, "macos", "x86_64", "20") == 0  # no Mac ran that Node major
+    assert registry.offered_on(item, "linux", "riscv64", "22") == 0  # a processor nothing was measured on
+    item["measured"].append({"os": "linux", "arch": "arm64", "runtime": "20", "results": 1})
+    assert registry.offered_on(item, "linux", "arm64", "20") == 1  # its own run counts first
+
+
+def test_a_pypi_entry_is_offered_only_on_the_processor_it_was_run_on():
+    item = registry.catalogue_item(pypi_entry())
+    assert registry.offered_on(item, "linux", "x86_64", "3.12") == 1
+    assert registry.offered_on(item, "macos", "arm64", "3.12") == 1
+    assert registry.offered_on(item, "linux", "arm64", "3.12") == 0
+    assert registry.offered_on(item, "macos", "x86_64", "3.12") == 0
+    assert registry.offered_on(item, "linux", "x86_64", "3.11") == 0
 
 
 @pytest.mark.parametrize("fault", [
