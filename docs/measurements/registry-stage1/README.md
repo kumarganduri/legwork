@@ -66,6 +66,8 @@ All 143 entries and the catalogue pass `legwork.registry`'s own checks
 - 1 npm package gave tool definitions that differed between two starts on
   macOS, on the older Ubuntu image, on arm64 Linux, and on Node 24 and 26. It
   has an entry for Linux with Node 22, where its two starts happened to match.
+  The pipeline was changed after this run to leave such a package out, which
+  makes the count 142 entries. The 136 for both systems do not change.
 
 ## Runtime versions
 
