@@ -457,7 +457,29 @@ _SECRET_DIRS = (
 )
 
 
-def check_read_grants(paths: list[str] | tuple[str, ...]) -> tuple[Path, ...]:
+# Not writable even on request: a file left here is started by the system, the
+# shell or another program later, outside the sandbox.
+_STARTUP_DIRS = ("Library", ".local", "bin", ".cargo", ".vscode", ".oh-my-zsh", ".nvm", "go/bin", "Applications")
+
+
+def check_write_grants(paths: list[str] | tuple[str, ...]) -> tuple[Path, ...]:
+    """Validate `legwork run --allow-write` folders: everything
+    check_read_grants refuses, files, places programs start from, and
+    anything outside your home folder and external drives."""
+    home = Path.home().resolve()
+    granted = check_read_grants(paths, "--allow-write")
+    for raw, path in zip(paths, granted):
+        if not path.is_dir():
+            raise SandboxGrantError(f"--allow-write {raw}: name a folder")
+        for startup in _STARTUP_DIRS:
+            if _within(path, home / startup) or _within(home / startup, path):
+                raise SandboxGrantError(f"--allow-write {raw}: programs start from ~/{startup}; refusing.")
+        if not _within(path, home) and not _within(path, Path("/Volumes")) and not _within(path, Path("/mnt")) and not _within(path, Path("/media")):
+            raise SandboxGrantError(f"--allow-write {raw}: only folders in your home folder or on another drive can be written to.")
+    return granted
+
+
+def check_read_grants(paths: list[str] | tuple[str, ...], flag: str = "--allow-read") -> tuple[Path, ...]:
     """Validate `legwork serve --allow-read` folders: they must exist, and
     can't be /, your home folder or anything above it, a place secrets live
     (~/.ssh, ~/.aws, ~/.config, keychains, ~/.legwork.env...), or a folder
@@ -469,25 +491,25 @@ def check_read_grants(paths: list[str] | tuple[str, ...]) -> tuple[Path, ...]:
         # (`--allow-read ""` from a plugin's config) granted whatever folder
         # the client started in (found 2026-11-01).
         if not raw.strip():
-            raise SandboxGrantError("--allow-read was given an empty path. Name the folder tools may read, e.g. ~/Downloads.")
+            raise SandboxGrantError(f"{flag} was given an empty path. Name the folder, e.g. ~/Downloads.")
         path = _without_data_volume(Path(raw).expanduser().resolve())
         # Refusals come before the existence check: a secret folder is refused
         # as such whether or not it exists here.
         if path == Path("/") or _within(home, path):
             raise SandboxGrantError(
-                f"--allow-read {raw}: that's your whole home folder (or above it). "
+                f"{flag} {raw}: that's your whole home folder (or above it). "
                 "Grant the specific folder the tool needs, e.g. ~/Downloads."
             )
         for secret in _SECRET_DIRS:
             if _within(path, home / secret):
-                raise SandboxGrantError(f"--allow-read {raw}: ~/{secret} holds credentials or private data; refusing.")
+                raise SandboxGrantError(f"{flag} {raw}: ~/{secret} holds credentials or private data; refusing.")
             if _within(home / secret, path):
                 raise SandboxGrantError(
-                    f"--allow-read {raw}: that folder contains ~/{secret}, which holds credentials or "
+                    f"{flag} {raw}: that folder contains ~/{secret}, which holds credentials or "
                     "private data. Grant the specific subfolder the tool needs instead."
                 )
         if not path.exists():
-            raise SandboxGrantError(f"--allow-read {raw}: no such file or folder")
+            raise SandboxGrantError(f"{flag} {raw}: no such file or folder")
         granted.append(path)
     return tuple(granted)
 
@@ -960,6 +982,7 @@ def exec_serve(
     allow_read: tuple[Path, ...] = (),
     allow_network: bool = False,
     notify_fd: int | None = None,
+    allow_write: tuple[Path, ...] = (),
 ) -> NoReturn:
     """Replace this process with `command` running under the invoke-phase
     policy (network off, reads/writes confined to `workdir`, minimal env),
@@ -974,6 +997,9 @@ def exec_serve(
     without them a served tool sees no files of yours and no network. With
     network on, Linux gets the same no-Unix-sockets filter as installs.
 
+    `allow_write` (already checked by check_write_grants) are folders the
+    user lets a server change, from `legwork run --allow-write`.
+
     `notify_fd` (Linux, from the hub): a socket to send the seccomp listener
     over, which reports what the tool tried to reach with network off
     (seccomp_notify.py). Without network the tool starts through its loader;
@@ -982,7 +1008,8 @@ def exec_serve(
     _refuse_link(workdir)
     profile = None
     if platform.system() == "Darwin":  # inline: no file in the writable workdir to tamper with
-        profile = _generate_profile(workdir, allow_network=allow_network, read_only=allow_read, local_network=True)
+        profile = _generate_profile(workdir, allow_network=allow_network, extra_writable=allow_write,
+                                    read_only=allow_read, local_network=True)
     seccomp_fd = None
     if platform.system() == "Linux" and allow_network:
         program = no_unix_sockets_filter()
@@ -1008,7 +1035,7 @@ def exec_serve(
     # on Linux (2026-09-27). A served MCP server exits when its client closes
     # stdin anyway.
     argv = _sandboxed_argv(
-        command, workdir, allow_network=allow_network, profile=profile,
+        command, workdir, allow_network=allow_network, profile=profile, extra_writable=allow_write,
         seccomp_fd=seccomp_fd, read_only=allow_read, die_with_parent=False,
     )
     os.chdir(workdir)

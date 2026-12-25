@@ -1,0 +1,747 @@
+"""Run an MCP server the user already has inside Legwork's sandbox: `legwork
+run`, and what `legwork protect` does before it changes a config.
+
+A server started with npx or uvx is installed once, in the sandbox, with the
+network on, none of its keys and its install scripts off. The scan reads what
+was installed before any of it has run. From then on that copy is started,
+read-only, so its version does not change until the user asks. A server that
+is a program on this computer is started where it is.
+
+Layout, under ~/.legwork/protected/<name>-<hash of what is installed>/:
+
+    state.json      what is installed; outside every folder a server can write
+    builds/<time>/  one install: read-only while the server runs
+    work/           the server's home folder, kept between runs and updates
+
+Design: docs/designs/legwork-protect-existing-servers.md.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import NamedTuple
+
+from legwork import clients, denials, receipts, registry, registry_store, sandbox_runner, seccomp_notify
+from legwork.local_store import installed_packages, legwork_home
+from legwork.mcp_stdio import MCPClientError, StdioMCPClient
+from legwork.registry import NPM, PYPI
+
+PROGRAM = "program"  # a program on this computer, not a package
+
+INSTALL_TIMEOUT = 600
+# An AI app waits about this long for a server; a trial that needs longer
+# would not work there either.
+TRIAL_TIMEOUT = 60
+
+NPM_FLAGS = (f"--registry=https://{registry.ALLOWED_HOSTS[NPM]}/", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error")
+PIP_FLAGS = ("--disable-pip-version-check", "--no-input", "--quiet")
+
+
+class GuardError(Exception):
+    """Why a server can't be run in the sandbox, in words for the user.
+    Never holds a value from a config."""
+
+
+def _shown(text: object, limit: int = 80) -> str:
+    return receipts._printable(str(text))[:limit]
+
+
+# --- reading a command ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What a server's command asks for."""
+
+    kind: str
+    packages: tuple[str, ...] = ()  # as npm or pip takes them, the server's own first
+    binary: str = ""  # the script to start, when the command names one
+    python: str = ""  # "3.12", when the command names one
+    program: tuple[str, ...] = field(default=(), repr=False)  # PROGRAM only: what to start
+    args: tuple[str, ...] = field(default=(), repr=False)  # the server's own arguments: they can hold keys
+    code: Path | None = None  # PROGRAM only: the server's own file
+
+    @property
+    def package(self) -> str:
+        return package_name(self.kind, self.packages[0]) if self.packages else ""
+
+    @property
+    def pinned(self) -> bool:
+        """The command names one exact version."""
+        if not self.packages:
+            return False
+        version = self.packages[0][len(self.package):]
+        return bool(re.fullmatch(r"@\d+\.\d+\.\d+[0-9A-Za-z.+-]*" if self.kind == NPM else r"(\[[^\]]*\])?==[0-9][0-9A-Za-z.!+-]*", version))
+
+
+_NPM_SPEC = re.compile(r"((?:@[A-Za-z0-9][\w.~-]*/)?[A-Za-z0-9][\w.~-]*)(?:@([~^]?[A-Za-z0-9][\w.+-]*))?")
+_PYPI_SPEC = re.compile(r"([A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?)(\[[\w., -]+\])?(?:(==|>=|<=|~=|@)\s*([A-Za-z0-9][\w.!+-]*))?", re.ASCII)
+_ONLY_PUBLISHED = "it installs from an address or a folder; Legwork installs only packages published on npm or PyPI"
+
+
+def package_name(kind: str, spec: str) -> str:
+    match = (_NPM_SPEC if kind == NPM else _PYPI_SPEC).match(spec)
+    return match[1] if match else ""
+
+
+def _npm_spec(text: str) -> str:
+    match = _NPM_SPEC.fullmatch(text)
+    if match is None:
+        raise GuardError(_ONLY_PUBLISHED)
+    return text
+
+
+def _pypi_spec(text: str) -> str:
+    match = _PYPI_SPEC.fullmatch(text)
+    if match is None:
+        raise GuardError(_ONLY_PUBLISHED)
+    name, extras, operator, version = match.groups()
+    if operator == "@":  # uv's own way to name a version
+        operator, version = ("", "") if version == "latest" else ("==", version)
+    return f"{name}{(extras or '').replace(' ', '')}{operator or ''}{version or ''}"
+
+
+def _options(args: list[str], flags: Iterable[str], valued: dict[str, str], tool: str) -> tuple[dict[str, list[str]], list[str]]:
+    """The options in front of the first plain argument, and the rest.
+    `valued` maps an option that takes a value to the name it is kept under."""
+    found: dict[str, list[str]] = {name: [] for name in valued.values()}
+    rest = list(args)
+    while rest and rest[0].startswith("-"):
+        option, equals, value = rest.pop(0).partition("=")
+        if option == "--":
+            break
+        if option in valued:
+            if not equals:
+                if not rest:
+                    raise GuardError(f"{tool}'s {_shown(option)} has no value")
+                value = rest.pop(0)
+            found[valued[option]].append(value)
+        elif option not in flags:
+            raise GuardError(f"it uses {tool}'s {_shown(option, 40)}, which Legwork doesn't know how to keep")
+    return found, rest
+
+
+def _npx(args: list[str]) -> Plan:
+    options, rest = _options(args, ("-y", "--yes", "-q", "--quiet", "--prefer-online", "--prefer-offline"),
+                             {"-p": "package", "--package": "package"}, "npx")
+    packages, binary = [_npm_spec(p) for p in options["package"]], ""
+    if not rest:
+        raise GuardError("the command names no package")
+    if packages:
+        binary = rest.pop(0)
+    else:
+        packages = [_npm_spec(rest.pop(0))]
+    if package_name(NPM, packages[0]) == "mcp-remote":
+        raise GuardError("it is a bridge to a server on the internet and signs in through your browser, which the sandbox doesn't allow")
+    return Plan(NPM, tuple(packages), binary, args=tuple(rest))
+
+
+def _uvx(args: list[str]) -> Plan:
+    options, rest = _options(args, ("-q", "--quiet", "--refresh", "--isolated", "--no-progress"),
+                             {"--from": "from", "--with": "with", "--python": "python", "-p": "python"}, "uvx")
+    if not rest:
+        raise GuardError("the command names no package")
+    first = rest.pop(0)
+    if options["from"]:
+        main, binary = _pypi_spec(options["from"][-1]), first
+    else:
+        main = _pypi_spec(first)
+        binary = package_name(PYPI, main)
+    extra = tuple(_pypi_spec(p) for value in options["with"] for p in value.split(","))
+    python = options["python"][-1] if options["python"] else ""
+    if python and not re.fullmatch(r"(python)?3\.\d+(\.\d+)?", python):
+        raise GuardError("it names a Python by its path; Legwork needs a version, such as 3.12")
+    return Plan(PYPI, (main, *extra), binary, ".".join(python.removeprefix("python").split(".")[:2]), args=tuple(rest))
+
+
+def _uv(args: list[str], cwd: Path) -> Plan:
+    options, rest = _options(args, ("-q", "--quiet"), {"--directory": "folder", "--project": "folder"}, "uv")
+    if rest[:2] == ["tool", "run"]:
+        return _uvx(rest[2:])
+    if rest[:1] != ["run"]:
+        raise GuardError("Legwork doesn't know this uv command")
+    more, rest = _options(rest[1:], ("-q", "--quiet", "--no-sync", "--frozen", "--locked"),
+                          {"--directory": "folder", "--project": "folder"}, "uv run")
+    if not rest:
+        raise GuardError("the command starts nothing")
+    folder = cwd / Path((options["folder"] + more["folder"] or ["."])[-1]).expanduser()
+    programs = folder / ".venv" / "bin"
+    # uv would make the environment on the way; that installs, so it is not
+    # part of starting a server.
+    if not (programs / "python").exists():
+        raise GuardError("it runs a project with uv, and that project has no .venv yet; run `uv sync` in its folder first")
+    first = rest.pop(0)
+    if first.endswith(".py") or first in ("python", "python3"):
+        if first.endswith(".py"):
+            rest.insert(0, first)
+        command = programs / "python"
+    else:
+        command = programs / first
+        if "/" in first or not command.exists():
+            raise GuardError(f"{_shown(first, 40)} is not in the project's .venv")
+    return _program(str(command), rest, folder)
+
+
+_INTERPRETER = re.compile(r"(node|nodejs|python(\d(\.\d+)?)?)")
+
+
+def _program(command: str, args: list[str], cwd: Path) -> Plan:
+    given = Path(command).expanduser()
+    if "/" in command:
+        found = str(cwd / given) if (cwd / given).exists() else None
+    else:
+        found = shutil.which(command)
+    if found is None or not os.access(found, os.X_OK) or Path(found).is_dir():
+        raise GuardError(f"the program {_shown(Path(command).name, 40)} was not found on this computer")
+    interpreted = bool(_INTERPRETER.fullmatch(Path(found).name))
+    # The server gets a folder of its own to run in, so what was relative to
+    # the app's folder is written in full.
+    whole = [str((cwd / a).resolve()) if (a in (".", "..") or a.startswith(("./", "../"))) and (cwd / a).exists() else a for a in args]
+    code = None if interpreted else Path(found)
+    if interpreted:
+        for i, arg in enumerate(whole):
+            if arg in ("-m", "-c", "-e", "--eval", "-p"):
+                break  # no file of its own
+            if not arg.startswith("-"):
+                script = cwd / Path(arg).expanduser()
+                if script.exists():
+                    whole[i], code = str(script.resolve()), script.resolve()
+                break
+    return Plan(PROGRAM, program=(found, *whole), args=tuple(whole), code=code)
+
+
+def understand(command: str, args: Iterable[str], cwd: Path | None = None) -> Plan:
+    """What a server's command starts. Raises GuardError when Legwork can't
+    keep its meaning in the sandbox."""
+    args, name, cwd = list(args), Path(command).name, cwd or Path.cwd()
+    if name in ("npx", "bunx"):
+        return _npx(args)
+    if name in ("npm", "pnpm") and args[:1] and args[0] in ("exec", "x", "dlx"):
+        return _npx(args[1:])
+    if name == "uvx":
+        return _uvx(args)
+    if name == "uv":
+        return _uv(args, cwd)
+    if name in ("docker", "podman", "nerdctl", "container"):
+        raise GuardError("it already runs in a container")
+    if name in ("sh", "bash", "zsh", "fish", "env"):
+        raise GuardError(f"it starts through {name}, so Legwork can't tell what runs; name the server's own command instead")
+    if name in ("npm", "pnpm", "yarn", "bun", "deno", "pipx"):
+        raise GuardError(f"Legwork doesn't know how to start a server through {name}; use npx, uvx, node or python")
+    return _program(command, args, cwd)
+
+
+def shell_name(server: clients.Server) -> str:
+    """The server's name as a folder and an argument."""
+    return re.sub(r"[^a-z0-9_-]+", "-", server.name.lower()).strip("-")[:40] or "server"
+
+
+# --- what a server may reach -----------------------------------------------------------------
+
+# Set by the sandbox itself, or read by the program that starts it.
+_RESERVED = re.compile(r"PATH|HOME|TMPDIR|LEGWORK_.*|LD_.*|DYLD_.*")
+
+
+@dataclass(frozen=True)
+class Grants:
+    read: tuple[Path, ...] = ()
+    write: tuple[Path, ...] = ()
+    network: bool = False
+    env: tuple[str, ...] = ()  # names only
+
+    def flags(self) -> list[str]:
+        return [
+            *(part for p in self.read for part in ("--allow-read", str(p))),
+            *(part for p in self.write for part in ("--allow-write", str(p))),
+            *(["--allow-net"] if self.network else []),
+            *(part for name in self.env for part in ("--env", name)),
+        ]
+
+
+def check(read: Iterable[str], write: Iterable[str], network: bool, env: Iterable[str]) -> Grants:
+    """Grants as given on a command line, checked."""
+    reads = sandbox_runner.check_read_grants(list(read))
+    writes = sandbox_runner.check_write_grants(list(write))
+    own = legwork_home().resolve()
+    for path in (*reads, *writes):
+        if sandbox_runner._within(path, own) or sandbox_runner._within(own, path):
+            raise sandbox_runner.SandboxGrantError(f"{path} holds Legwork's own records; refusing.")
+    names = tuple(dict.fromkeys(env))
+    for name in names:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or _RESERVED.fullmatch(name):
+            raise sandbox_runner.SandboxGrantError(f"--env {_shown(name, 40)}: a server can't be given that one")
+    return Grants(reads, writes, network, names)
+
+
+def _hidden(path: Path) -> bool:
+    """The sandbox shows a server this path only if it is granted: it is in a
+    home folder or, on Linux, in a place that is private there, like /tmp."""
+    places = [Path.home().resolve()]
+    if platform.system() == "Linux":
+        places += [*sandbox_runner._hidden_dirs(), *(Path(d).resolve() for d in sandbox_runner._PRIVATE_DIRS)]
+    return any(path.resolve().is_relative_to(place) for place in places)
+
+
+def _project_of(code: Path) -> Path:
+    """The folder a server's own file needs: its project, or just the file's folder."""
+    home = Path.home().resolve()
+    for folder in code.parents:
+        if folder == home or not folder.is_relative_to(home):
+            break
+        if any((folder / mark).exists() for mark in ("package.json", "pyproject.toml", "setup.py", ".git")):
+            return folder
+    return code.parent
+
+
+# Servers known to save inside their own package, which is read-only here and
+# replaced by an update: the setting that moves it, and the file's new name in
+# the server's home folder. Found by calling it (2026-12-25): it listed its
+# tools and then could not save.
+_SAVES_IN_ITS_PACKAGE = {"@modelcontextprotocol/server-memory": ("MEMORY_FILE_PATH", "memory.jsonl")}
+
+
+def suggest(server: clients.Server, plan: Plan) -> tuple[Grants, list[str]]:
+    """The access an entry shows the server needs, and why, in words."""
+    notes: list[str] = []
+    wanted: list[tuple[Path, str]] = []
+    if plan.kind == PROGRAM and plan.code is not None and _hidden(plan.code):
+        if not (plan.code == Path(plan.program[0]) and _environment(plan.code)):  # a venv's own script is covered
+            wanted.append((_project_of(plan.code), "holds the server's own code"))
+    for arg in plan.args:
+        value = arg.partition("=")[2] if arg.startswith("-") and "=" in arg else arg
+        path = Path(value)
+        if path.is_absolute() and path.exists() and _hidden(path) and path.resolve() != plan.code:
+            wanted.append((path.resolve(), "is on the server's command line"))
+    for value in server.env.values():
+        path = Path(value)
+        if path.is_absolute() and path.exists() and _hidden(path):
+            wanted.append((path.resolve(), "is in the server's settings"))
+    read: list[Path] = []
+    for path, why in wanted:
+        if any(path.is_relative_to(known) for known in read):
+            continue
+        try:
+            read += check([str(path)], (), False, ()).read
+            notes.append(f"it may read {_home_as_tilde(path)}, which {why}")
+        except sandbox_runner.SandboxGrantError as exc:
+            notes.append(f"NOT granted: {_home_as_tilde(path)} {why}, but {str(exc).split(': ', 1)[-1]}")
+    names = tuple(n for n in server.env if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n) and not _RESERVED.fullmatch(n))
+    keys = secret_names(server)
+    if names:
+        notes.append(f"it gets its own settings, by name: {', '.join(names)}")
+    if keys:
+        notes.append("it may use the internet, since it holds a key; leave that out with --no-net")
+    return Grants(tuple(read), (), bool(keys), names), notes
+
+
+def _home_as_tilde(path: Path) -> str:
+    return str(path).replace(str(Path.home().resolve()), "~", 1)
+
+
+_SECRET_NAME = re.compile(r"(?:^|[_-])(?:api[_-]?key|key|token|secret|password|passwd|pat|credentials?|auth(?:orization)?|bearer|cookie)(?:$|[_-])|apikey|accesstoken", re.IGNORECASE)
+_SECRET_IN_ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@", re.IGNORECASE)
+_FILLED_IN_LATER = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_]\w*|\{env:[^}]*\}|<[^>]*>")
+
+
+def _is_secret(name: str, value: str) -> bool:
+    from legwork.cache_writer import _SECRET_PATTERNS
+
+    if len(_FILLED_IN_LATER.sub("", value).removeprefix("Bearer").strip()) < 6:
+        return False  # empty, or a reference to a value kept somewhere else
+    return bool(_SECRET_NAME.search(name) or _SECRET_IN_ADDRESS.search(value)
+                or any(pattern.search(value) for pattern in _SECRET_PATTERNS.values()))
+
+
+def secret_names(server: clients.Server) -> list[str]:
+    """Where the entry holds a key or password in plain text: names of
+    settings, never the values."""
+    found = [name for name, value in {**server.env, **server.headers}.items() if _is_secret(name, value)]
+    option = ""
+    for arg in server.args:
+        name, equals, value = arg.partition("=") if arg.startswith("-") else (option, "", arg)
+        if _is_secret(name.lstrip("-"), value if equals or name is option else ""):
+            found.append(f"the argument {_shown(name, 40)}" if name else "an argument")
+        option = arg if arg.startswith("-") and not equals else ""
+    return [_shown(name, 60) for name in dict.fromkeys(found)]
+
+
+# --- installing --------------------------------------------------------------------------------
+
+
+class Launch(NamedTuple):
+    command: list[str]
+    path: str
+    read_only: tuple[Path, ...]  # the server's code and what runs it
+
+
+def folder_for(name: str, plan: Plan) -> Path:
+    """Where one server's install and home folder are. Two servers with the
+    same package and different names do not share a home folder."""
+    text = json.dumps([plan.kind, [package_name(plan.kind, p) for p in plan.packages], plan.binary, plan.program[:1]])
+    return legwork_home() / "protected" / f"{name}-{hashlib.sha256(text.encode()).hexdigest()[:10]}"
+
+
+def read_state(folder: Path) -> dict:
+    try:
+        state = json.loads((folder / "state.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) and state.get("schema") == 1 else {}
+
+
+def _write_state(folder: Path, state: dict) -> None:
+    registry_store._write_json(folder / "state.json", state)
+
+
+@contextlib.contextmanager
+def _only_one(folder: Path):
+    """Two apps can start the same server at once; one installs, the other waits."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def _node() -> registry_store.Runtime:
+    try:
+        return registry_store.find_node()
+    except registry_store.StoreError as exc:
+        raise GuardError(str(exc)) from exc
+
+
+def _python(wanted: str) -> str:
+    from legwork import retry_loop
+
+    for program, version in retry_loop.usable_pythons():
+        if not wanted or ".".join(map(str, version)) == wanted:
+            return program
+    raise GuardError(f"it needs Python {wanted or '3'}, and Legwork found none that the sandbox can use")
+
+
+def _run_install(command: list[str], app: Path, cache: Path, path: str, read_only: tuple[Path, ...] = ()) -> list[str]:
+    try:
+        result = sandbox_runner.install(command, app, timeout=INSTALL_TIMEOUT, extra_env={"PATH": path}, cache_dir=cache, read_only=read_only)
+    except sandbox_runner.InstallTimeoutExceeded as exc:
+        raise GuardError(f"the install took longer than {INSTALL_TIMEOUT // 60} minutes") from exc
+    except sandbox_runner.DependencyInstallError as exc:
+        raise GuardError(f"the install failed: {registry_store.clip(str(exc)[-600:], 600)}") from exc
+    return [f"{host['host']}:{host['port']}" for host in result.contacted if not host.get("refused")]
+
+
+def _scan(root: Path, plan: Plan) -> str:
+    receipt = receipts.build(root, plan.package, "", "", "")
+    blocking = [f for f in receipt.findings if f["blocks"]]
+    if blocking:
+        where = _shown(f"{blocking[0]['file']}, line {blocking[0]['line'] or '?'}: {blocking[0]['pattern']}", 200)
+        raise GuardError(f"the scan found code that hides what it does ({where}). Nothing of it was run, and your config was not changed")
+    return receipt.summary
+
+
+def _install(plan: Plan, folder: Path, scripts: bool, progress: Callable[[str], None]) -> dict:
+    """A fresh install in a new build folder. The one in use is not touched."""
+    build = folder / "builds" / time.strftime("%Y%m%d-%H%M%S")
+    count = 0
+    while build.exists():
+        count += 1
+        build = build.with_name(f"{build.name.split('.')[0]}.{count}")
+    build.mkdir(parents=True)
+    # Beside the build, so a server never finds the installer's leftovers.
+    cache = Path(tempfile.mkdtemp(prefix="cache-", dir=folder))
+    try:
+        progress(f"installing {' '.join(plan.packages)} in the sandbox, without its keys")
+        hosts: list[str]
+        if plan.kind == NPM:
+            runtime = _node()
+            (build / "package.json").write_text('{"name": "legwork-protected", "private": true}\n')
+            hosts = _run_install(["npm", "install", "--ignore-scripts", "--save-exact", *NPM_FLAGS, "--", *plan.packages],
+                                 build, cache, runtime.path, runtime.read_only)
+            code = build / "node_modules"
+        else:
+            venv = build / ".venv"
+            path = registry_store.path_with(venv / "bin")
+            _run_install([_python(plan.python), "-m", "venv", str(venv)], build, cache, path)
+            only_built = [] if scripts else ["--only-binary", ":all:"]
+            hosts = _run_install([str(venv / "bin/python"), "-m", "pip", "install", *PIP_FLAGS, *only_built, "--", *plan.packages], build, cache, path)
+            code = venv
+        progress("scanning what was installed")
+        summary = _scan(code, plan)
+        if scripts and plan.kind == NPM:
+            progress("running its install scripts in the sandbox")
+            hosts += _run_install(["npm", "rebuild", *NPM_FLAGS], build, cache, runtime.path, runtime.read_only)
+        state = {"schema": 1, "kind": plan.kind, "packages": list(plan.packages), "build": build.name, "version": _version(plan, build),
+                 "installed": installed_packages(build), "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                 "scan": summary, "hosts": sorted(set(hosts)), "scripts": scripts}
+        _start(plan, build)  # there is something to start, or the install is no use
+        return state
+    except BaseException:
+        shutil.rmtree(build, ignore_errors=True)
+        raise
+    finally:
+        shutil.rmtree(cache, ignore_errors=True)
+
+
+def _version(plan: Plan, build: Path) -> str:
+    wanted = registry.normal_name(plan.kind, plan.package)
+    for line in installed_packages(build):
+        kind, _, rest = line.partition(":")
+        name, _, version = rest.rpartition("@" if kind == "npm" else "==")
+        if kind == ("npm" if plan.kind == NPM else "pip") and registry.normal_name(plan.kind, name) == wanted:
+            return _shown(version, 60)
+    return "unknown"
+
+
+def _start(plan: Plan, build: Path) -> Launch:
+    if plan.kind == NPM:
+        runtime = _node()
+        return Launch([*_npm_start(plan, build, runtime.program), *plan.args], runtime.path, (build, *runtime.read_only))
+    programs = build / ".venv" / "bin"
+    if not (programs / "python").exists():
+        raise GuardError("the Python it was installed with is gone; run `legwork protect` with --update")
+    names = [plan.binary, plan.binary.replace("_", "-"), plan.binary.replace("-", "_")]
+    script = next((programs / n for n in names if n and "/" not in n and (programs / n).is_file()), None)
+    if script is None:
+        have = sorted(p.name for p in programs.iterdir() if not re.match(r"python|pip|activate|Activate", p.name))
+        raise GuardError(f"{plan.package} has no command named {_shown(plan.binary, 60)}" + (f"; it has {_shown(', '.join(have), 200)}" if have else ""))
+    return Launch([str(script), *plan.args], registry_store.path_with(programs), (build,))
+
+
+def _npm_start(plan: Plan, build: Path, node: str) -> list[str]:
+    """What npx would start, found from the package's own `bin` table."""
+    options: dict[str, Path] = {}
+    for spec in plan.packages:
+        name = package_name(NPM, spec)
+        folder = build / "node_modules" / name
+        try:
+            table = json.loads((folder / "package.json").read_text()).get("bin")
+        except (OSError, ValueError, AttributeError):
+            continue
+        short = name.rsplit("/", 1)[-1]
+        table = {short: table} if isinstance(table, str) else table if isinstance(table, dict) else {}
+        for command, script in table.items():
+            if isinstance(script, str):
+                target = folder / script
+                if target.is_file() and target.resolve().is_relative_to(folder.resolve()):
+                    options.setdefault(command, target.resolve())
+        if not plan.binary:  # npx's rule: the only one, or the one named like the package
+            chosen = next(iter(options.values())) if len(set(options.values())) == 1 else options.get(short)
+            if chosen is None:
+                raise GuardError(f"{name} has {'several commands and none' if options else 'no command'} named {short}")
+            return _with_interpreter(chosen, node)
+    if plan.binary not in options:
+        raise GuardError(f"{plan.package} has no command named {_shown(plan.binary, 60)}")
+    return _with_interpreter(options[plan.binary], node)
+
+
+def _with_interpreter(script: Path, node: str) -> list[str]:
+    with open(script, "rb") as f:
+        start = f.read(256)
+    if start.startswith(b"#!"):
+        words = start[2:].split(b"\n", 1)[0].decode(errors="replace").split()
+        at = next((i for i, word in enumerate(words) if word.rsplit("/", 1)[-1] == "node"), None)
+        if at is None:
+            raise GuardError(f"its command runs with {_shown(' '.join(words), 60)}, not Node")
+        return [node, *(w for w in words[at + 1:] if w.startswith("--")), str(script)]
+    if start[:4] in (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"):
+        return [str(script)]
+    return [node, str(script)]
+
+
+def _environment(program: Path) -> Path | None:
+    """The Python environment a program belongs to, if any."""
+    for start in (program, program.resolve()):
+        for folder in list(start.parents)[:2]:
+            if (folder / "pyvenv.cfg").is_file():
+                return folder
+    return None
+
+
+def _start_program(plan: Plan) -> Launch:
+    found, *rest = plan.program
+    if re.fullmatch(r"node|nodejs", Path(found).name):
+        runtime = _node()
+        return Launch([runtime.program, *rest], runtime.path, runtime.read_only)
+    program = Path(found)
+    environment = _environment(program)
+    needs: list[Path] = []
+    if environment is not None:
+        needs.append(environment)
+        base = (environment / "bin" / "python").resolve()
+        if _hidden(base):
+            needs.append(base.parent.parent)
+        if program.is_symlink() and not program.parent.samefile(environment / "bin"):
+            program = program.resolve()  # ~/.local/bin/tool -> the environment's own script
+    else:
+        program = program.resolve()
+        if _hidden(program):
+            interpreter = _INTERPRETER.fullmatch(program.name) and program.parent.name == "bin"
+            needs.append(program.parent.parent if interpreter else program)
+    try:
+        readable = check([str(p) for p in needs if _hidden(p)], (), False, ()).read
+    except sandbox_runner.SandboxGrantError as exc:
+        raise GuardError(f"the program is in a folder the sandbox won't open: {exc}") from exc
+    return Launch([str(program), *rest], registry_store.path_with(program.parent), readable)
+
+
+def prepare(name: str, plan: Plan, update: bool = False, scripts: bool | None = None,
+            progress: Callable[[str], None] = lambda _: None, keep: bool = True) -> tuple[Launch, Path, dict]:
+    """(how to start the server, its home folder, what is installed).
+    Installs on the first run, and on `update`. With `keep` off, an update is
+    not put in use: the caller tries it first, then calls `use`."""
+    folder = folder_for(name, plan)
+    work = folder / "work"
+    if plan.kind == PROGRAM:
+        folder.mkdir(parents=True, exist_ok=True)
+        return _start_program(plan), work, {}
+    with _only_one(folder):
+        state = read_state(folder)
+        build = folder / "builds" / str(state.get("build", ""))
+        same = state.get("packages") == list(plan.packages) and bool(state.get("build")) and build.is_dir()
+        if scripts is None:
+            scripts = bool(state.get("scripts"))
+        if update or not same or scripts != bool(state.get("scripts")):
+            state = _install(plan, folder, scripts, progress)
+            build = folder / "builds" / state["build"]
+            if keep:
+                use(folder, state)
+        return _start(plan, build), work, state
+
+
+def use(folder: Path, state: dict) -> None:
+    """Make an install the one that starts, and drop the others. A build a
+    running server was started from stays until the next update."""
+    before = read_state(folder).get("build")
+    _write_state(folder, state)
+    for build in (folder / "builds").iterdir():
+        if build.name not in (state["build"], before):
+            shutil.rmtree(build, ignore_errors=True)
+
+
+def drop(folder: Path, state: dict) -> None:
+    """Remove an install that was tried and not kept."""
+    if state.get("build") and read_state(folder).get("build") != state["build"]:
+        shutil.rmtree(folder / "builds" / state["build"], ignore_errors=True)
+
+
+def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = None, package: str = "") -> None:
+    """Become the server, in the sandbox. Does not return."""
+    sandbox_runner._check_backend_available()
+    work.mkdir(parents=True, exist_ok=True)
+    env = {name: os.environ[name] for name in grants.env if name in os.environ}
+    if package in _SAVES_IN_ITS_PACKAGE:
+        setting, file = _SAVES_IN_ITS_PACKAGE[package]
+        env.setdefault(setting, str(work.resolve() / file))
+    sandbox_runner.exec_serve(
+        launch.command, work, {**env, "PATH": launch.path}, allow_read=(*launch.read_only, *grants.read),
+        allow_network=grants.network, notify_fd=notify_fd, allow_write=grants.write,
+    )
+
+
+# --- trying a server -----------------------------------------------------------------------------
+
+
+@dataclass
+class Trial:
+    tools: list[dict] = field(default_factory=list)
+    error: str = ""
+    blocked: list[str] = field(default_factory=list)
+
+    @property
+    def tokens(self) -> int:
+        """About how much of the model's context the tool list takes: four
+        characters to a token is the usual rule of thumb."""
+        return sum(len(json.dumps(t, ensure_ascii=False)) for t in self.tools) // 4
+
+
+def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIMEOUT) -> Trial:
+    """Start a server the way the AI app will, list its tools, stop it, and
+    say what the sandbox blocked meanwhile."""
+    watcher = denials.watcher()
+    recording = watcher.available()
+    trial = Trial()
+    pass_fds: tuple[int, ...] = ()
+    hub_end = sandbox_end = None
+    if recording:
+        watcher.start()
+        if isinstance(watcher, denials.SeccompWatcher):
+            hub_end, sandbox_end = seccomp_notify.socketpair()
+            pass_fds = (sandbox_end.fileno(),)
+            env = {**env, seccomp_notify.FD_ENV: str(sandbox_end.fileno())}
+    since = time.monotonic()
+    try:
+        client = StdioMCPClient(command, env, pass_fds=pass_fds)
+    except OSError as exc:
+        watcher.close()
+        if hub_end is not None:
+            hub_end.close()
+        return Trial(error=f"it could not be started: {exc.strerror}")
+    finally:
+        if sandbox_end is not None:
+            sandbox_end.close()
+    root = client.proc.pid
+    if hub_end is not None:
+        def adopt() -> None:
+            with hub_end:
+                listener = seccomp_notify.receive_listener(hub_end)
+            if listener is not None:
+                watcher.adopt(root, listener, alive=lambda: client.proc.poll() is None)
+
+        threading.Thread(target=adopt, daemon=True).start()
+    try:
+        if recording:
+            watcher.watch(root)
+        client.initialize(timeout=timeout)
+        trial.tools = client.list_tools(timeout=timeout)
+    except MCPClientError as exc:
+        trial.error = registry_store.clip(str(exc)[-700:], 700)
+    finally:
+        if recording:
+            looks_blocked = bool(trial.error)
+            found = watcher.wait_for(root, since, watcher.latency[1 if looks_blocked else 0])
+            trial.blocked = [what for what, _ in found]
+            watcher.done(root)
+        client.close()
+        watcher.close()
+    return trial
+
+
+def tool_hashes(tools: list[dict]) -> dict[str, str]:
+    """Each tool's name and the hash of what it says about itself, to tell
+    when an update changes it."""
+    found = {}
+    for tool in tools:
+        with contextlib.suppress(registry.RuleError):
+            found[_shown(tool["name"], 100)] = registry.definition_hash(tool)
+    return found
+
+
+def changed_tools(before: dict, now: dict) -> list[str]:
+    if not isinstance(before, dict) or not before:
+        return []
+    return ([f"{name} (new)" for name in sorted(now.keys() - before.keys())]
+            + [f"{name} (gone)" for name in sorted(before.keys() - now.keys())]
+            + [f"{name} (says something else)" for name in sorted(now.keys() & before.keys()) if now[name] != before[name]])
+
+
+def warnings(tools: list[dict]) -> list[str]:
+    """Tool descriptions that read as orders to the AI: the rule and the
+    tool, not the text."""
+    try:
+        findings = registry.description_findings(tools)
+    except registry.RuleError:
+        return ["a tool's definition is malformed"]
+    about = {rule.name: rule.about for rule in registry.TEXT_RULES}
+    return list(dict.fromkeys(f"{_shown(f.where, 120)} {about.get(f.rule, f.rule)}" for f in findings))
+

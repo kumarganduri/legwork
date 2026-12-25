@@ -1,0 +1,289 @@
+"""The MCP servers set up in the AI apps on this computer: where each app
+keeps its config, what an entry says, and how one entry is replaced.
+
+These files hold other programs' settings and often API keys. So a value
+from one is never printed, logged or put in an exception: `Server` leaves
+its arguments and settings out of its repr, and errors name the file and the
+server only. Nothing is written except through `replace`, which keeps a
+backup and changes one entry.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+import platform
+import re
+import stat
+import subprocess
+import tempfile
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from legwork.local_store import legwork_home
+
+MAX_CONFIG_BYTES = 50 * 1024 * 1024  # ~/.claude.json also holds history
+
+CLAUDE_CODE, CLAUDE_DESKTOP = "Claude Code", "Claude Desktop"
+
+
+class ConfigError(Exception):
+    """A config can't be read or changed. Never holds a value from it."""
+
+
+@dataclass(frozen=True)
+class Config:
+    """One app's config file. `keys` lead to its table of servers."""
+
+    client: str
+    path: Path
+    keys: tuple[str, ...] = ("mcpServers",)
+    project: bool = False  # belongs to the current folder, not to the user
+
+
+@dataclass(frozen=True)
+class Server:
+    client: str
+    path: Path
+    keys: tuple[str, ...]  # where the entry is in the file, its name last
+    command: str = field(repr=False)
+    args: tuple[str, ...] = field(repr=False)
+    env: dict[str, str] = field(repr=False)
+    headers: dict[str, str] = field(repr=False)
+    remote: bool
+    entry: dict = field(repr=False)
+    folder: str = ""  # the project the entry is for, when it is not for all
+
+    @property
+    def name(self) -> str:
+        return self.keys[-1]
+
+
+def configs(cwd: Path | None = None) -> list[Config]:
+    """Every config file Legwork knows how to read, whether or not it exists."""
+    home = Path.home()
+    support = home / ("Library/Application Support" if platform.system() == "Darwin" else ".config")
+    found = [
+        Config(CLAUDE_DESKTOP, support / "Claude/claude_desktop_config.json"),
+        Config(CLAUDE_CODE, home / ".claude.json"),
+        Config("Cursor", home / ".cursor/mcp.json"),
+        Config("VS Code", support / "Code/User/mcp.json", ("servers",)),
+        Config("Windsurf", home / ".codeium/windsurf/mcp_config.json"),
+        Config("Gemini CLI", home / ".gemini/settings.json"),
+        Config("Codex", home / ".codex/config.toml", ("mcp_servers",)),
+        Config("opencode", home / ".config/opencode/opencode.json", ("mcp",)),
+    ]
+    here = (cwd or Path.cwd()).resolve()
+    if here != home.resolve():  # ~/.cursor/mcp.json is already above
+        found += [
+            Config(CLAUDE_CODE, here / ".mcp.json", project=True),
+            Config("Cursor", here / ".cursor/mcp.json", project=True),
+            Config("VS Code", here / ".vscode/mcp.json", ("servers",), project=True),
+        ]
+    return found
+
+
+def _load(path: Path) -> dict:
+    """The file as a table. Raises ConfigError with a reason that holds
+    nothing from the file: a JSON error message can quote it."""
+    try:
+        if path.stat().st_size > MAX_CONFIG_BYTES:
+            raise ConfigError("larger than Legwork reads")
+        data = path.read_bytes()
+    except OSError as exc:
+        raise ConfigError(exc.strerror or type(exc).__name__) from None
+    if path.suffix == ".toml":
+        try:
+            import tomllib
+        except ImportError:
+            raise ConfigError("reading it needs Python 3.11 or newer") from None
+        try:
+            return tomllib.loads(data.decode())
+        except (ValueError, RecursionError):  # tomllib's own error is a ValueError
+            raise ConfigError("not valid TOML") from None
+    if not data.strip():
+        return {}
+    try:
+        value = json.loads(data.decode("utf-8-sig"))
+    except (ValueError, RecursionError):
+        raise ConfigError("not plain JSON (a comment or a trailing comma, perhaps)") from None
+    if not isinstance(value, dict):
+        raise ConfigError("not a table of settings")
+    return value
+
+
+def _strings(value: object) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {k: str(v) for k, v in value.items() if isinstance(k, str) and isinstance(v, (str, int, float))}
+
+
+def _server(client: str, path: Path, keys: tuple[str, ...], entry: object, folder: str = "") -> Server | None:
+    if not isinstance(entry, dict):
+        return None
+    command, args = entry.get("command"), entry.get("args")
+    if isinstance(command, list):  # opencode: one list for both
+        command, args = (command[0] if command else ""), command[1:]
+    args = tuple(str(a) for a in args) if isinstance(args, list) else ()
+    remote = not command and any(entry.get(key) for key in ("url", "serverUrl", "httpUrl"))
+    if not remote and not (isinstance(command, str) and command.strip()):
+        return None
+    return Server(
+        client, path, keys, "" if remote else command, args,
+        _strings(entry.get("env") if "env" in entry else entry.get("environment")),
+        _strings(entry.get("headers") if "headers" in entry else entry.get("http_headers")),
+        remote, entry, folder,
+    )
+
+
+def _tables(config: Config, data: dict) -> Iterator[tuple[tuple[str, ...], object, str]]:
+    """(keys to a table of servers, the table, the project it is for)."""
+    value: object = data
+    for key in config.keys:
+        value = value.get(key) if isinstance(value, dict) else None
+    yield config.keys, value, str(config.path.parent) if config.project else ""
+    projects = data.get("projects") if config.client == CLAUDE_CODE else None
+    if isinstance(projects, dict):
+        for folder, settings in projects.items():
+            if isinstance(settings, dict):
+                yield ("projects", folder, "mcpServers"), settings.get("mcpServers"), folder
+
+
+def read(config: Config) -> list[Server]:
+    data = _load(config.path)
+    servers = []
+    for keys, table, folder in _tables(config, data):
+        if isinstance(table, dict):
+            for name, entry in table.items():
+                server = _server(config.client, config.path, (*keys, name), entry, folder)
+                if server is not None:
+                    servers.append(server)
+    return servers
+
+
+def read_all(cwd: Path | None = None) -> tuple[list[Server], list[tuple[Config, str]]]:
+    """(every server found, the configs that exist and couldn't be read)."""
+    servers: list[Server] = []
+    problems = []
+    for config in configs(cwd):
+        if not config.path.is_file():
+            continue
+        try:
+            servers += read(config)
+        except ConfigError as exc:
+            problems.append((config, str(exc)))
+    return servers, problems
+
+
+def readable_by_others(path: Path) -> bool:
+    """Other accounts on this computer can read the file: its own mode, and
+    every folder above it up to / lets them through."""
+    try:
+        real = path.resolve(strict=True)
+        if not real.stat().st_mode & stat.S_IROTH:
+            return False
+        return all(parent.stat().st_mode & stat.S_IXOTH for parent in real.parents)
+    except OSError:
+        return False
+
+
+# --- changing one entry -----------------------------------------------------------------
+
+_PROCESSES = {
+    # The whole path: other apps have "Claude" in their names, and Desktop's
+    # helpers must not be taken for Claude Code.
+    CLAUDE_DESKTOP: re.compile(r"/Claude\.app/Contents/MacOS/Claude$|/claude-desktop$"),
+    CLAUDE_CODE: re.compile(r"(^|/)claude$"),
+}
+
+
+def running(client: str) -> bool:
+    """Whether an app that rewrites its own config is open. Only its program's
+    path is looked at, never its arguments."""
+    pattern = _PROCESSES.get(client)
+    if pattern is None:
+        return False
+    try:
+        out = subprocess.run(["/bin/ps", "-A", "-o", "comm="], capture_output=True, text=True, timeout=10,
+                             stdin=subprocess.DEVNULL, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True  # can't tell, so don't risk the edit
+    return any(pattern.search(line.strip()) for line in out.splitlines())
+
+
+def with_command(server: Server, command: list[str]) -> dict:
+    """The entry with another command and everything else as it was."""
+    entry = copy.deepcopy(server.entry)
+    if isinstance(entry.get("command"), list):
+        entry["command"] = list(command)
+    else:
+        entry["command"], entry["args"] = command[0], list(command[1:])
+    return entry
+
+
+def replace(server: Server, entry: dict) -> Path:
+    """Put `entry` in the place of `server`'s in its config. The file is read
+    again first, and nothing is written if that entry has changed since.
+    Returns where the old file was copied."""
+    if server.path.suffix == ".toml":
+        raise ConfigError("Legwork can't write TOML; paste the new entry yourself")
+    path = server.path.resolve(strict=True)  # a config kept in a dotfiles folder stays a link to it
+    before = path.read_bytes()
+    data = _load(path)
+    table: object = data
+    for key in server.keys[:-1]:
+        table = table.get(key) if isinstance(table, dict) else None
+    if not isinstance(table, dict) or table.get(server.name) != server.entry:
+        raise ConfigError("the entry changed while Legwork was working; run the command again")
+    table[server.name] = entry
+    try:
+        after = (json.dumps(data, indent=_indent(before), ensure_ascii=False) + "\n").encode()
+    except ValueError:  # half a character, which only the escaped form can hold
+        after = (json.dumps(data, indent=_indent(before)) + "\n").encode()
+
+    backup = _back_up(server, before)
+    mode = stat.S_IMODE(path.stat().st_mode)
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as f:
+            f.write(after)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(temporary, mode)
+        if path.read_bytes() != before:
+            raise ConfigError("the file changed while Legwork was working; run the command again")
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+    return backup
+
+
+def _indent(data: bytes) -> int | str:
+    match = re.search(rb"\n([ \t]+)\S", data)
+    if match is None:
+        return 2
+    return "\t" if match[1].startswith(b"\t") else min(len(match[1]), 8)
+
+
+def _back_up(server: Server, data: bytes) -> Path:
+    """Copy the config into Legwork's own folder, readable by the user only:
+    it can hold keys, and no sandboxed server can be granted that folder."""
+    folder = legwork_home() / "backups"
+    folder.mkdir(parents=True, exist_ok=True)
+    os.chmod(folder, 0o700)
+    client = re.sub(r"[^a-z0-9]+", "-", server.client.lower()).strip("-")
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for count in range(100):
+        backup = folder / f"{client}-{stamp}{f'-{count}' if count else ''}{server.path.suffix}"
+        try:
+            handle = os.open(backup, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        with os.fdopen(handle, "wb") as f:
+            f.write(data)
+        return backup
+    raise ConfigError(f"couldn't make a backup in {folder}")
