@@ -8,6 +8,8 @@ import ipaddress
 import json
 import os
 import platform
+import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -46,13 +48,61 @@ def test_only_connect_is_paused():
     assert (seccomp_notify._IOCTL_RECV, seccomp_notify._IOCTL_SEND) == (0xC0502100, 0xC0182101)
 
 
-def test_only_a_python_command_is_started_through_the_loader():
+def test_a_command_is_started_through_the_loader_with_its_own_python_or_a_borrowed_one():
     wrapped = seccomp_notify.wrap(["/w/.venv/bin/python", "-c", "x", "w.py"], 7, "x86_64")
     assert wrapped[:3] == ["/w/.venv/bin/python", "-I", "-c"] and wrapped[4] == "7"
     assert wrapped[-4:] == ["/w/.venv/bin/python", "-c", "x", "w.py"]
     compile(wrapped[3], "loader", "exec")
-    assert seccomp_notify.wrap(["/usr/bin/node", "w.js"], 7, "x86_64") is None
-    assert seccomp_notify.wrap(["/w/python"], 7, "riscv64") is None
+    assert seccomp_notify.wrap(["/w/.venv/bin/python", "w.py"], 7, "x86_64", python="/usr/bin/python3")[0] == "/w/.venv/bin/python"
+    borrowed = seccomp_notify.wrap(["/usr/bin/node", "w.js"], 7, "x86_64", python="/usr/bin/python3")
+    assert borrowed[:4] == ["/usr/bin/python3", "-I", "-c", seccomp_notify.LOADER] and borrowed[-2:] == ["/usr/bin/node", "w.js"]
+    assert seccomp_notify.wrap(["/usr/bin/node", "w.js"], 7, "x86_64") is None  # no Python in the sandbox
+    assert seccomp_notify.wrap(["/w/python"], 7, "riscv64", python="/usr/bin/python3") is None
+
+
+def test_the_loader_still_starts_the_tool_when_its_python_has_no_ctypes():
+    """A system Python can be a cut-down one. The tool must start as it would
+    have without the loader: no extra open file, and SIGPIPE not ignored,
+    which Python does and a program started from it would inherit."""
+    ours, theirs = socket.socketpair()
+    tool = f"[ -e /dev/fd/{theirs.fileno()} ] && echo open; echo started; kill -PIPE $$; echo ignored"
+    with ours:
+        with theirs:
+            # With ctypes missing it never reaches the system call, so this runs anywhere.
+            done = subprocess.run(
+                [sys.executable, "-I", "-c", "import sys; sys.modules['ctypes'] = None\n" + seccomp_notify.LOADER,
+                 str(theirs.fileno()), "00" * 8, "0", "/bin/sh", "-c", tool],
+                capture_output=True, text=True, pass_fds=(theirs.fileno(),), timeout=60,
+            )
+        assert (done.stdout, done.returncode) == ("started\n", -signal.SIGPIPE), done.stderr
+        assert ours.recv(256).startswith(b"N") and ours.recv(256) == b""
+
+
+def test_the_borrowed_python_is_one_the_sandbox_can_see(tmp_path, monkeypatch):
+    def program(path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n")
+        path.chmod(0o755)
+        return path
+
+    tmp_path = tmp_path.resolve()
+    home, system = tmp_path / "home", tmp_path / "usr" / "bin"
+    monkeypatch.setattr(sandbox_runner, "_hidden_dirs", lambda: [home])
+    monkeypatch.setattr(sandbox_runner, "MINIMAL_PATH", str(system))
+    monkeypatch.setattr(sandbox_runner, "_PRIVATE_DIRS", ())  # the test's own folder is under one of these on Linux
+    monkeypatch.setattr(sandbox_runner, "interpreter_home", lambda: None)
+    own = program(home / "uv" / "python" / "bin" / "python3.12")
+    monkeypatch.setattr(sys, "_base_executable", str(own))
+    assert sandbox_runner.python_in_sandbox() is None  # under home, and not let in
+    monkeypatch.setattr(sandbox_runner, "interpreter_home", lambda: home / "uv" / "python")
+    assert sandbox_runner.python_in_sandbox() == str(own)
+    system.mkdir(parents=True)
+    (system / "python3").symlink_to(program(home / "pyenv" / "python3"))
+    assert sandbox_runner.python_in_sandbox() == str(own)  # not a link into the hidden home
+    (system / "python3").unlink()
+    program(system / "python3.11")
+    (system / "python3").symlink_to("python3.11")
+    assert sandbox_runner.python_in_sandbox() == str(system / "python3.11")
 
 
 def test_serve_takes_only_a_socket_from_the_environment(monkeypatch, tmp_path):
@@ -84,8 +134,21 @@ for family, kind, address in [(socket.AF_INET, socket.SOCK_STREAM, ("203.0.113.9
 """
 
 
-def _serve_sandboxed(tmp_path, allow_network: bool, script: str = TRIES):
-    """`legwork serve`'s exec_serve, running `script` with the hub's socket."""
+# The same three from Node, which registry servers from npm run on.
+NODE_TRIES = r"""
+const net = require("net"), dgram = require("dgram");
+for (const [host, port] of [["203.0.113.9", 443], ["127.0.0.1", 8080]]) {
+  const s = net.connect(port, host, () => { console.log(port, "connected"); s.destroy(); });
+  s.on("error", (e) => console.log(port, e.code));
+}
+const u = dgram.createSocket("udp4");
+u.on("error", () => u.close());
+u.connect(53, "127.0.0.53", () => u.close());
+"""
+
+
+def _serve_sandboxed(tmp_path, allow_network: bool, script: str = TRIES, command: list[str] | None = None):
+    """`legwork serve`'s exec_serve, running `script` (or `command`) with the hub's socket."""
     python = os.path.realpath(sys._base_executable)  # visible in the sandbox, unlike the repo's .venv
     hub_end, sandbox_end = seccomp_notify.socketpair()
     start = (
@@ -94,7 +157,7 @@ def _serve_sandboxed(tmp_path, allow_network: bool, script: str = TRIES):
         "notify_fd=int(sys.argv[4]))"
     )
     proc = subprocess.Popen(
-        [sys.executable, "-c", start, json.dumps([python, "-c", script]), str(tmp_path), "1" if allow_network else "0",
+        [sys.executable, "-c", start, json.dumps(command or [python, "-c", script]), str(tmp_path), "1" if allow_network else "0",
          str(sandbox_end.fileno())],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, pass_fds=(sandbox_end.fileno(),),
     )
@@ -102,10 +165,21 @@ def _serve_sandboxed(tmp_path, allow_network: bool, script: str = TRIES):
     return proc, hub_end
 
 
+def _node() -> str:
+    node = shutil.which("node", path=sandbox_runner.MINIMAL_PATH)
+    if node is None:
+        if os.environ.get("LEGWORK_REQUIRE_SANDBOX"):  # CI: a skip here would look like a pass
+            pytest.fail("no node on the sandbox's PATH")
+        pytest.skip("no node on the sandbox's PATH")
+    return node
+
+
 @pytest.mark.skipif(platform.system() != "Linux", reason="seccomp is Linux's")
-def test_a_served_tools_network_attempts_are_recorded_and_still_refused(tmp_path):
+@pytest.mark.parametrize("language", ["python", "node"])
+def test_a_served_tools_network_attempts_are_recorded_and_still_refused(tmp_path, language):
     sandbox_runner._check_backend_available()
-    proc, hub_end = _serve_sandboxed(tmp_path, allow_network=False)
+    command = [_node(), "-e", NODE_TRIES] if language == "node" else None
+    proc, hub_end = _serve_sandboxed(tmp_path, allow_network=False, command=command)
     with hub_end:
         listener = seccomp_notify.receive_listener(hub_end)
     assert listener is not None, "the loader couldn't make a seccomp listener here"
