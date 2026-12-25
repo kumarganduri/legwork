@@ -620,11 +620,18 @@ def validate_catalogue(catalogue: object) -> list[dict]:
 
 def offered_on(item: dict, system: str, processor: str, runtime: str) -> int:
     """How many tools returned a result when this entry was run on this
-    operating system, processor and runtime version (a Node major or a Python
-    minor version). 0 when it was not run there, so it is not offered."""
-    for run in item["measured"]:
-        if (run["os"], run["arch"], run["runtime"]) == (system, processor, runtime):
-            return run["results"]
+    operating system and runtime version (a Node major or a Python minor
+    version). 0 when it was not run there, so it is not offered.
+
+    A PyPI entry must also have been run on this processor: its lock names
+    files built for one. An npm entry need not have been: in stage 1 every npm
+    package but one that passed on the primary processor also passed on the
+    other from the same lock (docs/measurements/registry-stage1/README.md)."""
+    there = {run["arch"]: run["results"] for run in item["measured"] if (run["os"], run["runtime"]) == (system, runtime)}
+    if processor in there:
+        return there[processor]
+    if processor in PROCESSORS and parse_identifier(item["identifier"]).kind == NPM:
+        return max(there.values(), default=0)
     return 0
 
 

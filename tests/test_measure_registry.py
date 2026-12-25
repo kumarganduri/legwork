@@ -664,7 +664,7 @@ def test_the_plan_runs_every_node_and_python_and_one_runtime_on_each_comparison_
     assert {leg["image"] for leg in linux} == {"ubuntu-26.04"}
     assert sorted({leg["runtime"] for leg in linux if leg["only"] == "npm"}) == ["22", "24", "26"]
     assert sorted(leg["shard"] for leg in linux if leg["runtime"] == "22") == ["0/2", "1/2"]
-    assert [leg["runtime"] for leg in linux if leg["only"] == "pypi"] == ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+    assert [leg["runtime"] for leg in linux if leg["only"] == "pypi"] == ["3.11", "3.12", "3.13", "3.14", "3.15"]
     compared = measure.plan(1, ["oldest", "processor"])["macos"]
     extra = [(leg["image"], leg["only"], leg["runtime"]) for leg in compared if leg["image"] != "macos-26"]
     assert extra == [("macos-15", "npm", "22"), ("macos-15", "pypi", "3.12"), ("macos-26-intel", "npm", "22"), ("macos-26-intel", "pypi", "3.12")]
