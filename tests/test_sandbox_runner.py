@@ -776,3 +776,51 @@ def test_your_home_folder_is_refused_through_the_data_volume():
     for target in (f"/System/Volumes/Data{Path.home()}", f"/System/Volumes/Data{Path.home()}/.ssh"):
         with pytest.raises(sandbox_runner.SandboxGrantError, match="whole home folder|credentials"):
             sandbox_runner.check_read_grants([target])
+
+
+_REPLACE_THE_WORKDIR = """
+import ctypes, os, shutil, sys
+work, private = sys.argv[1], sys.argv[2]
+os.chdir("/")
+open(work + "/ordinary", "w").close(); os.remove(work + "/ordinary")  # what a tool may do, it still can
+os.mkdir(work + "/real"); os.symlink(private, work + "/link")
+def remove():
+    shutil.rmtree(work); os.symlink(private, work)
+def rename_away():
+    os.rename(work, work + "-old")
+def rename_over():
+    os.rename(work + "/link", work)
+def swap():
+    libc = ctypes.CDLL(None, use_errno=True)
+    if not hasattr(libc, "renamex_np") or libc.renamex_np((work + "/link").encode(), work.encode(), 2) != 0:
+        raise OSError("refused")
+for attack in (swap, rename_over, rename_away, remove):
+    try:
+        attack(); print(attack.__name__, "WORKED")
+    except OSError:
+        print(attack.__name__, "refused")
+"""
+
+
+def test_a_tool_cannot_leave_a_link_in_place_of_its_folder(tmp_path):
+    """It could empty and remove its work folder and leave a link to another
+    one there. The next start followed the link and opened that folder to it
+    (found by our review, 2026-12-25)."""
+    work, private = tmp_path / "work", tmp_path / "private"
+    private.mkdir()
+    result = sandbox_runner.invoke([SYSTEM_PYTHON, "-c", _REPLACE_THE_WORKDIR, str(tmp_path.resolve() / "work"), str(private.resolve())], work)
+    assert result.stdout.split() == ["swap", "refused", "rename_over", "refused", "rename_away", "refused", "remove", "refused"]
+    assert work.is_dir() and not work.is_symlink()
+
+
+def test_a_link_in_place_of_a_work_folder_is_not_followed(tmp_path):
+    """One left there before the sandbox stopped it."""
+    private = tmp_path / "private"
+    private.mkdir()
+    work = tmp_path / "work"
+    work.symlink_to(private)
+    with patch("legwork.sandbox_runner._check_backend_available"):
+        for start in (sandbox_runner.invoke, sandbox_runner.install, sandbox_runner.exec_serve):
+            with pytest.raises(sandbox_runner.SandboxUnavailableError, match="is a link"):
+                start(["true"], work)
+    assert not list(private.iterdir())
