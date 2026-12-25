@@ -17,6 +17,11 @@
     legwork scan <repo> [--commit SHA] [--json]
                             what the pre-install scan finds in a repo, as a
                             receipt; installs and runs nothing
+    legwork audit [--json]  what every MCP server set up on this computer can reach
+    legwork protect NAME [--apply]
+                            move one of them into the sandbox (unprotect undoes it)
+    legwork run [--allow-read PATH]... -- COMMAND
+                            start any local MCP server in the sandbox
 
 `build` needs LEGWORK_LLM_ENDPOINT / LEGWORK_LLM_API_KEY / LEGWORK_LLM_MODEL
 set (an OpenAI-compatible endpoint). `serve` needs no model at all — it's
@@ -517,7 +522,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "serve-registry":
         return cmd_serve_registry(argv[1:])
-    commands = ("build", "serve", "contribute", "clean", "find", "hub", "doctor", "show", "log", "scan")
+    commands = ("build", "serve", "contribute", "clean", "find", "hub", "doctor", "show", "log", "scan",
+                "audit", "protect", "unprotect", "run")
     if argv and argv[0] not in (*commands, "-h", "--help", "-V", "--version"):
         if not argv[0].startswith("-") and "/" not in argv[0]:
             # "legwork doctr" said "Invalid repo URL: 'doctr'" (fresh QA, 2026-10-03)
@@ -536,6 +542,12 @@ def main(argv: list[str] | None = None) -> int:
             _err(f"{named} is a server from the MCP registry. `legwork {argv[0]}` is for GitHub repos; ask your AI to install "
                  "it through `legwork hub`.")
             return 1
+
+    # Everything after -- is the server's own command, whatever it looks like.
+    server_command: list[str] = []
+    if argv and argv[0] == "run" and "--" in argv:
+        at = argv.index("--")
+        argv, server_command = argv[:at], argv[at + 1:]
 
     parser = argparse.ArgumentParser(prog="legwork", description="Point it at a GitHub repo, get a working MCP tool back.")
     parser.add_argument("-V", "--version", action="version", version=f"legwork {_installed_version()}")
@@ -586,8 +598,50 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("repo", help="github.com URL or owner/repo")
     scan.add_argument("--commit", type=_full_sha, metavar="SHA", help="scan this commit (full SHA) instead of the default branch as it is now")
     scan.add_argument("--json", action="store_true", help="print the receipt as JSON")
+    audit = sub.add_parser("audit", help="what every MCP server set up in your AI apps can reach; starts and sends nothing")
+    audit.add_argument("--json", action="store_true", help="print it as JSON")
+    protect = sub.add_parser(
+        "protect", help="move an MCP server you already use into the sandbox",
+        description="Installs, scans and tries the server in the sandbox, and shows the change. Your config changes only with --apply.",
+    )
+    protect.add_argument("name", nargs="?", help="the server's name, as `legwork audit` shows it")
+    protect.add_argument("--all", action="store_true", help="every server that runs with your full access")
+    protect.add_argument("--app", metavar="APP", help="the AI app, when two have a server of that name")
+    protect.add_argument("--apply", action="store_true", help="change the config, after keeping a copy")
+    protect.add_argument("--update", action="store_true", help="install the newest version its command allows")
+    protect.add_argument("--allow-read", action="append", metavar="PATH", default=[], help="a file or folder it may read (repeatable)")
+    protect.add_argument("--allow-write", action="append", metavar="PATH", default=[], help="a folder it may read and change (repeatable)")
+    network = protect.add_mutually_exclusive_group()
+    network.add_argument("--allow-net", action="store_const", const=True, dest="network", help="let it use the internet")
+    network.add_argument("--no-net", action="store_const", const=False, dest="network", help="don't, even if it holds a key")
+    protect.add_argument("--install-scripts", action="store_const", const=True, help="run its packages' install scripts, in the sandbox")
+    unprotect = sub.add_parser("unprotect", help="undo `legwork protect`")
+    unprotect.add_argument("name", help="the server's name, as `legwork audit` shows it")
+    unprotect.add_argument("--app", metavar="APP", help="the AI app, when two have a server of that name")
+    unprotect.add_argument("--apply", action="store_true", help="change the config, after keeping a copy")
+    run_parser = sub.add_parser("run", help="start any local MCP server in the sandbox: legwork run [options] -- COMMAND")
+    run_parser.add_argument("--name", help="keeps this server's files apart from another's (default: its package)")
+    run_parser.add_argument("--allow-read", action="append", metavar="PATH", default=[], help="a file or folder it may read (repeatable)")
+    run_parser.add_argument("--allow-write", action="append", metavar="PATH", default=[], help="a folder it may read and change (repeatable)")
+    run_parser.add_argument("--allow-net", action="store_true", help="let it use the internet (off by default)")
+    run_parser.add_argument("--env", action="append", metavar="NAME", default=[], help="pass it this environment variable (repeatable)")
     args = parser.parse_args(argv)
 
+    if args.command in ("audit", "protect", "unprotect", "run"):
+        from legwork import protect as existing
+
+        if args.command == "audit":
+            return existing.audit(args.json)
+        if args.command == "unprotect":
+            return existing.unprotect(args.name, args.app, args.apply)
+        if args.command == "run":
+            return existing.run(args.name, args.allow_read, args.allow_write, args.allow_net, args.env, server_command, _notify_fd)
+        if bool(args.name) == args.all:
+            protect.error("name one server, or use --all")
+        choices = existing.Choices(tuple(args.allow_read), tuple(args.allow_write), args.network, args.install_scripts, args.update, args.apply)
+        if args.all:
+            return existing.protect_all(args.app, choices, _self_command())
+        return existing.protect(args.name, args.app, choices, _self_command())
     if args.command == "build":
         return cmd_build(args.repo, use_cache=not args.no_cache)
     if args.command == "doctor":
