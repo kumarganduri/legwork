@@ -119,6 +119,7 @@ NO_LOCK_HERE = "no lock for this platform and runtime"
 NO_INITIALIZE = "did not answer initialize"
 NO_TOOL_LIST = "did not list its tools"
 UNSTABLE = "its tool definitions differ between two starts"
+LISTED_ONCE = "did not list its tools at its second start"
 DIFFER = "its tool definitions differ between platforms on one runtime version"
 NOT_RUN = "not run on a primary image"
 NO_PASS = "did not pass on a primary image"
@@ -1171,12 +1172,14 @@ def run_package(package: dict, work: Path, runtime: Runtime, image: str) -> dict
         if len(tools) > MAX_TOOLS or registry.definitions_size(tools) > registry.MAX_DEFINITIONS_BYTES:
             raise Skip(registry.DEFINITIONS_TOO_LARGE)
         listed_again = exercised["listed_again"]
+        same = listed_again is not None and _by_name([registry.definition(tool) for tool in listed_again]) == _by_name(tools)
         record.update(
             status=RAN,
             tools=tools,
             outcomes={tool["name"]: call["status"] for tool, call in zip(tools, exercised["calls"])},
             network_attempts=exercised["network_attempts"],
-            stable=listed_again is not None and _by_name([registry.definition(tool) for tool in listed_again]) == _by_name(tools),
+            stable=same,
+            changed=listed_again is not None and not same,  # seen twice and different, not a second start that failed
             outcome=classify(exercised),
             starts=exercised["starts"],
         )
@@ -1271,7 +1274,10 @@ def clean_run(record: dict) -> dict | None:
             return {**run, "status": FAILED, "reason": registry.DEFINITIONS_TOO_LARGE, "tools": []}
         if not all(isinstance(name, str) and result in registry.CALL_STATUSES for name, result in outcomes.items()):
             return None
-        run.update(outcomes=dict(outcomes), network_attempts=attempts, stable=stable is True, reason="")
+        # Without `changed` (records made before it existed), a run that was
+        # not stable is taken to have changed.
+        changed = record.get("changed", stable is not True) is not False
+        run.update(outcomes=dict(outcomes), network_attempts=attempts, stable=stable is True, changed=changed, reason="")
         return run
     except (KeyError, TypeError, ValueError, registry.RuleError):
         return None
@@ -1290,7 +1296,7 @@ def passes(run: dict) -> bool:
     """At least one tool returned a result, no network attempt was seen, and
     the definitions were the same at both starts."""
     return (
-        run["status"] == RAN and run["stable"] and run["network_attempts"] == 0
+        run["status"] == RAN and run["stable"] and not run["changed"] and run["network_attempts"] == 0
         and registry.RESULT in run["outcomes"].values()
         and sorted(run["outcomes"]) == sorted(tool["name"] for tool in run["tools"])
     )
@@ -1304,7 +1310,9 @@ def why_not(run: dict) -> str:
         return NO_OFFLINE if "tool error" in run["outcomes"].values() else NO_CALLS
     if run["network_attempts"]:
         return PARTLY
-    return UNSTABLE if not run["stable"] else registry.BAD_ENTRY
+    if run["changed"]:
+        return UNSTABLE
+    return registry.BAD_ENTRY if run["stable"] else LISTED_ONCE
 
 
 def _where(run: dict) -> tuple[str, str, str]:
@@ -1389,6 +1397,11 @@ def decide(package: dict, runs: list[dict], primary: set[str], allowed: set[str]
     if not passing:
         reasons = collections.Counter(why_not(run) for run in mine)
         decision.update(decision=LEFT_OUT, reason=NO_PASS if mine else NOT_RUN, why=reasons.most_common(1)[0][0] if mine else "")
+        return decision, None, None
+    if any(run["status"] == RAN and run["changed"] for run in runs):
+        # On any machine, a comparison one included: where its two starts
+        # matched, that was chance, and the hub's check would refuse it later.
+        decision.update(decision=LEFT_OUT, reason=UNSTABLE)
         return decision, None, None
     try:
         entry = build_entry(package, passing, legwork)
