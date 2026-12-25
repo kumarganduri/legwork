@@ -295,7 +295,8 @@ def group_locks(work: Path, machine: registry_store.Machine) -> None:
     check("refused before install: a dependency from another host", not ok and registry.OTHER_SOURCE in text, text)
     elsewhere.close()
 
-    more = (*registry_store.NPM_INSTALL, "&&", "curl", "-s", "-o", "/dev/null", "https://example.com/")
+    # What curl makes of the site doesn't matter: asking for it is enough.
+    more = (*registry_store.NPM_INSTALL, "&&", "{", "curl", "-s", "-o", "/dev/null", "https://example.com/", "||", "true;", "}")
     with patch.object(registry_store, "NPM_INSTALL", ("sh", "-c", " ".join(more))):
         refused("an install that asks another host", work / "npm-asks", npm, registry_store.OTHER_HOST)
 
