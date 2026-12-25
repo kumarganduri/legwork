@@ -53,6 +53,11 @@ are already installed. It can only remove.
 - **To report that a listed server does something harmful**, open an issue, or
   use this repo's private security report if it should not be public yet.
 
-The packages belong to their publishers and have their own licences. Nothing
-here contains their code: an entry holds addresses and hashes of files on npm
-and PyPI.
+## Licence
+
+Legwork's measurements and the files that hold them are in the public domain
+under [CC0 1.0](LICENSE): use them for anything. That does not cover what is
+not Legwork's. The packages belong to their publishers and have their own
+licences, and so do the names, descriptions and tool definitions quoted here.
+No entry contains a package's code: it holds addresses and hashes of files on
+npm and PyPI.

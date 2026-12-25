@@ -226,7 +226,7 @@ Questions 1, 2, 3 and 5 were decided on 2026-12-25 from stage 1's counts (`docs/
 ## Distribution Plan
 
 - Hub support ships in a PyPI release of `legwork-mcp` through the existing tag-and-publish workflow, with the maintainer's yes.
-- The index is a public git repo, read over GitHub's raw file hosting at the commit the release names. Nothing to host.
+- The index is a public git repo, `kumarganduri/legwork-index`, with its measurements under CC0 1.0 (both decided 2026-12-25). It is read over GitHub's raw file hosting at the commit the release names. Nothing to host.
 - The index is built by GitHub Actions in the index repo, running the pipeline from a tagged Legwork release. Stage 3's pages are served by GitHub Pages from the same repo.
 
 ## Next Steps

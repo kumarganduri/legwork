@@ -51,7 +51,7 @@ def test_a_first_run_makes_an_index_the_hub_reads(index, tmp_path, capsys):
     assert files(index) == ["entries/npm/@demo/server/1.0.0.json", "entries/pypi/demo-server/1.0.0.json"]
     hub_sees = registry_store.Index(str(index))
     assert hub_sees.entry(NPM_REF) == npm_entry() and hub_sees.entry(PYPI_REF) == pypi_entry()
-    assert sorted(p.name for p in index.iterdir()) == [".github", "README.md", "allow.txt", "catalogue.json.gz", "entries", "removed.txt"]
+    assert sorted(p.name for p in index.iterdir()) == [".github", "LICENSE", "README.md", "allow.txt", "catalogue.json.gz", "entries", "removed.txt"]
 
 
 def test_a_newer_version_replaces_the_one_there_and_an_older_one_does_not(index, tmp_path):
