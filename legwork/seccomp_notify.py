@@ -10,8 +10,10 @@ destination, records it, and lets the call continue: the empty namespace
 refuses it exactly as before, so the tool behaves the same, and nothing it
 does can reach the listener. Unlike macOS, the destination isn't hidden.
 
-Best effort: it needs Linux 5.5+ on x86-64 or ARM64, and a served command
-that starts with Python (every built wrapper does).
+Best effort: it needs Linux 5.5+ on x86-64 or ARM64, and a Python inside the
+sandbox to run LOADER. A built wrapper starts with its own Python; a command
+that doesn't (a registry server on Node) borrows one the sandbox can see
+(sandbox_runner.python_in_sandbox).
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import fcntl
 import ipaddress
 import os
 import platform
+import re
 import select
 import socket
 import struct
@@ -69,16 +72,20 @@ def filter_program(machine: str | None = None) -> bytes | None:
     ])
 
 
-# Runs inside the sandbox, with the tool's own Python, before the tool:
+# Runs inside the sandbox, before the tool, with the tool's own Python or a
+# borrowed one:
 # `python -I -c LOADER <socket fd> <program bytes, hex> <seccomp nr> <command...>`.
 # Standard library only, and it never fails the tool: if the kernel can't do
-# it, it says so and runs the tool as it would have run anyway.
+# it, or this Python was built without ctypes, it says so and runs the tool as
+# it would have run anyway. Python ignores SIGPIPE and SIGXFSZ, and a program
+# it becomes would inherit that, so both are put back first.
 LOADER = r"""
-import ctypes, os, socket, struct, sys
+import os, signal, sys
 sock_fd, program, seccomp_nr = int(sys.argv[1]), bytes.fromhex(sys.argv[2]), int(sys.argv[3])
 command = sys.argv[4:]
-sock = socket.socket(fileno=sock_fd)
 try:
+    import ctypes, socket, struct
+    sock = socket.socket(fileno=os.dup(sock_fd))  # the copy closes itself at exec
     libc = ctypes.CDLL(None, use_errno=True)
     libc.syscall.restype = ctypes.c_long
     libc.prctl(38, 1, 0, 0, 0)  # PR_SET_NO_NEW_PRIVS: bwrap sets it already; filters need it
@@ -95,22 +102,30 @@ try:
         os.close(listener)
 except Exception as exc:
     try:
-        sock.sendall(b"N" + repr(exc).encode()[:200])
+        os.write(sock_fd, b"N" + repr(exc).encode()[:200])
     except OSError:
         pass
-sock.close()
+os.close(sock_fd)
+for number in (signal.SIGPIPE, signal.SIGXFSZ):
+    signal.signal(number, signal.SIG_DFL)
 os.execv(command[0], command)
 """
 
 
-def wrap(command: list[str], sock_fd: int, machine: str | None = None) -> list[str] | None:
-    """`command`, started through LOADER, or None when it can't be (another
-    architecture, or a command that isn't started with Python)."""
+_PYTHON = re.compile(r"python(\d+(\.\d+)?)?")
+
+
+def wrap(command: list[str], sock_fd: int, machine: str | None = None, python: str | None = None) -> list[str] | None:
+    """`command`, started through LOADER, or None when it can't be: another
+    architecture, or a command that isn't started with Python when there is
+    no `python` to lend it."""
     arch = ARCHES.get((machine or platform.machine()).lower())
     program = filter_program(machine)
-    if arch is None or program is None or not os.path.basename(command[0]).startswith("python"):
+    # The whole name: a server's own script can be called `python-lint-mcp`.
+    runner = command[0] if _PYTHON.fullmatch(os.path.basename(command[0])) else python
+    if arch is None or program is None or runner is None:
         return None
-    return [command[0], "-I", "-c", LOADER, str(sock_fd), program.hex(), str(arch[2]), *command]
+    return [runner, "-I", "-c", LOADER, str(sock_fd), program.hex(), str(arch[2]), *command]
 
 
 def receive_listener(sock: socket.socket, timeout: float = 30.0) -> int | None:

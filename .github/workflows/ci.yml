@@ -51,6 +51,14 @@ jobs:
       # from the public cache, use the tool on a real file, check refusals.
       - name: End to end (hub, no key)
         run: uv run python scripts/e2e_hub.py
+      # The same for servers from the MCP registry, and every way an install
+      # or a server could be tampered with. On macOS this Node is under the
+      # home folder, as a version manager's is.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: End to end (registry servers and tampering)
+        run: uv run python scripts/e2e_registry.py
       - name: legwork doctor
         run: uv run legwork doctor
 

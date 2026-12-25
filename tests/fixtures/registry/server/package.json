@@ -1,0 +1,8 @@
+{
+  "name": "legwork-fixture-server",
+  "version": "1.0.0",
+  "description": "A fixture for Legwork's end-to-end tests. Not published.",
+  "private": true,
+  "bin": "server.js",
+  "scripts": { "install": "node install.js" }
+}

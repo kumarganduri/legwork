@@ -1,0 +1,28 @@
+name: check
+
+# Every file is what Legwork accepts: each entry, the catalogue made from them,
+# and every line of removed.txt and allow.txt. Reads files; runs no package.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: index
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kumarganduri/legwork
+          path: legwork
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --directory legwork python scripts/registry_index.py check "$GITHUB_WORKSPACE/index"

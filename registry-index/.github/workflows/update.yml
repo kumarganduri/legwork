@@ -1,0 +1,64 @@
+name: update
+
+# Puts the entries of one registry-measure run (in kumarganduri/legwork) into
+# the index and opens a pull request, for the maintainer to read and merge.
+# Started by hand, with the run's number. It runs no package: it reads that
+# run's `index` artifact, and takes it as untrusted.
+#
+# There is no schedule. Measuring the whole registry every week is stage 2 of
+# the design, and needs its running time worked out first.
+#
+# Needs "Allow GitHub Actions to create and approve pull requests" in the
+# repo's Actions settings. A pull request opened with the job's own token
+# starts no other workflow, so this one runs the check itself.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The number of the registry-measure run in kumarganduri/legwork
+        required: true
+
+permissions: {}
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN: ${{ inputs.run }}
+    steps:
+      - name: The run's number is a number
+        run: case "$RUN" in ''|*[!0-9]*) echo "not a run number" >&2; exit 1;; esac
+      - uses: actions/checkout@v4
+        with:
+          path: index
+      - uses: actions/checkout@v4
+        with:
+          repository: kumarganduri/legwork
+          path: legwork
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+      - run: gh run download "$RUN" --repo kumarganduri/legwork --name index --dir "$RUNNER_TEMP/run"
+      - name: Merge the run's entries, and check the whole index
+        run: |
+          uv run --directory legwork python scripts/registry_index.py merge "$GITHUB_WORKSPACE/index" --run "$RUNNER_TEMP/run" | tee "$RUNNER_TEMP/changes.txt"
+          test "${PIPESTATUS[0]}" -eq 0
+        shell: bash
+      - name: Open the pull request
+        working-directory: index
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then echo "nothing to change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "update/run-$RUN"
+          git add entries catalogue.json.gz
+          git commit -q -m "Entries from registry-measure run $RUN"
+          git push -q origin "update/run-$RUN"
+          {
+            echo "From https://github.com/kumarganduri/legwork/actions/runs/$RUN. The whole index passed \`registry_index.py check\`."
+            echo; echo '```'; head -c 50000 "$RUNNER_TEMP/changes.txt"; echo '```'
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --title "Entries from run $RUN" --body-file "$RUNNER_TEMP/body.md"

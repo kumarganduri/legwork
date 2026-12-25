@@ -289,7 +289,7 @@ class Watcher(_Events):
             lines = iter(stream)
             for line in lines:
                 self._handle(line)
-        except OSError:  # the stream closed
+        except (OSError, ValueError):  # the stream closed; ValueError when close() did it between two lines
             return
 
     def _handle(self, line: str) -> None:

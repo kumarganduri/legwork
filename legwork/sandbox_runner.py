@@ -244,6 +244,9 @@ def available() -> bool:
     return True
 
 
+_PRIVATE_DIRS = ("/tmp", "/var/tmp", "/run", "/var/run")  # empty inside the Linux sandbox (_bwrap_args)
+
+
 def _hidden_dirs() -> list[Path]:
     """Home directories to replace with an empty tmpfs, parents first."""
     home = Path.home().resolve()
@@ -510,6 +513,25 @@ def interpreter_home() -> Path | None:
     home = Path.home().resolve()
     if base.is_relative_to(home) and base != home and (base / "bin").is_dir():
         return base
+    return None
+
+
+def python_in_sandbox() -> str | None:
+    """A Python that exists inside the Linux sandbox, to run the seccomp
+    loader for a served command that isn't Python: the system's, else the one
+    running Legwork. None when the sandbox would see neither, and then the
+    command starts without a record. The real path is returned: a python3 on
+    the PATH can be a link into $HOME, which the sandbox hides, and a server
+    started through that would not start at all."""
+    interpreter = interpreter_home()
+    hidden = [*_hidden_dirs(), *(Path(d).resolve() for d in _PRIVATE_DIRS)]
+    for found in (shutil.which("python3", path=MINIMAL_PATH), getattr(sys, "_base_executable", None)):
+        if not found:
+            continue
+        real = Path(found).resolve()
+        visible = not any(real.is_relative_to(d) for d in hidden) or (interpreter is not None and real.is_relative_to(interpreter))
+        if visible and os.access(real, os.X_OK):
+            return str(real)
     return None
 
 
@@ -953,7 +975,7 @@ def exec_serve(
 
         wrapped = None
         if platform.system() == "Linux" and not allow_network:
-            wrapped = seccomp_notify.wrap(command, notify_fd)
+            wrapped = seccomp_notify.wrap(command, notify_fd, python=python_in_sandbox())
         if wrapped is None:
             os.close(notify_fd)  # the hub sees the socket close and records nothing
         else:

@@ -148,7 +148,7 @@ The maintainer merges the pull request after reading the summary.
 
 **Search.** `find_tools` searches the catalogue by server name, description and tool names.
 
-- It returns up to three registry servers for the user's platform and runtime, at most two from one registry namespace. Only servers that match the search words are candidates, and they are ordered by the share of their tools that returned a result in testing. They are listed after tools from Legwork's reviewed cache and before other GitHub results, because a cache tool was read by the maintainer and a registry server was only run. The six-result limit for cache and GitHub results is unchanged.
+- It returns up to three registry servers for the user's platform and runtime, at most two from one registry namespace. Only servers that match the search words are candidates. A match must be in the server's name or a tool's name, because the description is the publisher's own text and could hold any word, and when the search has two words or more, two of them must match. Those that match more of the words come first, and among equals those with the larger share of tools that returned a result in testing. They are listed after tools from Legwork's reviewed cache and before other GitHub results, because a cache tool was read by the maintainer and a registry server was only run. The six-result limit for cache and GitHub results is unchanged.
 - Each is marked as a registry server, with "N of M tools returned a result in testing" and "no model key needed", and gives the exact identifier to pass to `install_tool`. The registry's description is a stranger's text: it is clipped and labelled as such, as repository descriptions are today.
 - Registry results are shown even when GitHub search fails. When the catalogue cannot be downloaded and no kept copy exists, the reply says registry servers could not be loaded and shows the other results.
 - The hub's instructions to the AI are updated: prefer a cache tool, then a registry server, then another repo. The `install_tool` parameter text says it also takes a `registry:` identifier.
@@ -226,7 +226,7 @@ Questions 1, 2, 3 and 5 were decided on 2026-12-25 from stage 1's counts (`docs/
 ## Distribution Plan
 
 - Hub support ships in a PyPI release of `legwork-mcp` through the existing tag-and-publish workflow, with the maintainer's yes.
-- The index is a public git repo, read over GitHub's raw file hosting at the commit the release names. Nothing to host.
+- The index is a public git repo, `kumarganduri/legwork-index`, with its measurements under CC0 1.0 (both decided 2026-12-25). It is read over GitHub's raw file hosting at the commit the release names. Nothing to host.
 - The index is built by GitHub Actions in the index repo, running the pipeline from a tagged Legwork release. Stage 3's pages are served by GitHub Pages from the same repo.
 
 ## Next Steps
@@ -848,7 +848,7 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Surfaced by: Architecture finding 5; Performance finding 2; premises P11 and P12; Outside voice 1 (D7)
   - Files: docs/measurements/, docs/designs/legwork-registry-installs.md
   - Verify: counts published; the four answers written into the design
-- [ ] **T6 (P1, human: ~1d / CC: ~30min)** — legwork/seccomp_notify.py — Start the Linux loader with the system Python so it can start Node
+- [x] **T6 (P1, human: ~1d / CC: ~30min)** — legwork/seccomp_notify.py — Start the Linux loader with the system Python so it can start Node
   - Surfaced by: Architecture finding 1 (D3)
   - Files: legwork/seccomp_notify.py, legwork/sandbox_runner.py, tests/test_seccomp_notify.py
   - Verify: on Linux CI a Node fixture's blocked connection appears in the record
@@ -860,14 +860,14 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Surfaced by: Architecture findings 2 and 4 (D4); Performance finding 2; Outside voice 1 and 2 (D6, D8)
   - Files: legwork/registry_store.py, legwork/sandbox_runner.py, legwork/local_store.py, tests/test_registry_store.py
   - Verify: uv run pytest -q tests/test_registry_store.py
-- [ ] **T9 (P1, human: ~1w / CC: ~3h)** — legwork/hub.py — Accept registry names in every hub tool; registry install path; definition check at each start; fixed export fields; hidden start step; show, log and clean
+- [x] **T9 (P1, human: ~1w / CC: ~3h)** — legwork/hub.py — Accept registry names in every hub tool; registry install path; definition check at each start; fixed export fields; hidden start step; show, log and clean
   - Surfaced by: Architecture finding 3; Code quality finding 2; Test review (D5)
   - Files: legwork/hub.py, legwork/discovery.py, legwork/cli.py, tests/test_hub.py, tests/test_discovery.py
   - Verify: uv run pytest -q; the other two regression tests pass
-- [ ] **T10 (P1, human: ~3d / CC: ~1h)** — scripts/e2e_hub.py — Add the end-to-end case and every tamper case from the success criteria
+- [ ] **T10 (P1, human: ~3d / CC: ~1h)** — scripts/e2e_registry.py — Add the end-to-end case and every tamper case from the success criteria
   - Surfaced by: Test review, user-flow gaps
-  - Files: scripts/e2e_hub.py, tests/fixtures/registry/
-  - Verify: uv run python scripts/e2e_hub.py on macOS and Linux
+  - Files: scripts/e2e_registry.py, tests/fixtures/registry/server/, .github/workflows/ci.yml
+  - Verify: uv run python scripts/e2e_registry.py on macOS and Linux
 - [ ] **T11 (P1, human: ~2d / CC: ~1h)** — index repo — Write the schema with its worked example; create the repo with the cohort's entries, the catalogue, an empty removal list and the workflow
   - Surfaced by: Architecture review, distribution
   - Files: new repo; docs/ in Legwork for the schema

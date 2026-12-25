@@ -218,6 +218,43 @@ def cmd_serve(repo: str, allow_read: list[str] | None = None, allow_net: bool = 
     return 0  # pragma: no cover — exec_serve replaces this process
 
 
+def cmd_serve_registry(argv: list[str]) -> int:
+    """The hub's own step for starting a registry server: one build, in the
+    same sandbox as `legwork serve`, always without network. Not a command
+    for people: the hub checks the removal list and the server's tools, and
+    this does not, so it isn't in the help."""
+    from legwork import registry, registry_store
+
+    parser = argparse.ArgumentParser(prog="legwork serve-registry")
+    parser.add_argument("identifier")
+    parser.add_argument("build")
+    parser.add_argument("--allow-read", action="append", default=[])
+    args = parser.parse_args(argv)
+    try:
+        ref = registry.parse_identifier(args.identifier)
+        if not isinstance(ref, registry.RegistryRef):
+            raise InvalidRepoURLError(f"{ref.slug} is not a registry server")
+        start = registry_store.launch(registry_store.load(ref, args.build), registry_store.Machine())
+        grants = sandbox_runner.check_read_grants(args.allow_read)
+        sandbox_runner.exec_serve(
+            start.command, start.app, {"PATH": start.path}, allow_read=(*grants, *start.read_only), notify_fd=_notify_fd(),
+        )
+    except (InvalidRepoURLError, registry_store.StoreError, sandbox_runner.SandboxGrantError, sandbox_runner.SandboxUnavailableError) as exc:
+        _err(str(exc))
+        return 1
+    return 0  # pragma: no cover — exec_serve replaces this process
+
+
+def _registry_server(name: str):
+    """The registry package `name` stands for, or None when it is a repo.
+    Raises InvalidRepoURLError for a registry name that is malformed."""
+    from legwork import registry
+
+    if not name.strip().startswith(registry.IDENTIFIER_PREFIX):
+        return None
+    return registry.parse_identifier(name)
+
+
 def _notify_fd() -> int | None:
     """The socket the hub passed for its seccomp listener (Linux), if any:
     a number in the environment, accepted only if it names a socket."""
@@ -297,9 +334,51 @@ def cmd_hub(allow_read: list[str] | None, allow_net: bool, outputs_to: str | Non
     return hub.run(limits, allow_net, outputs_dir, inspect_only)
 
 
+def _show_registry(ref) -> int:
+    from legwork import registry, registry_store
+
+    try:
+        install = registry_store.current(ref)
+        entry = install.entry()
+    except registry_store.StoreError as exc:
+        removal = registry_store.removed(ref)
+        _err(str(registry_store.removed_error(ref, removal)) if removal else str(exc))
+        return 1
+    language = "Node" if ref.kind == registry.NPM else "Python"
+    runtime = registry.runtime_key(ref.kind, install.runtime)
+    system, _ = registry_store.this_platform()
+    outcomes = next((run["outcomes"] for run in entry["measured"]
+                     if (run["os"], registry.runtime_key(ref.kind, run["runtime"])) == (system, runtime)), {})
+    if ref.kind == registry.NPM:
+        locked = [f"{path.rsplit('node_modules/', 1)[-1]} {package.get('version', '?')}"
+                  for path, package in entry["lock"]["package_lock"]["packages"].items() if path]
+    else:
+        locked = [file["url"].rsplit("/", 1)[-1] for file in registry_store.wheels_for(entry["lock"], *registry_store.this_platform(), runtime)]
+    # Text from the index is a stranger's: made safe for a terminal.
+    plain = registry_store.clip
+    print(f"{ref.slug} {install.version}, installed {install.installed_at}")
+    print(f"  servers:  {plain(', '.join(entry['servers']))}")
+    print(f"  measured: by Legwork {entry['legwork']}; installed with {language} {install.runtime}")
+    print(f"  folder:   {str(install.app).replace(str(Path.home()), '~', 1)}")
+    print(f"  tools:    {len(registry.definitions_on(entry, runtime))}, with what each came to when CI called it once, offline, with sample arguments")
+    for tool in registry.definitions_on(entry, runtime):
+        print(f"    {tool['name']}: {outcomes.get(tool['name'], 'not called')}")
+    print(f"  files:    {len(locked)} packages, each checked by its hash")
+    for package in sorted(map(plain, locked)):
+        print(f"    {package}")
+    print(f"  install reached: {len(install.hosts)} hosts (npm's or pip's own requests)")
+    for host in install.hosts:
+        print(f"    {host}")
+    print(f"  full history: legwork log {ref.slug}")
+    return 0
+
+
 def cmd_show(repo: str) -> int:
     """The build record for one tool, to inspect it or compare two builds (issue #4)."""
     try:
+        server = _registry_server(repo)
+        if server is not None:
+            return _show_registry(server)
         ref = parse_repo_url(repo)
         record = local_store.load_current(ref)
     except (InvalidRepoURLError, local_store.NoBuildError) as exc:
@@ -327,14 +406,18 @@ def cmd_show(repo: str) -> int:
 def cmd_log(repo: str) -> int:
     """A tool's append-only record: every install's hosts, kept outside the
     sandbox (issue #5)."""
-    from legwork import netlog
+    from legwork import netlog, registry_store
 
     try:
-        ref = parse_repo_url(repo)
+        ref = _registry_server(repo)
+        path = registry_store.records_path(ref) if ref is not None else None
+        if ref is None:
+            ref = parse_repo_url(repo)
+            path = local_store.records_path(ref)
     except InvalidRepoURLError as exc:
         _err(str(exc))
         return 1
-    entries = netlog.read_records(local_store.records_path(ref))
+    entries = netlog.read_records(path)
     if not entries:
         print(f"Nothing recorded for {ref.slug} yet (records start with Legwork 0.7.12).")
         return 0
@@ -364,14 +447,19 @@ def cmd_log(repo: str) -> int:
 
 
 def cmd_clean(repo: str | None, everything: bool, dry_run: bool) -> int:
-    ref = None
+    from legwork import registry_store
+
+    ref = server = None
     if repo is not None:
         try:
-            ref = parse_repo_url(repo)
+            server = _registry_server(repo)
+            ref = None if server is not None else parse_repo_url(repo)
         except InvalidRepoURLError as exc:
             _err(str(exc))
             return 1
-    targets = local_store.cleanup_targets(ref, everything=everything)
+    targets = local_store.cleanup_targets(ref, everything=everything) if server is None else []
+    if ref is None:
+        targets += registry_store.cleanup_targets(server, everything=everything)
     if not targets:
         print("Nothing to clean.")
         return 0
@@ -427,6 +515,8 @@ def _installed_version() -> str:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "serve-registry":
+        return cmd_serve_registry(argv[1:])
     commands = ("build", "serve", "contribute", "clean", "find", "hub", "doctor", "show", "log", "scan")
     if argv and argv[0] not in (*commands, "-h", "--help", "-V", "--version"):
         if not argv[0].startswith("-") and "/" not in argv[0]:
@@ -437,6 +527,15 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         # `legwork <repo>` and `legwork --no-cache <repo>` shorthands
         argv.insert(0, "build")
+
+    # A registry server is started only by the hub, which checks the removal
+    # list and the server's tools first; and there is nothing to build.
+    if len(argv) > 1 and argv[0] in ("build", "serve", "contribute", "scan"):
+        named = next((arg for arg in argv[1:] if arg.startswith("registry:")), None)
+        if named is not None:
+            _err(f"{named} is a server from the MCP registry. `legwork {argv[0]}` is for GitHub repos; ask your AI to install "
+                 "it through `legwork hub`.")
+            return 1
 
     parser = argparse.ArgumentParser(prog="legwork", description="Point it at a GitHub repo, get a working MCP tool back.")
     parser.add_argument("-V", "--version", action="version", version=f"legwork {_installed_version()}")

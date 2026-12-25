@@ -1589,9 +1589,7 @@ def cmd_assemble(args: argparse.Namespace) -> int:
             target.write_text(json.dumps(entry, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
         if withheld is not None:
             held.append(withheld)
-    catalogue = {"schema": registry.SCHEMA, "entries": [registry.catalogue_item(entry) for entry in entries]}
-    registry.validate_catalogue(catalogue)
-    (out / "catalogue.json").write_text(json.dumps(catalogue, sort_keys=True, ensure_ascii=False) + "\n")
+    (out / registry_store.CATALOGUE_FILE).write_bytes(registry_store.pack_catalogue(entries))
     summary = summarise(left_out, decisions, runs, prepared, primary)
     added = [d for d in decisions if d["decision"] == ADDED]
     (out / "summary.json").write_text(json.dumps(summary, indent=1) + "\n")
