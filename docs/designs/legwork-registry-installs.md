@@ -864,10 +864,10 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Surfaced by: Architecture finding 3; Code quality finding 2; Test review (D5)
   - Files: legwork/hub.py, legwork/discovery.py, legwork/cli.py, tests/test_hub.py, tests/test_discovery.py
   - Verify: uv run pytest -q; the other two regression tests pass
-- [ ] **T10 (P1, human: ~3d / CC: ~1h)** — scripts/e2e_hub.py — Add the end-to-end case and every tamper case from the success criteria
+- [ ] **T10 (P1, human: ~3d / CC: ~1h)** — scripts/e2e_registry.py — Add the end-to-end case and every tamper case from the success criteria
   - Surfaced by: Test review, user-flow gaps
-  - Files: scripts/e2e_hub.py, tests/fixtures/registry/
-  - Verify: uv run python scripts/e2e_hub.py on macOS and Linux
+  - Files: scripts/e2e_registry.py, tests/fixtures/registry/server/, .github/workflows/ci.yml
+  - Verify: uv run python scripts/e2e_registry.py on macOS and Linux
 - [ ] **T11 (P1, human: ~2d / CC: ~1h)** — index repo — Write the schema with its worked example; create the repo with the cohort's entries, the catalogue, an empty removal list and the workflow
   - Surfaced by: Architecture review, distribution
   - Files: new repo; docs/ in Legwork for the schema
