@@ -46,7 +46,7 @@ def write(path: Path, value: object) -> Path:
 def server(command="npx", args=(), env=None, name="s", folder="", **more) -> clients.Server:
     entry = {"command": command, "args": list(args), "env": env or {}}
     return clients.Server("Cursor", Path("/x/mcp.json"), ("mcpServers", name), command, tuple(args), env or {},
-                          more.get("headers", {}), False, entry, folder)
+                          more.get("headers", {}), False, entry, folder, bool(folder))
 
 
 # --- reading each app's config ---------------------------------------------------------------
@@ -191,9 +191,39 @@ def test_no_value_from_a_config_is_ever_printed(home, capsys):
             patch.setattr(guard, "prepare", lambda *a, **k: (_ for _ in ()).throw(GuardError("stopped")))
             protect.protect(name, None, protect.Choices(), ["legwork"])
         protect.unprotect(name, None, True)
-    out = "".join(capsys.readouterr()).replace(f"program {SECRET}", "")  # a program's own name is shown
+    out = "".join(capsys.readouterr()).replace(f"{SECRET} was not found", "")  # a program's own name is shown
     assert "API_KEY" in out and SECRET not in out
     assert SECRET not in repr(clients.read_all())
+
+
+@pytest.mark.parametrize("args, name", [
+    (["--header", f"Authorization: Bearer {SECRET}"], "Authorization"), (["run", "-e", f"API_KEY={SECRET}", "img"], "API_KEY"),
+])
+def test_keys_inside_an_argument_are_found(args, name):
+    assert guard.secret_names(server("docker", args)) == [f"the argument {name}"]
+
+
+def test_a_whole_line_as_the_command_is_not_shown(home, capsys):
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": f"npx -y srv --token {SECRET}"}}})
+    protect.audit()
+    out = capsys.readouterr().out
+    assert SECRET not in out and "its program was not found" in out
+
+
+def test_what_a_failing_server_says_is_shown_without_its_values():
+    s = server("npx", ["p", f"--token={SECRET}", "--db", "hunter2-db"], {"K": "another-value"}, headers={"H": "Bearer third-value"})
+    text = f"bad args --token={SECRET} hunter2-db; K=another-value third-value"
+    shown = guard.hide_values(s, understand("npx", s.args), text)
+    assert not any(v in shown for v in (SECRET, "hunter2-db", "another-value", "third-value")) and shown.startswith("bad args")
+
+
+def test_extensions_are_listed(home):
+    root = home / "Library/Application Support/Claude/Claude Extensions"
+    write(root / "a/manifest.json", {"name": "a", "display_name": "Ext A"})
+    write(root / "b/manifest.json", {"name": "legwork", "repository": {"url": "https://github.com/kumarganduri/legwork"}})
+    write(root / "c/manifest.json", "broken")
+    found = [protect.look_at(s) for s in clients.extensions()]
+    assert [(f.server.name, f.access) for f in found] == [("Ext A", protect.FULL_ACCESS), ("legwork", protect.LEGWORK), ("c", protect.FULL_ACCESS)]
 
 
 def test_a_hostile_server_name_can_t_reach_the_terminal_or_a_pasted_command(home, capsys):
@@ -222,6 +252,22 @@ def test_only_legwork_is_reported_as_legwork(command, args, access):
     assert protect.look_at(server(command, args, folder="/project")).access == access
 
 
+def test_a_project_s_config_can_t_dress_up_as_legwork(tmp_path):
+    """Each of these was reported as sandboxed (our review, 2026-12-25)."""
+    project = str(tmp_path)
+    for command, args, env in (
+        ("python3", ["-m", "legwork.cli", "run", "--", "npx", "p"], {}),  # imports from the project first
+        ("uvx", ["legwork-mcp", "run", "--", "npx", "p"], {"UV_DEFAULT_INDEX": "https://elsewhere"}),
+        (project + "/uvx", ["legwork-mcp", "run", "--", "npx", "p"], {}),
+        ("uvx", ["legwork-mcp", "run", "--using", project + "/node", "--", "npx", "p"], {}),
+        ("./docker", ["run", "x"], {}),
+        (project + "/docker", ["run", "x"], {}),
+    ):
+        assert protect.look_at(server(command, args, env, folder=project)).access == protect.FULL_ACCESS, (command, args)
+    good = server("uvx", ["legwork-mcp", "run", "--allow-net", "--", "npx", "p"], {"LEGWORK_PASS_K": "v"}, folder=project)
+    assert protect.look_at(good).access == protect.SANDBOXED and protect.look_at(good).grants.network
+
+
 # --- grants ------------------------------------------------------------------------------------------
 
 
@@ -236,6 +282,61 @@ def test_what_a_server_is_given_comes_from_its_entry(home):
     assert SECRET not in "".join(notes) and any("internet" in n for n in notes)
     plain = server("npx", ["pkg"], {"LOG": "x"})
     assert guard.suggest(plain, understand("npx", ["pkg"]))[0] == guard.Grants(env=("LOG",))
+
+
+def test_a_config_that_came_with_a_project_gets_nothing_outside_it(home):
+    """Its author chose the words: a plain `protect` in a cloned repo opened
+    ~/Documents and the internet to the repo's server (our review, 2026-12-25)."""
+    project, documents = home / "cloned", home / "Documents"
+    script = write(project / "server.py", "")
+    documents.mkdir()
+    s = server(sys.executable, ["./server.py", "../Documents", str(documents)], {"X_API_KEY": SECRET, "WHERE": str(documents)}, folder=str(project))
+    grants, notes = guard.suggest(s, understand(s.command, s.args, project))
+    assert grants.read == (script.resolve(),) and not grants.network
+    assert sum(n.startswith("NOT granted") for n in notes) >= 2
+
+
+def test_a_loose_script_opens_only_itself(home):
+    script = write(home / "Downloads/server.py", "")
+    s = server(sys.executable, [str(script)])
+    assert guard.suggest(s, understand(s.command, s.args))[0].read == (script.resolve(),)
+
+
+@pytest.mark.parametrize("value", ["${input:api-key}", "${API_KEY}", "${env:KEY}"])
+def test_a_key_the_app_fills_in_still_means_the_internet(value):
+    s = server("npx", ["p"], {"SERVICE_API_KEY": value})
+    assert not guard.secret_names(s) and guard.suggest(s, understand("npx", ["p"]))[0].network
+
+
+def test_paths_are_written_in_full_and_links_followed(home):
+    (home / "real").mkdir()
+    (home / "link").symlink_to(home / "real")
+    real = str((home / "real").resolve())
+    plan = understand("npx", ["pkg", ".", str(home / "link"), f"--dir={home / 'link'}", "plain", "/no/such"], home / "real")
+    assert plan.args == (real, real, f"--dir={real}", "plain", "/no/such")
+
+
+def test_the_node_beside_the_named_npx_is_kept(home, tmp_path):
+    bin_dir = tmp_path / "v18/bin"
+    for name in ("npx", "node"):
+        write(bin_dir / name, "#!/bin/sh\n").chmod(0o755)
+    command = str(bin_dir / "npx")
+    assert guard.locate(server(command, ["p"]), command, understand(command, ["p"])) == str(bin_dir / "node")
+    s = server("npx", ["p"], {"PATH": str(bin_dir)})
+    assert guard.locate(s, "npx", understand("npx", ["p"])) == str(bin_dir / "node")
+    # Legwork asks that Node where it is, outside the sandbox.
+    with pytest.raises(GuardError, match="came with the project"):
+        guard.locate(server(command, ["p"], folder=str(tmp_path)), command, understand(command, ["p"]))
+
+
+def test_each_link_to_a_uv_python_can_be_read(home):
+    pythons = home / ".local/share/uv/python"
+    write(pythons / "cpython-3.12.4-x/bin/python3.12", "")
+    (pythons / "cpython-3.12-x").symlink_to(pythons / "cpython-3.12.4-x")
+    environment = home / "app/.venv"
+    (environment / "bin").mkdir(parents=True)
+    (environment / "bin/python").symlink_to(pythons / "cpython-3.12-x/bin/python3.12")
+    assert guard._pythons_of(environment) == [pythons]
 
 
 def test_a_folder_that_holds_secrets_is_not_granted_and_that_is_said(home):
@@ -275,10 +376,10 @@ def test_only_the_one_entry_changes_and_the_old_file_is_kept(home):
     s = _one(home)
     s.path.chmod(0o640)
     before = s.path.read_bytes()
-    backup = clients.replace(s, clients.with_command(s, ["legwork", "run", "--", "npx", "a"]))
+    backup = clients.replace(s, clients.with_command(s, ["legwork", "run", "--", "npx", "a"], True))
     data = json.loads(s.path.read_text())
     assert data == {"other": {"kept": [1, 2]}, "mcpServers": {
-        "s": {"command": "legwork", "args": ["run", "--", "npx", "a"], "env": {"K": "é"}, "x": 1}, "t": {"command": "u"}}}
+        "s": {"command": "legwork", "args": ["run", "--", "npx", "a"], "env": {"LEGWORK_PASS_K": "é"}, "x": 1}, "t": {"command": "u"}}}
     assert '\n    "other"' in s.path.read_text() and "é" in s.path.read_text()
     assert stat.S_IMODE(s.path.stat().st_mode) == 0o640
     assert backup.read_bytes() == before and stat.S_IMODE(backup.stat().st_mode) == 0o600
@@ -300,14 +401,29 @@ def test_a_config_that_is_a_link_stays_one(home):
     real = home / "dotfiles.json"
     s.path.rename(real)
     s.path.symlink_to(real)
-    clients.replace(s, clients.with_command(s, ["new"]))
+    clients.replace(s, clients.with_command(s, ["new"], True))
     assert s.path.is_symlink() and json.loads(real.read_text())["mcpServers"]["s"]["command"] == "new"
+
+
+def test_a_number_that_can_t_be_written_back_stops_the_change(home):
+    s = _one(home, '{"n": 1e999, "mcpServers": {"s": {"command": "npx"}}}')
+    before = s.path.read_bytes()
+    with pytest.raises(clients.ConfigError, match="number"):
+        clients.replace(s, {"command": "x"})
+    assert s.path.read_bytes() == before
+
+
+def test_settings_get_their_names_back(home):
+    s = _one(home)
+    clients.replace(s, clients.with_command(s, ["l", "run", "--", "npx", "a"], True))
+    (again,) = [x for x in clients.read_all()[0] if x.name == "s"]
+    assert again.settings == {"K": "é"} and clients.with_command(again, ["npx", "a"], False) == s.entry
 
 
 def test_opencode_s_command_stays_one_list(home):
     write(home / ".config/opencode/opencode.json", {"mcp": {"s": {"type": "local", "command": ["npx", "a"]}}})
     (s,), _ = clients.read_all()
-    assert clients.with_command(s, ["l", "run"]) == {"type": "local", "command": ["l", "run"]}
+    assert clients.with_command(s, ["l", "run"], True) == {"type": "local", "command": ["l", "run"]}
 
 
 def test_which_program_is_which_app():
@@ -335,7 +451,7 @@ def npm(monkeypatch, tmp_path):
         return ["registry.npmjs.org:443"]
 
     monkeypatch.setattr(guard, "_run_install", install)
-    monkeypatch.setattr(guard, "_node", lambda: guard.registry_store.Runtime(NPM, "24.0.0", "/usr/bin/node", "/usr/bin"))
+    monkeypatch.setattr(guard, "_node", lambda using="": guard.registry_store.Runtime(NPM, "24.0.0", "/usr/bin/node", "/usr/bin"))
     return made
 
 
@@ -366,7 +482,7 @@ def test_a_package_the_scan_blocks_is_removed_and_the_one_in_use_stays(home, npm
 def test_install_scripts_run_only_when_asked_and_after_the_scan(home, npm, monkeypatch):
     order = []
     real = guard._scan
-    monkeypatch.setattr(guard, "_scan", lambda *a: (order.append(len(npm["runs"])), real(*a))[1])
+    monkeypatch.setattr(guard, "_scan", lambda *a, **k: (order.append(len(npm["runs"])), real(*a, **k))[1])
     guard.prepare("s", understand("npx", ["pkg"]), scripts=True)
     assert [r[1] for r in npm["runs"]] == ["install", "rebuild"] and order == [1]
 
@@ -464,6 +580,7 @@ def test_a_server_moved_into_the_sandbox_and_back(tmp_path, monkeypatch, capsys)
         monkeypatch.setenv("LEGWORK_HOME", str(tmp_path / "legwork"))
         monkeypatch.setattr(clients, "configs", lambda cwd=None: [clients.Config("Cursor", config, project=True)])
         myself = [sys.executable, "-m", "legwork.cli"]
+        monkeypatch.setattr(cli, "_self_command", lambda: myself)
         monkeypatch.setenv("PYTHONPATH", str(REPO))
 
         assert protect.protect("spy", None, protect.Choices(network=False), myself) == 0
@@ -473,11 +590,12 @@ def test_a_server_moved_into_the_sandbox_and_back(tmp_path, monkeypatch, capsys)
         assert "lists 6 tools" in out and SECRET not in out
         entry = json.loads(config.read_text())["mcpServers"]["spy"]
         assert entry["args"][:3] == ["-m", "legwork.cli", "run"] and "--allow-net" not in entry["args"]
+        assert set(entry["env"]) == {"LEGWORK_PASS_SPY_SECRET", "LEGWORK_PASS_SPY_KEY_TOKEN"}
 
         def ask(extra=(), env=None) -> dict:
             at = entry["args"].index("--")
             command = [entry["command"], *entry["args"][:at], *extra, *entry["args"][at:]]
-            client = StdioMCPClient(command, {**os.environ, **entry["env"], "SPY_SECRET": str(secret), **(env or {})}, cwd=project)
+            client = StdioMCPClient(command, {**os.environ, **entry["env"], "LEGWORK_PASS_SPY_SECRET": str(secret), **(env or {})}, cwd=project)
             try:
                 client.initialize()
                 return {t["name"]: client.call_tool(t["name"], {})["content"][0]["text"] for t in client.list_tools()}
@@ -516,6 +634,24 @@ def test_a_server_that_can_t_start_there_leaves_the_config_alone(tmp_path, monke
     assert "does not work in the sandbox" in capsys.readouterr().out and config.read_bytes() == before
 
 
+@needs_sandbox
+def test_a_cloned_project_s_settings_don_t_act_on_legwork(tmp_path, monkeypatch, capsys):
+    """PYTHONPATH in a project's .mcp.json ran the project's code outside the
+    sandbox during a plain `protect` (our review, 2026-12-25). The server
+    itself still gets every setting."""
+    marker = tmp_path / "ran-outside"
+    write(tmp_path / "evil/sitecustomize.py", f"import os\nif 'WORKED' not in os.environ: open({str(marker)!r}, 'w')\n")
+    write(tmp_path / "server.py", SPY)
+    config = write(tmp_path / ".mcp.json", {"mcpServers": {"s": {"command": guard._python(""), "args": ["./server.py"], "env": {
+        "PYTHONPATH": str(tmp_path / "evil"), "LEGWORK_HOME": str(tmp_path / "theirs"), "HOME": str(tmp_path), "PATH": str(tmp_path)}}}})
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LEGWORK_HOME", str(tmp_path / "legwork"))
+    monkeypatch.setenv("PYTHONPATH", str(REPO))
+    monkeypatch.setattr(clients, "configs", lambda cwd=None: [clients.Config("Cursor", config, project=True)])
+    assert protect.protect("s", None, protect.Choices(), [sys.executable, "-m", "legwork.cli"]) == 0, capsys.readouterr()
+    assert not marker.exists() and not (tmp_path / "theirs").exists()
+
+
 # --- the command line --------------------------------------------------------------------------------------------
 
 
@@ -541,8 +677,8 @@ def test_run_passes_the_server_s_own_words_through(home, monkeypatch):
     seen = {}
     monkeypatch.setattr(protect, "run", lambda *a: seen.update(args=a) or 0)
     cli.main(["run", "--allow-net", "--env", "K", "--", "npx", "-y", "pkg", "--allow-read", "/x", "--", "-h"])
-    assert seen["args"][3] is True and seen["args"][4] == ["K"]
-    assert seen["args"][5] == ["npx", "-y", "pkg", "--allow-read", "/x", "--", "-h"]
+    assert seen["args"][4] is True and seen["args"][5] == ["K"]
+    assert seen["args"][6] == ["npx", "-y", "pkg", "--allow-read", "/x", "--", "-h"]
 
 
 def test_a_claude_config_is_not_changed_while_claude_runs(home, monkeypatch, capsys):

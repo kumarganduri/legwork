@@ -85,12 +85,15 @@ version does not change until `legwork protect NAME --update`.
 | D1 | Build this rather than the public weekly watch (stage 2 of the November design) | The watch needs a private repo, a deploy key and a weekly review from the maintainer. This works on the first try with nothing to set up |
 | D2 | `protect` changes nothing without `--apply` | It edits a file that belongs to another program |
 | D3 | A key in a server's config reaches the server when it runs, by name (`--env NAME`), and never the install | An install script is the usual way a bad package steals keys |
-| D4 | Install scripts are off; `--install-scripts` turns them on, after the scan | Most servers need none, and the scan then sees the package before any of its code runs |
+| D4 | Install scripts are off; `--install-scripts` turns them on, after the scan for npm. A Python package that must be built runs its build before the scan | Most servers need none, and the scan then sees the package before any of its code runs |
 | D5 | The installed code is read-only while the server runs | A server cannot rewrite itself between starts |
 | D6 | Writing needs its own grant, `--allow-write` | Some servers exist to change files. It refuses the folders `--allow-read` refuses, and places programs start from |
 | D7 | `protect` proposes the network when the entry holds a key, and says so | A server with an API key talks to that API. It had the network before, so this takes nothing extra |
-| D8 | Folders already on the server's own command line are proposed as read grants | The user gave the server those folders already |
+| D8 | Files and folders the entry names, on its command line or in its settings, are proposed as read grants | The user gave the server those already |
 | D9 | Refuse to change Claude Desktop's or Claude Code's config while that app runs | Both write the file back and can drop an edit |
+| D11 | From a config that came with a project, nothing outside the project and no internet is proposed | D7 and D8 assume the user wrote the entry. In a cloned project a stranger did |
+| D12 | A protected entry holds its settings under `LEGWORK_PASS_` names | An app puts them in Legwork's own environment, where `PYTHONPATH`, `HOME` or `UV_INDEX_URL` would act outside the sandbox |
+| D13 | The new entry names the Node or program found (`--using`) | An app opened from the Dock has a short PATH and could find another one, or none |
 | D10 | Codex's TOML config is read, and the new entry printed for the user to paste | Python has no TOML writer, and Legwork has no dependencies |
 
 ## What it does not do
@@ -104,6 +107,15 @@ version does not change until `legwork protect NAME --update`.
 - Servers in Docker are left alone.
 - The scan covers Python and JavaScript/TypeScript, and looks for hidden
   code. It is not a malware scanner.
+
+## What the review found
+
+An independent review of the first version (2026-12-25) reproduced 13 findings
+and all are fixed or documented, each with a test. The four that broke a
+promise: a server could replace its work folder with a link and read another
+folder on its next start (macOS; the released sandbox had this too); a cloned
+project's settings acted on Legwork outside the sandbox; its command line chose
+its own grants; and `audit` could be made to call such a server sandboxed.
 
 ## Not in this release
 

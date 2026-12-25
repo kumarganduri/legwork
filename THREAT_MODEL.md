@@ -127,6 +127,40 @@ appends to it. `legwork log owner/repo` prints it.
     nothing there, since those files aren't in the sandbox at all. It needs
     Linux 5.5+ on x86-64 or ARM64; with network allowed nothing is paused.
 
+## Servers you already had
+
+`legwork protect` starts an MCP server from your own config in the same
+sandbox as a tool Legwork built, with these differences:
+
+| | Its install | While it runs |
+|---|---|---|
+| Your home folder | ✗ | only what the config entry lists: `--allow-read` folders, and `--allow-write` folders, which it can change |
+| The settings and keys in its config entry | ✗ | the ones named with `--env` |
+| The internet, and services on this machine over TCP | the internet, as any install | only with `--allow-net` |
+| Its own code | written here | read-only |
+| Its own home folder | – | kept between runs, under `~/.legwork/protected` |
+
+- **Install scripts are off** unless you add `--install-scripts`. The scan
+  then reads the package before any of its code has run. With that flag an
+  npm package's scripts run after the scan, but a Python package that has to
+  be built runs its build before it.
+- **The sandbox limits what a server reaches, not what it does with it.** One
+  with a folder and the internet can send that folder away. One with your
+  GitHub token can do what the token allows.
+- **A folder a server can change can hold files other programs run later**
+  (git hooks, project settings), outside the sandbox. Grant the folder it
+  needs and not a whole code folder. Places programs start from
+  (`~/Library`, `~/.local`, `~/bin` and others) are refused.
+- **A server that is a program on this computer**, and not a package, is not
+  installed or scanned by Legwork, and its version is whatever is there.
+- **A config that came with a project was written by someone else.** Nothing
+  outside the project and no internet is granted from it unless you add the
+  flag, and its settings reach only the server. Legwork's own process never
+  sees them under their own names, where one like `PYTHONPATH` would act on it.
+- **`legwork audit` reports what a config says.** It lists Claude Desktop's
+  extensions but can't protect them, it can't see plugins and connectors, and
+  it reads the project configs of the folder it is run in only.
+
 ## Known gaps
 
 - **Installs on Linux can reach `localhost`.** bubblewrap shares the

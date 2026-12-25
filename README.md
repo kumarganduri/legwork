@@ -57,6 +57,57 @@ copied to `~/Legwork/outputs/`.
 - **To remove it**, run `claude mcp remove legwork`, then delete
   `~/.legwork` (its builds and records) and, if you like, `~/Legwork/outputs`.
 
+## Already using MCP servers? See what they can reach
+
+An MCP server you add to Claude Desktop, Cursor or Claude Code runs with your
+full access: your files, your SSH keys, your browser data, the internet.
+Claude Code's sandbox [covers shell commands, not MCP
+servers](https://code.claude.com/docs/en/sandboxing).
+
+```sh
+uvx legwork-mcp audit
+```
+
+```
+Cursor  (~/.cursor/mcp.json)
+  ✗ files: runs with your full access
+      no fixed version: @modelcontextprotocol/server-filesystem is whatever npm hands out
+      → legwork protect files
+  ✗ github: runs with your full access
+      no fixed version: @modelcontextprotocol/server-github is whatever npm hands out
+      holds a key in plain text: GITHUB_PERSONAL_ACCESS_TOKEN
+      → legwork protect github
+```
+
+It reads the configs of Claude Desktop, Claude Code, Cursor, VS Code,
+Windsurf, Gemini CLI, Codex and opencode. It starts nothing, sends nothing
+and never prints a key's value.
+
+Then move one into the sandbox:
+
+```sh
+uvx legwork-mcp protect files          # tries it and shows the change
+uvx legwork-mcp protect files --apply  # makes it, and keeps a copy of the config
+```
+
+- **Its package is installed without your keys and with install scripts
+  off**, then scanned before any of its code has run.
+- **It gets only what its config entry shows it needs:** the folders it names,
+  read-only, and its own settings. An entry that holds a key also gets the
+  internet, unless you add `--no-net`. You see the list first. A config that
+  came with a project you cloned gets neither until you say so.
+- **It is started and asked for its tools before your config changes.** If it
+  doesn't work in the sandbox, nothing is changed.
+- **Its version stays the same** until you run `protect NAME --update`, which
+  names the tools that changed.
+- `--allow-write FOLDER` lets it change files, `--all` does every server, and
+  `unprotect NAME --apply` puts an entry back.
+
+It works with servers started by `npx`, `uvx`, `uv run`, `node`, `python` or
+a program of their own. Servers in Docker and servers on the internet are left
+alone. What this does and doesn't stop is in the
+[threat model](THREAT_MODEL.md#servers-you-already-had).
+
 ## Why not just ask your AI to install it?
 
 - **Most repos have no MCP server to install.** Your AI would have to write
@@ -517,6 +568,10 @@ found so far with the test that keeps it fixed.
 | `legwork serve owner/repo` | Run the built wrapper as an MCP server over stdio. Needs no model key. `--allow-read PATH`, `--allow-net` grant access (see Permissions) |
 | `legwork contribute owner/repo [--out DIR]` | Write the build as a public-cache entry, ready for a PR (below) |
 | `legwork scan owner/repo [--commit SHA] [--json]` | What the pre-install scan finds in a repo, as a receipt: the commit, the files analysed and skipped, and each file and pattern found. Installs and runs nothing, and needs no model key. Exits 3 if an install would be blocked, 1 if the scan couldn't complete |
+| `legwork audit [--json]` | What every MCP server set up in your AI apps can reach, whether its version is fixed, and which keys are in plain text. Reads config files only |
+| `legwork protect NAME [--apply]` | Move one of those servers into the sandbox: installs, scans and tries it, and shows the change. `--apply` makes it. `--all`, `--app APP`, `--update`, `--allow-read PATH`, `--allow-write PATH`, `--allow-net`, `--no-net`, `--install-scripts` |
+| `legwork unprotect NAME [--apply]` | Put the entry back as it was |
+| `legwork run [--allow-read PATH] [--allow-write PATH] [--allow-net] [--env NAME] -- COMMAND` | Start any local MCP server in the sandbox: what `protect` writes in the config |
 | `legwork doctor` | Check this machine is ready: sandbox, cache, key, search limit, client configs. Read-only; prints no keys. Paste it into bug reports |
 | `legwork show owner/repo` | What a built tool came from: the commit that was scanned, the wrapper's hash, the install command and every package it installed |
 | `legwork log owner/repo` | A tool's record, written by Legwork outside the sandbox: the hosts each install reached, and what the sandbox blocked while it ran (on Linux, network attempts) |

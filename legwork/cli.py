@@ -621,6 +621,7 @@ def main(argv: list[str] | None = None) -> int:
     unprotect.add_argument("--apply", action="store_true", help="change the config, after keeping a copy")
     run_parser = sub.add_parser("run", help="start any local MCP server in the sandbox: legwork run [options] -- COMMAND")
     run_parser.add_argument("--name", help="keeps this server's files apart from another's (default: its package)")
+    run_parser.add_argument("--using", metavar="PATH", default="", help="the Node or the program to start it with (default: found on the PATH)")
     run_parser.add_argument("--allow-read", action="append", metavar="PATH", default=[], help="a file or folder it may read (repeatable)")
     run_parser.add_argument("--allow-write", action="append", metavar="PATH", default=[], help="a folder it may read and change (repeatable)")
     run_parser.add_argument("--allow-net", action="store_true", help="let it use the internet (off by default)")
@@ -635,7 +636,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "unprotect":
             return existing.unprotect(args.name, args.app, args.apply)
         if args.command == "run":
-            return existing.run(args.name, args.allow_read, args.allow_write, args.allow_net, args.env, server_command, _notify_fd)
+            return existing.run(args.name, args.using, args.allow_read, args.allow_write, args.allow_net, args.env, server_command, _notify_fd)
         if bool(args.name) == args.all:
             protect.error("name one server, or use --all")
         choices = existing.Choices(tuple(args.allow_read), tuple(args.allow_write), args.network, args.install_scripts, args.update, args.apply)

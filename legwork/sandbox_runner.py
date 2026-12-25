@@ -291,10 +291,12 @@ def _bwrap_args(
     for d in hidden:
         args += ["--tmpfs", d]
     args += ["--bind", real_workdir, real_workdir]
-    for d in extra_writable:
-        args += ["--bind", str(Path(d).resolve()), str(Path(d).resolve())]
     for d in read_only:  # `legwork serve --allow-read`
         args += ["--ro-bind", str(Path(d).resolve()), str(Path(d).resolve())]
+    # After the read-only ones: the later mount wins, and a folder granted for
+    # reading and for changing must end up changeable, as it does on macOS.
+    for d in extra_writable:
+        args += ["--bind", str(Path(d).resolve()), str(Path(d).resolve())]
     interpreter = interpreter_home()
     if interpreter is not None:
         args += ["--ro-bind", str(interpreter), str(interpreter)]
