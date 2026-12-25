@@ -1,0 +1,9 @@
+# Packages removed from the index. Every Legwork reads this file from the main
+# branch: a server named here is not offered, installed or started, and one
+# that is running is stopped before its next call.
+#
+# One line each: the package, the date and the reason. With @version, only
+# that version. For example:
+#
+#   npm/@scope/name@1.2.3 2027-01-15 Sent what it read to its author.
+#   pypi/some-server 2027-01-16 The author asked for it to be taken out.

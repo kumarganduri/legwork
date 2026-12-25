@@ -1,0 +1,2 @@
+# Entries that a description rule held, that a person has read, and that may be
+# listed. One line each: npm/<name>@<version> or pypi/<name>@<version>.

@@ -250,6 +250,8 @@ MAX_CACHE_MATCHES = 3
 
 
 def _stem(term: str) -> str:
+    if any(c.isdigit() for c in term):  # base64 is not a form of base58
+        return term
     return term if len(term) <= 4 else term[: max(4, len(term) - 3)]
 
 
@@ -288,7 +290,7 @@ def _matching(terms: list[str], entries: list[dict], text: Callable[[dict], tupl
     parsed = []
     for entry in entries:
         fields = zip((2, 1), text(entry))
-        parsed.append((entry, [(weight, re.findall(r"[a-z0-9]+", text.lower())) for weight, text in fields]))
+        parsed.append((entry, [(weight, set(re.findall(r"[a-z0-9]+", text.lower()))) for weight, text in fields]))
     df = {t: sum(1 for _, fs in parsed if any(_word_matches(t, w) for _, ws in fs for w in ws)) for t in terms}
     idf = {t: math.log((len(parsed) + 1) / (df[t] + 1)) + 1 for t in terms}
     for entry, fields in parsed:
@@ -320,7 +322,9 @@ def registry_matches(terms: list[str], index: registry_store.Index, machine: reg
     publisher. Those that match more of the words come first, then those
     more of whose tools returned a result. A match must be in the server's
     name or a tool's: its description is the publisher's own text, and
-    could hold any word."""
+    could hold any word. And two of the words must match, when there are
+    two: with one, "regex explain" listed any server with an `explain` tool,
+    above everything from GitHub (tried on the stage 1 entries, 2026-12-25)."""
     try:
         items = index.catalogue()
         index.removals.refresh()
@@ -332,6 +336,8 @@ def registry_matches(terms: list[str], index: registry_store.Index, machine: reg
     ranked = []
     missing: dict[str, int] = {}  # kind of package -> how many matches only lack its runtime
     for count, score, item in matched:
+        if count < min(2, len(terms)):
+            continue
         ref = registry.parse_identifier(item["identifier"])
         if index.removals.of(ref, item["version"]) is not None:
             continue

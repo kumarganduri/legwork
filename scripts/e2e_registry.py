@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import base64
 import copy
-import gzip
+import functools
 import hashlib
 import importlib.util
 import io
@@ -67,8 +67,7 @@ def write_index(folder: Path, *entries: dict, removed: str = "") -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(entry))
     folder.mkdir(parents=True, exist_ok=True)
-    items = [registry.catalogue_item(entry) for entry in entries]
-    (folder / "catalogue.json.gz").write_bytes(gzip.compress(json.dumps({"schema": 1, "entries": items}).encode()))
+    (folder / registry_store.CATALOGUE_FILE).write_bytes(registry_store.pack_catalogue(list(entries)))
     (folder / "removed.txt").write_text(removed)
     return folder
 
@@ -106,7 +105,11 @@ def official_entry(server: tuple, work: Path, machine: registry_store.Machine) -
     package = {"type": kind, "identifier": name, "version": version, "servers": [f"io.github.modelcontextprotocol/{name.split('/')[-1]}"],
                "description": "An official MCP server.", "arguments": arguments}
     pythons = {runtime.key: runtime.program} if kind == registry.PYPI else {}
-    record, _ = measure.prepare(package, folder, measure.Scans(folder), pythons, folder / "resolve")
+    # CI's pipeline keeps Node outside the home folder; here it is wherever the
+    # user has it, so the lock step needs the hub's grant to read it.
+    install = functools.partial(registry_store.sandboxed_install, read_only=runtime.read_only)
+    with patch.object(measure, "_sandboxed_install", install):
+        record, _ = measure.prepare(package, folder, measure.Scans(folder), pythons, folder / "resolve")
     check(f"the pipeline locks {name}", record["status"] == measure.PREPARED, json.dumps(record))
     command, path, _ = registry_store.install_from_lock(record, folder / "app", folder / "cache", runtime, (machine.system, machine.processor))
     return make_entry(record, list_tools(command, folder / "app", path, runtime.read_only), runtime, machine)

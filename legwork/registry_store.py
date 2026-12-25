@@ -31,6 +31,7 @@ Design: docs/designs/legwork-registry-installs.md.
 from __future__ import annotations
 
 import functools
+import gzip
 import hashlib
 import json
 import os
@@ -375,6 +376,18 @@ def _write_json(path: Path, value: object) -> None:
     _write_whole(path, (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode())
 
 
+def pack_catalogue(entries: list[dict]) -> bytes:
+    """The catalogue file for these entries: what CI writes and _catalogue
+    reads. The same entries give the same bytes on one machine."""
+    items = sorted((registry.catalogue_item(entry) for entry in entries), key=lambda item: item["identifier"])
+    catalogue = {"schema": registry.SCHEMA, "entries": items}
+    registry.validate_catalogue(catalogue)
+    data = gzip.compress(json.dumps(catalogue, sort_keys=True, ensure_ascii=False).encode(), mtime=0)
+    if len(data) > MAX_CATALOGUE_BYTES:
+        raise StoreError(TOO_LARGE, f"{CATALOGUE_FILE} is {len(data)} bytes")
+    return data
+
+
 def _catalogue(data: bytes) -> list[dict]:
     """The catalogue's entries, from its compressed file. Unpacked to a limit:
     a small file can unpack to more than there is memory for."""
@@ -465,6 +478,11 @@ def _entry(data: bytes, where: str) -> dict:
     except RuleError as exc:
         raise StoreError(INDEX_BROKEN, f"{where}: {exc}") from exc
     return entry
+
+
+def read_entry(path: Path) -> dict:
+    """An entry file, checked as the hub checks one it fetched."""
+    return _entry(_read(str(path.parent), path.name, MAX_ENTRY_BYTES), path.name)
 
 
 def open_index() -> Index | None:

@@ -152,6 +152,14 @@ def test_a_search_ranks_by_words_matched_then_by_what_worked_in_testing(machine)
     assert [(s.worked, s.tools) for s in found.servers] == [(2, 2), (2, 4), (1, 1)] and found.note == ""
 
 
+def test_one_loose_word_or_a_number_alike_does_not_get_a_server_listed(machine):  # noqa: F811
+    explains = _item("json-mender", "io.github.a", ["explain"], 1)
+    assert _found(machine, explains, terms="regex explain").servers == []
+    assert len(_found(machine, explains, terms="explain").servers) == 1  # all that was asked for
+    items = [_item("base58", "io.github.a", ["encode"], 1), _item("base64-lite", "io.github.b", ["encode", "decode"], 2)]
+    assert [s.identifier for s in _found(machine, *items, terms="base64 encode").servers] == ["registry:npm/base64-lite"]
+
+
 def test_a_description_alone_does_not_get_a_server_listed(machine):  # noqa: F811
     """It is the publisher's own text, and could be every word there is."""
     stuffed = _item("anything", "io.github.a", ["run"], 1, description="extract pdf tables transcribe audio weather")
