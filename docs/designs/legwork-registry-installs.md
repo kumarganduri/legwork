@@ -179,7 +179,7 @@ The maintainer merges the pull request after reading the summary.
 
 ### Removals
 
-The removal list is a file on the index repo's main branch. It can only remove. Each line names a package (`npm/<name>` or `pypi/<name>`), optionally one version, with a date and a one-line reason written by the maintainer.
+The removal list is a file on the index repo's main branch. It can only remove. Each line names a package (`npm/<name>` or `pypi/<name>`), optionally one version, with a date and a one-line reason written by the maintainer, for example `npm/@scope/name@1.2.3 2027-01-15 Sent what it read to its author.` The file is `removed.txt`; `legwork/registry.py` reads it (`parse_removals`).
 
 - The hub fetches it with a 15-second timeout and keeps the last copy it read in the Legwork home folder. It refreshes that copy in the background when it starts and whenever the copy is older than 10 minutes. Searching and installing may wait for a fetch; a tool call never does.
 - It checks its copy of the list when searching, when installing, when starting a server, and before each tool call. A running server that appears on the list is stopped before its next call.
@@ -856,7 +856,7 @@ finding above. Run with Claude Code or Codex; checkbox as you ship.
   - Surfaced by: Test review (D5)
   - Files: tests/test_hub.py
   - Verify: both pass before any hub change
-- [ ] **T8 (P1, human: ~1w / CC: ~2h)** — legwork/registry_store.py — Fetch and keep the catalogue, entries and removal list with background refresh; install from the lock into a new folder that becomes current only when every check passes (D8); check the start script and arguments; find Node and refuse an unmeasured Node major (D6); for PyPI servers, pass over a Python version CI does not measure and try the next (open question 3)
+- [x] **T8 (P1, human: ~1w / CC: ~2h)** — legwork/registry_store.py — Fetch and keep the catalogue, entries and removal list with background refresh; install from the lock into a new folder that becomes current only when every check passes (D8); check the start script and arguments; find Node and refuse an unmeasured Node major (D6); for PyPI servers, pass over a Python version CI does not measure and try the next (open question 3)
   - Surfaced by: Architecture findings 2 and 4 (D4); Performance finding 2; Outside voice 1 and 2 (D6, D8)
   - Files: legwork/registry_store.py, legwork/sandbox_runner.py, legwork/local_store.py, tests/test_registry_store.py
   - Verify: uv run pytest -q tests/test_registry_store.py

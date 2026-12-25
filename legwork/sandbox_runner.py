@@ -821,6 +821,7 @@ def install(
     timeout: float = INSTALL_TIMEOUT_SECONDS,
     extra_env: dict[str, str] | None = None,
     cache_dir: Path | None = None,
+    read_only: tuple[Path, ...] = (),
 ) -> ExecutionResult:
     """Run a dependency-install command (e.g. `pip install -r
     requirements.txt`) with network access allowed but filesystem
@@ -828,7 +829,8 @@ def install(
     allowed, for Python/pip/system libraries) and a minimal, non-inherited
     environment (`extra_env` to add anything specific — e.g. a venv's PATH).
     `cache_dir`, also writable, holds pip/npm/uv downloads so a retry in the
-    same build doesn't fetch a multi-GB dependency again.
+    same build doesn't fetch a multi-GB dependency again. `read_only` folders
+    may be read though they are under $HOME (the user's own Node).
     Raises InstallTimeoutExceeded on timeout, DependencyInstallError on a
     non-zero exit."""
     env = dict(extra_env or {})
@@ -855,6 +857,7 @@ def install(
                 timeout_error=InstallTimeoutExceeded,
                 extra_env=env,
                 extra_writable=writable,
+                read_only=read_only,
                 proxy_port=recorder.port,
                 proxy_only=install_network_is_complete(),
             )

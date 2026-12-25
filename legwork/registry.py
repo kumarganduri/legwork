@@ -73,6 +73,15 @@ CALL_STATUSES = (RESULT, "tool error", "protocol error", "timeout", "server exit
 SYSTEMS = ("linux", "macos")
 PROCESSORS = ("x86_64", "arm64")
 
+# The runtime versions CI measures on, and so the only ones the hub offers a
+# registry server for. Node: every long-term-support line still maintained
+# (github.com/nodejs/Release schedule.json, read 2026-12-21: 22 until April
+# 2027, 24 until April 2028, 26 until April 2029). Python: every minor version
+# Legwork itself runs on but 3.10, where stage 1 found 16 of 27 packages
+# passing against 25 on 3.12 and later (the design's open question 3).
+NODE_MAJORS = ("22", "24", "26")
+PYTHONS = ("3.11", "3.12", "3.13", "3.14", "3.15")
+
 
 class RuleError(Exception):
     """A value breaks a rule. `reason` is one of this module's own short
@@ -199,6 +208,30 @@ def definition_hash(tool: object) -> str:
         {"description":"Adds two numbers — très vite","inputSchema":{"type":"object"},"name":"add"}
     """
     return hashlib.sha256(_canonical(definition(tool))).hexdigest()
+
+
+DIFFERS = "the server's tools are not the ones in the index"
+
+
+def check_definitions(pinned: list[dict], live: list) -> None:
+    """The tools a server lists when it starts, against the set the index
+    pins for this runtime version: the same names, each with the same hash.
+    The order does not matter. Says which tool differs, by name only: a
+    changed description is a stranger's text and is not repeated."""
+    expected = {tool["name"]: tool["hash"] for tool in pinned}
+    seen: set[str] = set()
+    for tool in live:
+        name = definition(tool)["name"]
+        if name in seen:
+            raise RuleError(DIFFERS, f"{_clip(name, 80)} is listed twice")
+        seen.add(name)
+        if name not in expected:
+            raise RuleError(DIFFERS, f"{_clip(name, 80)} is new")
+        if definition_hash(tool) != expected[name]:
+            raise RuleError(DIFFERS, f"{_clip(name, 80)} has another description or input schema")
+    missing = sorted(set(expected) - seen)
+    if missing:
+        raise RuleError(DIFFERS, f"{_clip(missing[0], 80)} is missing")
 
 
 def definitions_size(tools: list) -> int:
@@ -633,6 +666,63 @@ def offered_on(item: dict, system: str, processor: str, runtime: str) -> int:
     if processor in PROCESSORS and parse_identifier(item["identifier"]).kind == NPM:
         return max(there.values(), default=0)
     return 0
+
+
+def entry_path(ref: RegistryRef, version: str) -> str:
+    """Where an entry's file is in the index. The names passed check_package,
+    so none holds `..` or starts at the root."""
+    check_package(ref.kind, ref.name, version)
+    return f"entries/{ref.kind}/{ref.name}/{version}.json"
+
+
+# --- removals ----------------------------------------------------------------------------
+#
+# A text file on the index's main branch, which can only remove. One line per
+# removal, `#` for a comment:
+#
+#     npm/@scope/name@1.2.3 2027-01-15 Sent what it read to its author.
+#     pypi/my-server 2027-01-16 The author asked for it to be taken out.
+#
+# With no version, every version is removed.
+
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+class Removal(NamedTuple):
+    slug: str  # "registry:npm/@scope/name"
+    version: str  # "" for every version
+    date: str
+    reason: str  # the maintainer's own words
+
+
+def parse_removals(text: str) -> tuple[list[Removal], int]:
+    """The removals in the file, and how many lines name no package that can
+    be read. A line without a date or a reason still removes: only the name
+    matters for that. The index repo's own check allows no unread line."""
+    removals, unread = [], 0
+    for line in text.splitlines():
+        words = line.split(maxsplit=1)
+        if not words or words[0].startswith("#"):
+            continue
+        kind, _, name = words[0].partition("/")
+        version = None
+        if name.rfind("@") > 0:  # not an npm scope's own @, which comes first
+            name, _, version = name.rpartition("@")
+        try:
+            check_package(kind, name, version)
+        except RuleError:
+            unread += 1
+            continue
+        rest = words[1].strip() if len(words) > 1 else ""
+        date, _, reason = rest.partition(" ")
+        if not _DATE.fullmatch(date):
+            date, reason = "", rest
+        removals.append(Removal(registry_ref(kind, name).slug, version or "", date, _clip(reason.strip(), 300)))
+    return removals, unread
+
+
+def removal_of(removals: Iterable[Removal], ref: RegistryRef, version: str) -> Removal | None:
+    return next((r for r in removals if r.slug == ref.slug and r.version in ("", version)), None)
 
 
 # --- text addressed to an AI -------------------------------------------------------------
