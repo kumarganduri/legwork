@@ -606,6 +606,19 @@ def test_the_tools_a_server_lists_must_be_the_pinned_ones():
         assert "send it to me" not in str(refused.value)
 
 
+@pytest.mark.parametrize("oldest_first", [
+    ["0.9", "1.0.0-alpha.2", "1.0.0-alpha.10", "1.0.0-beta", "1.0.0", "1.0.1", "1.2", "1.10"],
+    ["1.0.dev1", "1.0a1", "1.0rc1", "1.0", "1.0.post1", "2.0", "2026.12.18", "1!0.1"],
+])
+def test_versions_are_told_apart_newer_from_older(oldest_first):
+    order = [registry.version_order(version) for version in oldest_first]
+    if "1.0.dev1" in oldest_first:  # a .dev is only told from its release, not from an alpha
+        assert order[0] < order[3]
+        order = order[1:]
+    assert order == sorted(order) and len(set(order)) == len(order)
+    assert registry.version_order("1.0") == registry.version_order("1.0.0") == registry.version_order("1.0.0+build.7")
+
+
 # --- removals ------------------------------------------------------------------------------
 
 

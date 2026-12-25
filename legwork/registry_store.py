@@ -14,7 +14,9 @@ Layout under LEGWORK_HOME (default ~/.legwork):
         removed-<address>.txt              the last removal list read
         installs/<package>/
             current.json                   which build is in use
+            removed.json                   why there is none: it was removed from the index
             builds/<UTC timestamp>/
+                install.json               its version, runtime and the hosts it asked
                 entry.json                 the index entry it was built from
                 app/                       the only folder the server can write
         records/<package>.jsonl            what installs contacted and what was blocked
@@ -369,6 +371,10 @@ def _write_whole(path: Path, data: bytes) -> None:
         raise
 
 
+def _write_json(path: Path, value: object) -> None:
+    _write_whole(path, (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode())
+
+
 def _catalogue(data: bytes) -> list[dict]:
     """The catalogue's entries, from its compressed file. Unpacked to a limit:
     a small file can unpack to more than there is memory for."""
@@ -387,11 +393,14 @@ def _catalogue(data: bytes) -> list[dict]:
 class Index:
     """The registry index a release names, read at one commit."""
 
+    RETRY_SECONDS = 60  # after a failure: offline, a search must not wait for it each time
+
     def __init__(self, base: str, commit: str = "", live: str = ""):
         self.base = base
         self.commit = commit  # "" for an index that can change, which is not kept on disk
         self.removals = Removals(functools.partial(_read, live or base, REMOVED_FILE, MAX_REMOVALS_BYTES, 1), of=live or base)
         self._items: dict[str, dict] | None = None
+        self._failed: tuple[float, StoreError] | None = None
         self._lock = threading.Lock()
 
     def _load(self) -> list[dict]:
@@ -417,7 +426,13 @@ class Index:
         """Every entry's summary. Read once, then kept in memory."""
         with self._lock:
             if self._items is None:
-                self._items = {item["identifier"]: item for item in self._load()}
+                if self._failed is not None and time.monotonic() - self._failed[0] < self.RETRY_SECONDS:
+                    raise StoreError(self._failed[1].reason, self._failed[1].detail)
+                try:
+                    self._items = {item["identifier"]: item for item in self._load()}
+                except StoreError as exc:
+                    self._failed = (time.monotonic(), exc)
+                    raise
             return list(self._items.values())
 
     def item(self, ref: RegistryRef) -> dict:
@@ -729,6 +744,10 @@ def stage(ref: RegistryRef, index: Index, machine: Machine, progress: Callable[[
             datetime.now(timezone.utc).isoformat(timespec="seconds"),
         )
         _write_whole(build / "entry.json", json.dumps(entry, ensure_ascii=False).encode())
+        _write_json(build / "install.json", {
+            "identifier": ref.slug, "version": install.version, "runtime": install.runtime,
+            "hosts": list(install.hosts), "installed_at": install.installed_at,
+        })
         success = True
         return install
     except StoreError as exc:
@@ -748,11 +767,8 @@ def stage(ref: RegistryRef, index: Index, machine: Machine, progress: Callable[[
 
 def commit(install: Install) -> None:
     """Make a staged install the one in use."""
-    saved = {
-        "identifier": install.ref.slug, "version": install.version, "build": install.build.name, "runtime": install.runtime,
-        "hosts": list(install.hosts), "installed_at": install.installed_at,
-    }
-    _write_whole(_package_dir(install.ref) / "current.json", (json.dumps(saved, indent=2) + "\n").encode())
+    _write_json(_package_dir(install.ref) / "current.json", {"build": install.build.name})
+    (_package_dir(install.ref) / "removed.json").unlink(missing_ok=True)
 
 
 def discard(install: Install) -> None:
@@ -760,23 +776,34 @@ def discard(install: Install) -> None:
     shutil.rmtree(install.build, ignore_errors=True)
 
 
+def load(ref: RegistryRef, stamp: object) -> Install:
+    """One build, in use or not yet."""
+    damaged = StoreError(INCOMPLETE, f"{ref.slug}; install it again")
+    if not isinstance(stamp, str) or not re.fullmatch(r"[0-9TZ]+", stamp):
+        raise damaged
+    build = _package_dir(ref) / "builds" / stamp
+    try:
+        saved = json.loads(_read(str(build), "install.json", 1024 * 1024))
+        version, runtime = saved["version"], saved["runtime"]
+        if saved["identifier"] != ref.slug or not isinstance(version, str) or not isinstance(runtime, str):
+            raise ValueError("not this package's record")
+        install = Install(ref, version, build, runtime, tuple(map(str, saved.get("hosts") or ())), str(saved.get("installed_at") or ""))
+    except (StoreError, ValueError, KeyError, TypeError) as exc:
+        raise damaged from exc
+    if not install.app.is_dir() or not (build / "entry.json").is_file():
+        raise damaged
+    return install
+
+
 def current(ref: RegistryRef) -> Install:
     """The version in use."""
-    folder = _package_dir(ref)
     try:
-        saved = json.loads(_read(str(folder), "current.json", 1024 * 1024))
-        build, version, runtime = saved["build"], saved["version"], saved["runtime"]
-        if saved["identifier"] != ref.slug or not re.fullmatch(r"[0-9TZ]+", build) or not isinstance(version, str) or not isinstance(runtime, str):
-            raise ValueError("not this package's record")
-        hosts, installed_at = tuple(map(str, saved.get("hosts") or ())), str(saved.get("installed_at") or "")
+        saved = json.loads(_read(str(_package_dir(ref)), "current.json", 1024 * 1024))
     except StoreError as exc:
         raise StoreError(NOT_INSTALLED, ref.slug) from exc
-    except (ValueError, KeyError, TypeError) as exc:
+    except ValueError as exc:
         raise StoreError(INCOMPLETE, f"{ref.slug}; install it again") from exc
-    install = Install(ref, version, folder / "builds" / build, runtime, hosts, installed_at)
-    if not install.app.is_dir() or not (install.build / "entry.json").is_file():
-        raise StoreError(INCOMPLETE, f"{ref.slug}; install it again")
-    return install
+    return load(ref, saved.get("build") if isinstance(saved, dict) else None)
 
 
 def prune(ref: RegistryRef) -> None:
@@ -787,9 +814,45 @@ def prune(ref: RegistryRef) -> None:
             shutil.rmtree(build, ignore_errors=True)
 
 
-def delete(ref: RegistryRef) -> None:
-    """Delete a server's files. Its record stays, as other tools' records do."""
-    shutil.rmtree(_package_dir(ref), ignore_errors=True)
+def remove(ref: RegistryRef, removal: Removal) -> None:
+    """Delete the files of a server that the index's removal list names, and
+    keep why, so the user can be told until they clear it."""
+    folder = _package_dir(ref)
+    _write_json(folder / "removed.json", removal._asdict())
+    (folder / "current.json").unlink(missing_ok=True)
+    shutil.rmtree(folder / "builds", ignore_errors=True)
+
+
+def removed(ref: RegistryRef) -> Removal | None:
+    """Why a server that was installed here is not any more."""
+    try:
+        saved = json.loads(_read(str(_package_dir(ref)), "removed.json", 1024 * 1024))
+        return Removal(**{field: str(saved[field]) for field in Removal._fields})
+    except (StoreError, ValueError, KeyError, TypeError):
+        return None
+
+
+def cleanup_targets(ref: RegistryRef | None = None, everything: bool = False) -> list[Path]:
+    """What `legwork clean` removes: builds that are not in use. The whole
+    folder of a package goes with `everything`, when nothing in it works, or
+    when it was named and only the note of its removal is left."""
+    root = legwork_home() / "registry" / "installs"
+    folders = [_package_dir(ref)] if ref is not None else sorted(root.glob("*"))
+    targets: list[Path] = []
+    for folder in folders:
+        if not folder.is_dir() or folder.is_symlink():
+            continue
+        builds = sorted((folder / "builds").glob("*"))
+        try:
+            stamp = json.loads(_read(str(folder), "current.json", 1024 * 1024)).get("build")
+        except (StoreError, ValueError, AttributeError):
+            stamp = None
+        in_use = next((build for build in builds if build.name == stamp), None)
+        if everything or (in_use is None and (ref is not None or not (folder / "removed.json").exists())):
+            targets.append(folder)
+        else:
+            targets += [build for build in builds if build != in_use]
+    return targets
 
 
 def launch(install: Install, machine: Machine) -> Launch:

@@ -124,6 +124,23 @@ def normal_name(kind: str, name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower() if kind == PYPI else name
 
 
+def version_order(version: str) -> tuple:
+    """Sorts npm and PyPI versions oldest first, for telling a newer one in
+    the index from an older one: by the numbers, then a pre-release (`-beta.1`,
+    `rc1`, `.dev2`) before its release and a `.post1` after it."""
+    epoch, _, rest = version.lower().rpartition("!")
+    match = re.match(r"v?(\d+(?:\.\d+)*)(.*)", rest.split("+", 1)[0])
+    if match is None:
+        return (0, (), 0, ())
+    numbers = [int(part) for part in match[1].split(".")]
+    while numbers and numbers[-1] == 0:  # 1.0 is 1.0.0
+        numbers.pop()
+    suffix = match[2].strip(".-_")
+    parts = tuple((1, 0, word) if word.isalpha() else (0, int(word), "") for word in re.findall(r"[a-z]+|\d+", suffix))
+    stage = 1 if not suffix else 2 if suffix.startswith(("post", "rev")) else 0
+    return (int(epoch) if epoch.isdigit() else 0, tuple(numbers), stage, parts)
+
+
 class InvalidIdentifierError(InvalidRepoURLError):
     """Not `registry:npm/<package>` or `registry:pypi/<package>`. A kind of
     InvalidRepoURLError, so code that already answers a bad repo name answers

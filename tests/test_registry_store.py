@@ -242,6 +242,14 @@ def test_a_pinned_catalogue_is_kept_on_disk_and_read_again_when_damaged(tmp_path
     assert len(Index(str(folder), commit).catalogue()) == 1 and kept.read_bytes() == whole
 
 
+def test_an_index_out_of_reach_is_not_tried_again_on_every_search(tmp_path, monkeypatch):
+    index, tries = Index(str(tmp_path / "nowhere")), []
+    monkeypatch.setattr(registry_store, "_read", lambda *a, **k: tries.append(1) or (_ for _ in ()).throw(StoreError(registry_store.DOWNLOAD_FAILED)))
+    for _ in range(3):
+        assert _reason(index.catalogue).reason == registry_store.INDEX_UNREACHABLE
+    assert len(tries) == 1
+
+
 def test_an_index_that_can_change_is_not_kept(tmp_path, home):
     Index(str(write_index(tmp_path / "index", npm_entry()))).catalogue()
     assert not (home / "registry" / "index").exists()
@@ -530,7 +538,8 @@ def test_an_npm_server_is_installed_and_started_from_its_entry(tmp_path, machine
     assert registry_store.current(NPM_REF) == install and install.hosts == ("registry.npmjs.org:443",)
     assert installs.commands == [list(registry_store.NPM_INSTALL)] and "--ignore-scripts" in installs.commands[0]
     assert installs.read_only == [machine.runtimes["npm"].read_only]  # npm is in that folder too
-    assert sorted(p.name for p in install.build.iterdir()) == ["app", "entry.json"]  # no archive or cache left
+    assert sorted(p.name for p in install.build.iterdir()) == ["app", "entry.json", "install.json"]  # no archive or cache left
+    assert registry_store.load(NPM_REF, install.build.name) == install
     start = registry_store.launch(install, machine)
     script = install.app / "node_modules" / "@demo" / "server" / "dist" / "index.js"
     assert start.command == [NODE.program, str(script), "--stdio"] and start.path == NODE.path
@@ -626,16 +635,40 @@ def test_an_update_becomes_current_only_when_committed_and_the_old_build_goes_af
     assert registry_store.current(NPM_REF).version == "1.1.0" and len(_builds(home)) == 2
     registry_store.prune(NPM_REF)
     assert _builds(home) == [new.build]
-    registry_store.delete(NPM_REF)
-    assert _reason(registry_store.current, NPM_REF).reason == registry_store.NOT_INSTALLED
-    assert registry_store.records_path(NPM_REF).exists()
+
+
+def test_a_removed_server_leaves_only_the_reason_until_it_is_cleared(tmp_path, machine, installs, home):
+    install = registry_store.stage(NPM_REF, _index(tmp_path, npm_entry()), machine)
+    registry_store.commit(install)
+    assert registry_store.removed(NPM_REF) is None
+    removal = Removal(NPM_REF.slug, "", "2027-01-15", "Sent what it read to its author.")
+    registry_store.remove(NPM_REF, removal)
+    assert _reason(registry_store.current, NPM_REF).reason == registry_store.NOT_INSTALLED and _builds(home) == []
+    assert registry_store.removed(NPM_REF) == removal and registry_store.records_path(NPM_REF).exists()
+    assert registry_store.cleanup_targets() == []  # `legwork clean` alone keeps the note
+    folder = home / "registry" / "installs" / registry_store._folder_name(NPM_REF)
+    assert registry_store.cleanup_targets(NPM_REF) == [folder]
+    again = registry_store.stage(NPM_REF, _index(tmp_path, npm_entry()), machine)  # taken off the list again
+    registry_store.commit(again)
+    assert registry_store.removed(NPM_REF) is None
+
+
+def test_clean_removes_builds_that_are_not_in_use(tmp_path, machine, installs, home):
+    index = _index(tmp_path, npm_entry(), pypi_entry())
+    old, new = registry_store.stage(NPM_REF, index, machine), registry_store.stage(NPM_REF, index, machine)
+    registry_store.commit(new)
+    never = registry_store.stage(PYPI_REF, index, machine)  # Legwork was stopped before it was in use
+    folders = home / "registry" / "installs"
+    assert registry_store.cleanup_targets(NPM_REF) == [old.build]
+    assert set(registry_store.cleanup_targets()) == {old.build, never.build.parent.parent}
+    assert set(registry_store.cleanup_targets(everything=True)) == set(folders.iterdir())
 
 
 @pytest.mark.parametrize("damage", [
     lambda install, pointer: pointer.write_text("{"),
     lambda install, pointer: pointer.write_text(pointer.read_text().replace(install.build.name, "../../../../elsewhere")),
     lambda install, pointer: (install.build / "entry.json").unlink(),
-    lambda install, pointer: pointer.write_text(pointer.read_text().replace("@demo/server", "@demo/other")),
+    lambda install, pointer: (install.build / "install.json").write_text('{"identifier": "registry:npm/@demo/other", "version": "1.0.0", "runtime": "22"}'),
 ])
 def test_a_damaged_install_asks_to_be_installed_again(tmp_path, machine, installs, damage):
     install = registry_store.stage(NPM_REF, _index(tmp_path, npm_entry()), machine)
