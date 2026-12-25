@@ -30,7 +30,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -167,7 +167,9 @@ def _has_venv(path: str) -> bool:
         return False
 
 
-def _find_system_python() -> str:
+def usable_pythons() -> Iterator[tuple[str, tuple[int, int]]]:
+    """(interpreter, its version) for each Python that can make a tool's
+    environment, the preferred one first."""
     # Must live on the minimal sandbox PATH (outside $HOME): the venv's
     # interpreter points back at this base install, and the sandbox blocks
     # reads under $HOME.
@@ -183,7 +185,12 @@ def _find_system_python() -> str:
             continue
         version = _python_version(found)
         if version is not None and version >= MIN_VENV_PYTHON and _has_venv(found):
-            return found
+            yield found, version
+
+
+def _find_system_python() -> str:
+    for found, _ in usable_pythons():
+        return found
     raise sandbox_runner.SandboxUnavailableError(
         f"No Python {MIN_VENV_PYTHON[0]}.{MIN_VENV_PYTHON[1]}+ that can create a venv — needed for "
         "the isolated environment the MCP SDK installs into. Run Legwork with `uvx legwork-mcp` "

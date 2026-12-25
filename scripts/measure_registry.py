@@ -53,34 +53,42 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import zipfile
 from collections.abc import Callable, Iterable
 from pathlib import Path, PurePosixPath
-from typing import NamedTuple
 
 from legwork import denials, receipts, sandbox_runner
 from legwork.mcp_stdio import MCPClientError, StdioMCPClient
 from legwork import registry  # the rules CI and the hub share
+from legwork import registry_store  # the hub's downloads and installs, which CI must run as the hub does
 from legwork.registry import NPM, PYPI
+from legwork.registry_store import (
+    DOWNLOAD_FAILED,
+    INSTALL_FAILED,
+    INSTALL_TIMED_OUT,
+    MAX_ARCHIVE_BYTES,
+    NO_LOCK_HERE,
+    NO_SCRIPT,
+    OTHER_HOST,
+    SCAN_BLOCKED,
+    Runtime,
+    clip,
+    this_platform,
+)
+from legwork.registry_store import path_with as _path_with
+from legwork.registry_store import sandboxed_install as _sandboxed_install
 
 REGISTRY_URL = "https://registry.modelcontextprotocol.io/v0/servers"
 NPM_REGISTRY = "https://registry.npmjs.org"
 PYPI_SITE = "https://pypi.org"
 USER_AGENT = "registry-measure (python-urllib)"
 
-# What is measured. Node: every long-term-support line still maintained
-# (github.com/nodejs/Release schedule.json, read 2026-12-21: 22 until April
-# 2027, 24 until April 2028, 26 until April 2029). Python: every minor version
-# Legwork itself runs on but 3.10, where stage 1 found 16 of 27 packages
-# passing against 25 on 3.12 and later (the design's open question 3).
-NODE_MAJORS = ("22", "24", "26")
-PYTHONS = ("3.11", "3.12", "3.13", "3.14", "3.15")
+# What is measured: the versions registry.py names, which the hub offers.
+NODE_MAJORS, PYTHONS = registry.NODE_MAJORS, registry.PYTHONS
 
 # The machines. An entry records only what passed on a primary image; where it
 # is then offered is registry.offered_on. The others are run for comparison,
@@ -102,22 +110,14 @@ OFFLINE = "at least one tool call worked, with no network attempt at any point"
 
 # Why a package goes no further. These are this script's own strings, safe to
 # count and publish; the rules module has more (registry.BUNDLED and so on).
-SCAN_BLOCKED = "blocked by the scan"
 DEPENDENCY_BLOCKED = "the scan blocks a dependency"
 NEEDS_SAMPLE = "a start argument needs a value the registry entry does not give"
 BAD_ARGUMENT = "a start argument is not in a form Legwork passes"
 OTHER_REGISTRY = "not on the default registry"
-DOWNLOAD_FAILED = "download failed"
-TOO_LARGE = "too large to scan"
 WRONG_ARCHIVE = "the archive is not this package at this version"
-NO_SCRIPT = "no script to start"
 LOCK_FAILED = "the dependencies could not be locked"
 NO_WHEELS = "no set of prebuilt files for any measured Python"
 TOO_MANY_DEPENDENCIES = "more dependencies than are scanned"
-INSTALL_FAILED = "install failed"
-INSTALL_TIMED_OUT = "install timed out"
-OTHER_HOST = "the install asked a host other than the package registry"
-NO_LOCK_HERE = "no lock for this platform and runtime"
 NO_INITIALIZE = "did not answer initialize"
 NO_TOOL_LIST = "did not list its tools"
 UNSTABLE = "its tool definitions differ between two starts"
@@ -133,14 +133,10 @@ OTHER_REASON = "another reason"
 PREPARED, LEFT_OUT, RAN, FAILED, ADDED = "prepared", "left out", "ran", "failed", "added"
 WITHHELD = "(withheld)"
 
-MAX_ARCHIVE_BYTES = 100 * 1024 * 1024
-MAX_UNPACKED_BYTES = 400 * 1024 * 1024
-MAX_UNPACKED_FILES = 20_000
 MAX_LOCK_BYTES = 50 * 1024 * 1024
 MAX_DEPENDENCIES = 3000
 MAX_TOOLS = 500
 MAX_RECORD_BYTES = 4 * 1024 * 1024  # one line of what job 2 wrote
-INSTALL_TIMEOUT = 300
 START_TIMEOUT = 60
 LIST_TIMEOUT = 30
 CALL_TIMEOUT = 20
@@ -152,18 +148,9 @@ _BIN_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _NPM_QUIET = ("--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error")
 
 
-class Skip(Exception):
-    """A package can't go further; `reason` is one of this script's own short
-    strings, never text from the package."""
-
-    def __init__(self, reason: str, detail: str = ""):
-        super().__init__(reason)
-        self.reason, self.detail = reason, detail
-
-
-def clip(text: object, limit: int = 300) -> str:
-    """Text from a stranger's package, made safe to store and print."""
-    return receipts._printable(str(text))[:limit]
+# A package can't go further; `reason` is a fixed short string, never text from
+# the package.
+Skip = registry_store.StoreError
 
 
 class Blocked(Exception):
@@ -176,13 +163,6 @@ class Blocked(Exception):
         self.reason, self.findings = reason, findings
 
 
-def this_platform() -> tuple[str, str]:
-    """(operating system, processor) in the index's own words."""
-    system = {"Linux": "linux", "Darwin": "macos"}.get(platform.system(), platform.system().lower())
-    machine = platform.machine().lower()
-    return system, {"amd64": "x86_64", "aarch64": "arm64"}.get(machine, machine)
-
-
 def package_key(record: dict) -> tuple[str, str, str]:
     return record["type"], record["identifier"], record["version"]
 
@@ -191,25 +171,7 @@ def package_key(record: dict) -> tuple[str, str, str]:
 
 
 def fetch(url: str, limit: int = MAX_ARCHIVE_BYTES, tries: int = 6) -> bytes:
-    for attempt in range(tries):
-        try:
-            request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json, */*"})
-            with urllib.request.urlopen(request, timeout=60) as response:
-                length = response.headers.get("Content-Length") or ""
-                if length.isdigit() and int(length) > limit:  # said up front: don't read 100 MB to find out
-                    raise Skip(TOO_LARGE, f"more than {limit} bytes")
-                data = response.read(limit + 1)
-            if len(data) > limit:
-                raise Skip(TOO_LARGE, f"more than {limit} bytes")
-            return data
-        except urllib.error.HTTPError as exc:
-            if exc.code not in (429, 500, 502, 503, 504) or attempt == tries - 1:
-                raise Skip(DOWNLOAD_FAILED, f"HTTP {exc.code}") from exc
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
-            if attempt == tries - 1:
-                raise Skip(DOWNLOAD_FAILED, type(exc).__name__) from exc
-        time.sleep(min(60, 3 ** attempt))  # 1, 3, 9, 27, 60: a reset or a rate limit passes
-    raise Skip(DOWNLOAD_FAILED)
+    return registry_store.fetch(url, limit=limit, tries=tries, agent=USER_AGENT)
 
 
 def fetch_json(url: str) -> dict:
@@ -310,65 +272,10 @@ def check_names(package: dict) -> None:
 # and from prebuilt files only.
 
 
-def _safe_target(dest: Path, name: str) -> Path | None:
-    parts = PurePosixPath(name.replace("\\", "/")).parts
-    if not parts or any(part in ("..", "/") or part.startswith("/") for part in parts):
-        return None
-    return dest.joinpath(*parts)
-
-
-def unpack(archive: Path, dest: Path) -> int:
-    """Write the archive's regular files under `dest`, by hand: no links,
-    devices or paths that leave `dest`, and no more than the size limits.
-    Nothing in the archive is run. Returns the number of files."""
-    written = files = 0
-
-    def write(target: Path, source) -> None:
-        nonlocal written, files
-        files += 1
-        if files > MAX_UNPACKED_FILES:
-            raise Skip(TOO_LARGE, "too many files")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with open(target, "wb") as out:
-            while chunk := source.read(1024 * 1024):
-                written += len(chunk)
-                if written > MAX_UNPACKED_BYTES:
-                    raise Skip(TOO_LARGE, "unpacks to too much")
-                out.write(chunk)
-
-    try:
-        if zipfile.is_zipfile(archive):
-            with zipfile.ZipFile(archive) as bundle:
-                for info in bundle.infolist():
-                    target = _safe_target(dest, info.filename)
-                    if info.is_dir() or target is None:
-                        continue
-                    with bundle.open(info) as source:
-                        write(target, source)
-        else:
-            with tarfile.open(archive, "r:*") as bundle:
-                for member in bundle:
-                    target = _safe_target(dest, member.name)
-                    if not member.isreg() or target is None:
-                        continue
-                    source = bundle.extractfile(member)
-                    if source is not None:
-                        write(target, source)
-    except (tarfile.TarError, zipfile.BadZipFile, EOFError, OSError) as exc:
-        raise Skip(DOWNLOAD_FAILED, f"unreadable archive: {type(exc).__name__}") from exc
-    return files
-
-
 def scan_archive(data: bytes, work: Path, name: str, version: str = "") -> tuple[dict, Path]:
-    """Unpack one published archive and scan it. Returns the scan and the
-    folder it was unpacked into."""
-    folder = Path(tempfile.mkdtemp(prefix="scan-", dir=work))
-    archive = folder / "package.archive"  # unpack() tells a wheel from a tarball by its content
-    archive.write_bytes(data)
-    source = folder / "unpacked"
-    source.mkdir()
-    unpack(archive, source)
-    receipt = receipts.build(source, name, version, "", "")
+    """The hub's scan of one published archive, as the record keeps it, and
+    the folder it was unpacked into."""
+    receipt, source = registry_store.scan_archive(data, work, name, version)
     return {
         "verdict": receipt.verdict,
         "findings": [
@@ -452,22 +359,9 @@ def start_arguments(declared: list[dict]) -> list[str]:
     return argv
 
 
-def _path_with(*dirs: Path | str | None) -> str:
-    return ":".join([str(d) for d in dirs if d] + [sandbox_runner.MINIMAL_PATH])
-
-
 def _node_dir() -> str | None:
     node = shutil.which("node")
     return str(Path(node).resolve().parent) if node else None
-
-
-def _sandboxed_install(command: list[str], app: Path, cache: Path, path: str, failed: str = INSTALL_FAILED):
-    try:
-        return sandbox_runner.install(command, app, timeout=INSTALL_TIMEOUT, extra_env={"PATH": path}, cache_dir=cache)
-    except sandbox_runner.InstallTimeoutExceeded as exc:
-        raise Skip(INSTALL_TIMED_OUT) from exc
-    except sandbox_runner.DependencyInstallError as exc:
-        raise Skip(failed, clip(str(exc)[-600:], 600)) from exc
 
 
 def choose_executable(names: list[str], package_name: str) -> str | None:
@@ -738,15 +632,6 @@ def prepare(package: dict, work: Path, scans: Scans, pythons: dict[str, str], re
 # --- job 2: package code, in the sandbox ------------------------------------------------
 
 
-class Runtime(NamedTuple):
-    """The Node or Python a leg of the run measures with."""
-
-    kind: str
-    version: str  # "22.11.0", "3.12.7"
-    program: str  # node, or the Python a venv is made from
-    path: str  # PATH inside the sandbox
-
-
 def _outside_home(program: Path) -> Path:
     """The sandbox hides the home folder, so a runtime there could not be
     read. CI puts its runtimes elsewhere (the workflow says where)."""
@@ -785,50 +670,11 @@ def check_prepared(package: dict) -> None:
         raise registry.RuleError(problems[0].reason, problems[0].where)
 
 
-def _only_asked(result, kind: str) -> None:
-    """The install asked the package registry and nowhere else. The record is
-    of npm's and pip's own requests, through Legwork's proxy."""
-    others = sorted({str(host.get("host")) for host in result.contacted} - {registry.ALLOWED_HOSTS[kind]})
-    if others:
-        raise Skip(OTHER_HOST, clip(", ".join(others)))
-
-
 def install_from_lock(package: dict, app: Path, cache: Path, runtime: Runtime) -> tuple[list[str], str]:
-    """Install exactly the files the lock names, with install scripts off and
-    from prebuilt files only. Returns (the command that starts the server,
-    its PATH)."""
-    app.mkdir(parents=True)
-    lock, start = package["lock"], package["start"]
-    if package["type"] == NPM:
-        (app / "package.json").write_text(json.dumps(lock["package_json"]) + "\n")
-        (app / "package-lock.json").write_text(json.dumps(lock["package_lock"]) + "\n")
-        _only_asked(_sandboxed_install(["npm", "ci", "--ignore-scripts", *_NPM_QUIET], app, cache, runtime.path), NPM)
-        folder = app / "node_modules" / package["identifier"]
-        script = folder.joinpath(*start["script"].split("/"))
-        if script.is_symlink() or not script.is_file() or not script.resolve().is_relative_to(folder.resolve()):
-            raise Skip(NO_SCRIPT, "the script is not a file in the package")
-        return [runtime.program, str(script), *start["arguments"]], runtime.path
-    system, processor = this_platform()
-    minor = registry.runtime_key(PYPI, runtime.version)
-    groups = [group for group in lock["wheels"] if (group["os"], group["python"]) == (system, minor)]
-    # A comparison on the other processor installs the measured processor's
-    # files, as a user there would be given them.
-    group = next((g for g in groups if g["arch"] == processor), groups[0] if groups else None)
-    if group is None:
-        raise Skip(NO_LOCK_HERE)
-    venv = app / ".venv"
-    path = _path_with(venv / "bin")
-    _sandboxed_install([runtime.program, "-m", "venv", str(venv)], app, cache, path)
-    (app / "requirements.txt").write_text("".join(f"{file['url']} --hash=sha256:{file['sha256']}\n" for file in group["files"]))
-    _only_asked(_sandboxed_install(
-        [str(venv / "bin" / "python"), "-m", "pip", "install", "--no-index", "--require-hashes", "--only-binary", ":all:",
-         "--no-deps", "--disable-pip-version-check", "--no-input", "-r", "requirements.txt"],
-        app, cache, path,
-    ), PYPI)
-    script = venv / "bin" / start["script"]
-    if script.is_symlink() or not script.is_file():
-        raise Skip(NO_SCRIPT, "the console script was not installed")
-    return [str(script), *start["arguments"]], path
+    """What the hub runs. A comparison on the other processor installs the
+    measured processor's files, as a user there would be given them."""
+    command, path, _ = registry_store.install_from_lock(package, app, cache, runtime, this_platform(), any_processor=True)
+    return command, path
 
 
 def make_fixtures(app: Path) -> dict[str, str]:
@@ -1545,10 +1391,7 @@ def render(summary: dict, added: list[dict]) -> str:
 
 
 def entry_path(entry: dict) -> PurePosixPath:
-    """Where an entry's file goes. The names passed validate_entry, so none
-    holds `..` or starts at the root."""
-    ref = registry.parse_identifier(entry["identifier"])
-    return PurePosixPath("entries", ref.kind, *ref.name.split("/"), entry["version"] + ".json")
+    return PurePosixPath(registry.entry_path(registry.parse_identifier(entry["identifier"]), entry["version"]))
 
 
 # --- commands ----------------------------------------------------------------------

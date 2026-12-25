@@ -97,37 +97,6 @@ def _tar(members: dict[str, bytes | None]) -> bytes:
     return data.getvalue()
 
 
-def test_unpack_writes_only_regular_files_inside_the_folder(tmp_path):
-    archive = tmp_path / "package.archive"
-    archive.write_bytes(_tar({"package/index.js": b"x", "../escape.js": b"x", "/abs.js": b"x", "package/link": None}))
-    dest = tmp_path / "out"
-    dest.mkdir()
-    assert measure.unpack(archive, dest) == 1
-    assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file()) == [
-        "out/package/index.js", "package.archive",
-    ]
-
-
-def test_unpack_reads_a_wheel_and_stops_at_the_size_limit(tmp_path, monkeypatch):
-    archive = tmp_path / "package.archive"
-    with zipfile.ZipFile(archive, "w") as bundle:
-        bundle.writestr("pkg/__init__.py", "print(1)\n")
-        bundle.writestr("../outside.py", "x")
-    dest = tmp_path / "out"
-    dest.mkdir()
-    assert measure.unpack(archive, dest) == 1 and (dest / "pkg" / "__init__.py").exists()
-    monkeypatch.setattr(measure, "MAX_UNPACKED_BYTES", 4)
-    with pytest.raises(measure.Skip, match="too large"):
-        measure.unpack(archive, tmp_path / "again")
-
-
-def test_unpack_reports_a_broken_archive(tmp_path):
-    archive = tmp_path / "package.archive"
-    archive.write_bytes(b"not an archive")
-    with pytest.raises(measure.Skip, match="download failed"):
-        measure.unpack(archive, tmp_path / "out")
-
-
 # --- job 1: nothing a package wrote is run ------------------------------------------------
 
 
@@ -439,7 +408,7 @@ def installs(monkeypatch):
     what npm or pip would have, and says which hosts were asked."""
     state = types.SimpleNamespace(commands=[], hosts=None)
 
-    def install(command, app, timeout, extra_env, cache_dir):
+    def install(command, app, timeout, extra_env, cache_dir, read_only):
         state.commands.append(command)
         if command[:2] == ["npm", "ci"]:
             script = app / "node_modules" / "some-server" / "dist" / "index.js"
@@ -462,7 +431,7 @@ def test_an_npm_server_is_installed_from_its_lock_with_scripts_off_and_started_w
     package = _prepared(tmp_path, npm)
     app = tmp_path / "first" / "app"
     command, path = measure.install_from_lock(package, app, tmp_path / "cache", NODE)
-    assert installs.commands == [["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error"]]
+    assert installs.commands == [["npm", "ci", "--ignore-scripts", "--registry=https://registry.npmjs.org/", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error"]]
     assert json.loads((app / "package-lock.json").read_text()) == package["lock"]["package_lock"]
     assert json.loads((app / "package.json").read_text()) == registry.npm_project("some-server", "1.0.0")
     assert command == ["/opt/node/bin/node", str(app / "node_modules" / "some-server" / "dist" / "index.js"), "--stdio"]
