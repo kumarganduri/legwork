@@ -54,6 +54,9 @@ def _tilde(path: Path | str) -> str:
     return _shown("~" + text[len(home):] if text == home or text.startswith(home + "/") else text, 300)
 
 
+# What an app opened from the Dock or a menu has.
+_SHORT_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
 _LEGWORK_PACKAGE = re.compile(r"legwork-mcp(\[[\w,-]*\])?((@|==)[\w.]+)?")
 
 
@@ -63,19 +66,38 @@ def _starts_legwork(server: clients.Server) -> int:
     is only named legwork must not be reported as Legwork."""
     words = [server.command, *server.args]
     program = Path(server.command)
+    if server.shared:
+        from legwork.cli import _self_command
+
+        myself = _self_command()
+        # Settings under their own names act on Legwork itself, or on uvx.
+        if any(not name.startswith(clients.PASS_PREFIX) for name in server.env) or _in_project(server, server.command):
+            return 0
+        if words[: len(myself)] == myself:
+            return len(myself)
+        if program.name.startswith("python"):  # -m looks in the project's folder first
+            return 0
     if program.name == "uvx":
         if len(words) > 1 and _LEGWORK_PACKAGE.fullmatch(words[1]):
             return 2
         if len(words) > 3 and words[1] == "--from" and _LEGWORK_PACKAGE.fullmatch(words[2]) and words[3] in ("legwork", "legwork-mcp"):
             return 4
         return 0
-    if "/" in server.command and (not program.is_absolute() or (server.folder and program.resolve().is_relative_to(Path(server.folder).resolve()))):
+    if "/" in server.command and not program.is_absolute():
         return 0
     if program.name in ("legwork", "legwork-mcp"):
         return 1
     if program.name.startswith("python") and words[1:3] == ["-m", "legwork.cli"]:
         return 3
     return 0
+
+
+def _in_project(server: clients.Server, program: str) -> bool:
+    """The program came with the project whose config names it."""
+    if not server.shared or "/" not in program:
+        return False
+    path = Path(program).expanduser()
+    return not path.is_absolute() or path.resolve().is_relative_to(Path(server.folder).resolve())
 
 
 def legwork_role(server: clients.Server) -> tuple[str, int]:
@@ -97,6 +119,9 @@ def original(server: clients.Server) -> list[str] | None:
 
 def look_at(server: clients.Server) -> Finding:
     keys = tuple(guard.secret_names(server))
+    if server.extension:
+        ours = server.entry.get("name") == "legwork" and "kumarganduri/legwork" in str(server.entry.get("repository"))
+        return Finding(server, LEGWORK) if ours else Finding(server, FULL_ACCESS, unsupported="it is an extension, which Claude Desktop starts itself")
     if server.remote:
         return Finding(server, REMOTE, keys=keys)
     role, _ = legwork_role(server)
@@ -107,18 +132,23 @@ def look_at(server: clients.Server) -> Finding:
         # A grant that is refused stops the server from starting, so there is
         # nothing it may reach.
         with contextlib.suppress(GuardError, sandbox_runner.SandboxGrantError):
-            grants, _ = _run_flags(server) if inside else (None, "")
+            grants, _, using = _run_flags(server) if inside else (None, "", "")
+            if using and _in_project(server, using):
+                return Finding(server, FULL_ACCESS, unsupported="it names a program that came with the project as the one to start with", keys=keys)
         return Finding(server, SANDBOXED, plan, keys=keys, grants=grants)
     if role:
         return Finding(server, LEGWORK, keys=keys)
     try:
         return Finding(server, FULL_ACCESS, guard.understand(server.command, server.args, _cwd(server)), keys=keys)
     except GuardError as exc:
-        container = Path(server.command).name in ("docker", "podman", "nerdctl", "container")
+        container = Path(server.command).name in ("docker", "podman", "nerdctl", "container") and not _in_project(server, server.command)
         return Finding(server, CONTAINER if container else FULL_ACCESS, unsupported=str(exc), keys=keys)
 
 
 def _cwd(server: clients.Server) -> Path:
+    given = server.entry.get("cwd")
+    if isinstance(given, str) and Path(given).is_absolute():
+        return Path(given)
     return Path(server.folder) if server.folder else Path.cwd()
 
 
@@ -156,13 +186,15 @@ def _describe(finding: Finding) -> list[str]:
 def _command(verb: str, name: str) -> str:
     """A command to paste. A name that would need more than quotes is left
     for the user to type: it comes from a file, and may be hostile."""
+    from legwork.cli import DIST_NAME, _in_uvx_env
+
     shown = _shown(name, 60)
-    return f"legwork {verb} {shlex.quote(shown) if shown == name else 'NAME'}"
+    return f"{f'uvx {DIST_NAME}' if _in_uvx_env() else 'legwork'} {verb} {shlex.quote(shown) if shown == name else 'NAME'}"
 
 
 def audit(as_json: bool = False) -> int:
     servers, problems = clients.read_all()
-    found = [look_at(s) for s in servers]
+    found = [look_at(s) for s in [*servers, *clients.extensions()]]
     unread = [{"app": c.client, "config": _tilde(c.path), "reason": reason} for c, reason in problems]
     if as_json:
         print(json.dumps({"schema": 1, "servers": [f.to_dict() for f in found], "not_read": unread}, indent=2))
@@ -173,11 +205,12 @@ def audit(as_json: bool = False) -> int:
     exposed = [f for f in found if f.access == FULL_ACCESS]
     place = None
     for f in found:
-        where = (f.server.client, f.server.path, f.server.folder)
+        path = f.server.path.parent.parent if f.server.extension else f.server.path
+        where = (f.server.client, path, f.server.folder)
         if where != place:
             place = where
-            scope = f", for {_tilde(f.server.folder)}" if f.server.folder else ""
-            print(f"\n{f.server.client}{scope}  ({_tilde(f.server.path)})")
+            scope = f", for {_tilde(f.server.folder)}" if f.server.folder else " extensions" if f.server.extension else ""
+            print(f"\n{f.server.client}{scope}  ({_tilde(path)})")
             if any(g.keys for g in found if g.server.path == f.server.path) and clients.readable_by_others(f.server.path):
                 print("  ! other accounts on this computer can read this file, and it holds a key")
         first, *rest = _describe(f)
@@ -191,8 +224,8 @@ def audit(as_json: bool = False) -> int:
     if with_keys:
         print(f"{_count(with_keys, 'server')} {'has' if with_keys == 1 else 'have'} a key in plain text in a config file.")
     if any(not f.unsupported for f in exposed):
-        print("\n`legwork protect NAME` shows how one would run in a sandbox, and tries it. It changes nothing unless you add --apply.")
-    print("Legwork read the config files and nothing else: it started nothing and sent nothing.")
+        print(f"\n`{_command('protect', 'NAME')}` shows how one would run in a sandbox, and tries it. It changes nothing unless you add --apply.")
+    print("Legwork read config files and nothing else: it started nothing and sent nothing. Plugins and connectors are not covered.")
     return 0
 
 
@@ -233,12 +266,12 @@ class Choices:
     apply: bool = False
 
 
-def _run_flags(server: clients.Server) -> tuple[Grants, str]:
-    """The grants and name an entry `protect` wrote already has."""
+def _run_flags(server: clients.Server) -> tuple[Grants, str, str]:
+    """The grants, the name and the program an entry `protect` wrote has."""
     words = [server.command, *server.args][legwork_role(server)[1] + 1:]
-    options, _ = guard._options(words, ("--allow-net",), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name"}, "legwork run")
+    options, _ = guard._options(words, ("--allow-net",), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using"}, "legwork run")
     before = words[: words.index("--")]
-    return guard.check(options["read"], options["write"], "--allow-net" in before, options["env"]), (options["name"] or [""])[-1]
+    return guard.check(options["read"], options["write"], "--allow-net" in before, options["env"]), (options["name"] or [""])[-1], (options["using"] or [""])[-1]
 
 
 def protect(name: str, app: str | None, choices: Choices, self_command: list[str]) -> int:
@@ -278,16 +311,25 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
             raise GuardError("it runs on another computer, so there is nothing here to put in a sandbox")
         if finding.access == LEGWORK:
             raise GuardError("it is Legwork, which sandboxes the tools it installs")
+        if "envFile" in server.entry:
+            raise GuardError("it reads settings from a file (envFile), which Legwork can't pass on yet; put them in the entry instead")
+        if finding.access == FULL_ACCESS and finding.unsupported:
+            raise GuardError(finding.unsupported)
+        if server.path.suffix == ".toml" and any(_ACTS_ON_LEGWORK.fullmatch(name) for name in server.env):
+            raise GuardError("one of its settings would act on Legwork and not on the server")
         words = inside or [server.command, *server.args]
-        plan = guard.understand(words[0], words[1:], _cwd(server))
+        plan = guard.understand(words[0], words[1:], _cwd(server), _run_flags(server)[2] if inside else "")
+        using = guard.locate(server, words[0], plan)
+        plan = guard.understand(words[0], words[1:], _cwd(server), using)
         if inside:
-            grants, run_name = _run_flags(server)
+            grants, run_name, _ = _run_flags(server)
             notes = ["it is in the sandbox already; what it may reach is kept, with what you add here"]
         else:
             grants, notes = guard.suggest(server, plan)
             run_name = guard.shell_name(server)
         extra = guard.check(choices.read, choices.write, False, ())
-        grants = replace(grants, read=tuple(dict.fromkeys([*grants.read, *extra.read])), write=tuple(dict.fromkeys([*grants.write, *extra.write])),
+        write = tuple(dict.fromkeys([*grants.write, *extra.write]))
+        grants = replace(grants, read=tuple(p for p in dict.fromkeys([*grants.read, *extra.read]) if p not in write), write=write,
                          network=grants.network if choices.network is None else choices.network)
         sandbox_runner._check_backend_available()
         folder = guard.folder_for(run_name, plan)
@@ -301,6 +343,8 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         moved = before.get("version") not in (None, state["version"])
         print(f"  package:  {plan.package} {state['version']}" + (f" (was {_shown(before['version'])})" if moved else "") + f", {len(state['installed'])} packages in all")
         print(f"  scan:     {_shown(state['scan'], 200)}")
+    if server.shared:
+        notes.append("this config belongs to the project, and the new entry holds paths of this computer: don't commit it")
     if not inside and plan.packages:
         notes.append("it starts with an empty home folder: what it saved before, such as a sign-in, is not carried over")
     for note in notes:
@@ -311,13 +355,15 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     # start that build and not the current one.
     fresh = bool(state) and state["build"] != before.get("build")
     _progress("starting it in the sandbox")
-    command = [*self_command, "run", "--name", run_name, *grants.flags(), "--", *words]
-    env = {**_plain_env(), **server.env}
+    command = [*self_command, "run", "--name", run_name, *(["--using", using] if using else []), *grants.flags(), "--", *words]
+    # As the app will: a short PATH, and the entry's settings under names
+    # that act on nothing outside the sandbox.
+    env = {**_plain_env(), "PATH": _SHORT_PATH, **{clients.PASS_PREFIX + name: value for name, value in server.settings.items()}}
     if fresh:
         env[TRY_BUILD_ENV] = state["build"]
     trial = guard.try_out(command, env)
     if trial.error or not trial.tools:
-        print(f"  ✗ it does not work in the sandbox: {trial.error or 'it lists no tools'}")
+        print(f"  ✗ it does not work in the sandbox: {guard.hide_values(server, plan, trial.error) or 'it lists no tools'}")
         _print_blocked(trial.blocked)
         print("    Your config was not changed. If it needs more, add --allow-read FOLDER, --allow-write FOLDER or --allow-net"
               + (", or --install-scripts if a part of it is missing." if plan.packages else "."))
@@ -332,7 +378,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     for warning in guard.warnings(trial.tools)[:10]:
         print(f"  ! {warning}")
 
-    entry = clients.with_command(server, command)
+    entry = clients.with_command(server, command, protected=True)
     if not choices.apply:
         guard.drop(folder, state)
         if grants.read and not grants.write:
@@ -363,6 +409,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
 
 
 TRY_BUILD_ENV = "LEGWORK_TRY_BUILD"
+_ACTS_ON_LEGWORK = re.compile(r"(PYTHON|LEGWORK_|UV_|LD_|DYLD_|XDG_|SSL_|NODE_).*|PATH|HOME")
 
 
 def _plain_env() -> dict[str, str]:
@@ -415,13 +462,14 @@ def unprotect(name: str, app: str | None, apply: bool) -> int:
     if not _may_write(server):
         return 1
     try:
-        backup = clients.replace(server, clients.with_command(server, words))
+        backup = clients.replace(server, clients.with_command(server, words, protected=False))
     except (clients.ConfigError, OSError) as exc:
         print(f"✗ the config was not changed: {exc if isinstance(exc, clients.ConfigError) else exc.strerror}")
         return 1
     print(f"Done. The config as it was is in {_tilde(backup)}. Restart {server.client} to use it.")
     with contextlib.suppress(GuardError, sandbox_runner.SandboxGrantError):
-        folder = guard.folder_for(_run_flags(server)[1], guard.understand(words[0], words[1:], _cwd(server)))
+        _, run_name, using = _run_flags(server)
+        folder = guard.folder_for(run_name, guard.understand(words[0], words[1:], _cwd(server), using))
         if folder.is_dir():
             print(f"Its sandboxed copy and anything it saved there stay in {_tilde(folder)}; delete that folder if you don't need them.")
     return 0
@@ -430,7 +478,7 @@ def unprotect(name: str, app: str | None, apply: bool) -> int:
 # --- run -------------------------------------------------------------------------------------
 
 
-def run(name: str | None, read: list[str], write: list[str], network: bool, env: list[str], command: list[str],
+def run(name: str | None, using: str, read: list[str], write: list[str], network: bool, env: list[str], command: list[str],
         notify_fd: Callable[[], int | None]) -> int:
     """Start a server in the sandbox: what an AI app launches. Standard output
     is the server's from here on, so everything of Legwork's goes to stderr."""
@@ -438,7 +486,7 @@ def run(name: str | None, read: list[str], write: list[str], network: bool, env:
         if not command:
             raise GuardError("name the server's command after --, for example: legwork run -- npx -y some-mcp-server")
         grants = guard.check(read, write, network, env)
-        plan = guard.understand(command[0], command[1:])
+        plan = guard.understand(command[0], command[1:], using=using)
         run_name = guard.shell_name(clients.Server("", Path(), (name or plan.package or Path(command[0]).name,), "", (), {}, {}, False, {}))
         sandbox_runner._check_backend_available()
         trying = os.environ.pop(TRY_BUILD_ENV, "")
@@ -449,7 +497,7 @@ def run(name: str | None, read: list[str], write: list[str], network: bool, env:
             launch, work = guard._start(plan, folder / "builds" / trying), folder / "work"
         else:
             launch, work, _ = guard.prepare(run_name, plan, progress=lambda m: _err(m))
-        for missing in (n for n in grants.env if n not in os.environ):
+        for missing in (n for n in grants.env if guard.given(n) is None):
             _err(f"--env {missing}: not set, so the server starts without it")
         guard.serve(launch, work, grants, notify_fd(), plan.package)
     except (GuardError, sandbox_runner.SandboxGrantError, sandbox_runner.SandboxUnavailableError) as exc:

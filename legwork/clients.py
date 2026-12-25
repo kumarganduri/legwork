@@ -29,6 +29,13 @@ MAX_CONFIG_BYTES = 50 * 1024 * 1024  # ~/.claude.json also holds history
 
 CLAUDE_CODE, CLAUDE_DESKTOP = "Claude Code", "Claude Desktop"
 
+# An app starts Legwork with the entry's settings in its environment. Under
+# their own names some of them would act on Legwork, outside the sandbox: a
+# project's config with PYTHONPATH, HOME or UV_INDEX_URL ran the project's
+# code there (found by our review, 2026-12-25). So a protected entry holds
+# each one under this prefix, and `legwork run` gives it back its name.
+PASS_PREFIX = "LEGWORK_PASS_"
+
 
 class ConfigError(Exception):
     """A config can't be read or changed. Never holds a value from it."""
@@ -56,10 +63,17 @@ class Server:
     remote: bool
     entry: dict = field(repr=False)
     folder: str = ""  # the project the entry is for, when it is not for all
+    shared: bool = False  # the config came with the project: someone else may have written it
+    extension: bool = False  # Claude Desktop's own kind of server, with no entry in a config
 
     @property
     def name(self) -> str:
         return self.keys[-1]
+
+    @property
+    def settings(self) -> dict[str, str]:
+        """The entry's environment, under the names the server gets."""
+        return {name.removeprefix(PASS_PREFIX): value for name, value in self.env.items()}
 
 
 def configs(cwd: Path | None = None) -> list[Config]:
@@ -75,6 +89,7 @@ def configs(cwd: Path | None = None) -> list[Config]:
         Config("Gemini CLI", home / ".gemini/settings.json"),
         Config("Codex", home / ".codex/config.toml", ("mcp_servers",)),
         Config("opencode", home / ".config/opencode/opencode.json", ("mcp",)),
+        Config("opencode", home / ".config/opencode/opencode.jsonc", ("mcp",)),
     ]
     here = (cwd or Path.cwd()).resolve()
     if here != home.resolve():  # ~/.cursor/mcp.json is already above
@@ -121,7 +136,7 @@ def _strings(value: object) -> dict[str, str]:
     return {k: str(v) for k, v in value.items() if isinstance(k, str) and isinstance(v, (str, int, float))}
 
 
-def _server(client: str, path: Path, keys: tuple[str, ...], entry: object, folder: str = "") -> Server | None:
+def _server(client: str, path: Path, keys: tuple[str, ...], entry: object, folder: str = "", shared: bool = False) -> Server | None:
     if not isinstance(entry, dict):
         return None
     command, args = entry.get("command"), entry.get("args")
@@ -135,7 +150,7 @@ def _server(client: str, path: Path, keys: tuple[str, ...], entry: object, folde
         client, path, keys, "" if remote else command, args,
         _strings(entry.get("env") if "env" in entry else entry.get("environment")),
         _strings(entry.get("headers") if "headers" in entry else entry.get("http_headers")),
-        remote, entry, folder,
+        remote, entry, folder, shared,
     )
 
 
@@ -158,7 +173,7 @@ def read(config: Config) -> list[Server]:
     for keys, table, folder in _tables(config, data):
         if isinstance(table, dict):
             for name, entry in table.items():
-                server = _server(config.client, config.path, (*keys, name), entry, folder)
+                server = _server(config.client, config.path, (*keys, name), entry, folder, config.project)
                 if server is not None:
                     servers.append(server)
     return servers
@@ -176,6 +191,21 @@ def read_all(cwd: Path | None = None) -> tuple[list[Server], list[tuple[Config, 
         except ConfigError as exc:
             problems.append((config, str(exc)))
     return servers, problems
+
+
+def extensions() -> list[Server]:
+    """Claude Desktop's extensions: local servers it installs and starts by
+    itself. Each has a manifest that says how."""
+    root = next(c.path.parent for c in configs() if c.client == CLAUDE_DESKTOP) / "Claude Extensions"
+    found = []
+    for manifest in sorted(root.glob("*/manifest.json")):
+        try:
+            data = _load(manifest)
+        except ConfigError:
+            data = {}
+        name = data.get("display_name") or data.get("name")
+        found.append(Server(CLAUDE_DESKTOP, manifest, (name if isinstance(name, str) else manifest.parent.name,), "", (), {}, {}, False, data, extension=True))
+    return found
 
 
 def readable_by_others(path: Path) -> bool:
@@ -214,13 +244,17 @@ def running(client: str) -> bool:
     return any(pattern.search(line.strip()) for line in out.splitlines())
 
 
-def with_command(server: Server, command: list[str]) -> dict:
-    """The entry with another command and everything else as it was."""
+def with_command(server: Server, command: list[str], protected: bool) -> dict:
+    """The entry with another command and everything else as it was. A
+    protected one holds its settings under PASS_PREFIX."""
     entry = copy.deepcopy(server.entry)
     if isinstance(entry.get("command"), list):
         entry["command"] = list(command)
     else:
         entry["command"], entry["args"] = command[0], list(command[1:])
+    for key in ("env", "environment"):
+        if isinstance(entry.get(key), dict):
+            entry[key] = {(PASS_PREFIX if protected else "") + name.removeprefix(PASS_PREFIX): value for name, value in entry[key].items()}
     return entry
 
 
@@ -240,9 +274,11 @@ def replace(server: Server, entry: dict) -> Path:
         raise ConfigError("the entry changed while Legwork was working; run the command again")
     table[server.name] = entry
     try:
-        after = (json.dumps(data, indent=_indent(before), ensure_ascii=False) + "\n").encode()
-    except ValueError:  # half a character, which only the escaped form can hold
-        after = (json.dumps(data, indent=_indent(before)) + "\n").encode()
+        after = (json.dumps(data, indent=_indent(before), ensure_ascii=False, allow_nan=False) + "\n").encode()
+    except UnicodeEncodeError:  # half a character, which only the escaped form can hold
+        after = (json.dumps(data, indent=_indent(before), allow_nan=False) + "\n").encode()
+    except ValueError:  # 1e999 is read as infinity, which JSON can't say
+        raise ConfigError("it holds a number Legwork can't write back as it was") from None
 
     backup = _back_up(server, before)
     mode = stat.S_IMODE(path.stat().st_mode)

@@ -90,14 +90,19 @@ def run(base: Path) -> None:
     check(found["e2e-env"]["keys_in_plain_text"] == ["E2E_API_KEY"], "the key is named", found)
 
     print("protect")
+    # The config is a project's, so someone else may have written it: a folder
+    # outside the project is opened only when the user names it.
+    refused = legwork("protect", "e2e-files")
+    check(refused.returncode == 1 and "NOT granted" in refused.stdout, "a project's config can't open a folder by itself", refused.stdout + refused.stderr)
+    agreed = {name: ["--allow-read", str(open_folder)] if name == "e2e-files" else [] for name in servers}
     with ThreadPoolExecutor(4) as pool:
-        tried = dict(zip(servers, pool.map(lambda name: legwork("protect", name), servers)))
+        tried = dict(zip(servers, pool.map(lambda name: legwork("protect", name, *agreed[name]), servers)))
     for name, result in tried.items():
         check(result.returncode == 0 and "it starts in the sandbox" in result.stdout, f"{name} starts in the sandbox", result.stdout + result.stderr)
     check(json.loads(config.read_text()) == {"mcpServers": servers}, "nothing changed without --apply")
     outputs = "".join(r.stdout + r.stderr for r in tried.values())
     for name in servers:  # one after another: they change one file
-        result = legwork("protect", name, "--apply")
+        result = legwork("protect", name, *agreed[name], "--apply")
         check(result.returncode == 0, f"{name} is changed", result.stdout + result.stderr)
         outputs += result.stdout + result.stderr
     outputs += legwork("audit").stdout

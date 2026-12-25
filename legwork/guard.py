@@ -30,7 +30,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -55,6 +55,12 @@ class GuardError(Exception):
     Never holds a value from a config."""
 
 
+def _label(name: str, other: str) -> str:
+    """A word of a command as it can be shown, or `other`: in a badly written
+    entry the "command" is a whole line, with a key in it."""
+    return name if re.fullmatch(r"[A-Za-z0-9@][A-Za-z0-9_.+@/-]{0,60}", name) and not _is_secret("", name) else other
+
+
 def _shown(text: object, limit: int = 80) -> str:
     return receipts._printable(str(text))[:limit]
 
@@ -73,6 +79,8 @@ class Plan:
     program: tuple[str, ...] = field(default=(), repr=False)  # PROGRAM only: what to start
     args: tuple[str, ...] = field(default=(), repr=False)  # the server's own arguments: they can hold keys
     code: Path | None = None  # PROGRAM only: the server's own file
+    project: Path | None = None  # `uv run` only: the project's folder
+    using: str = field(default="", repr=False)  # the Node or the program found when it was protected
 
     @property
     def package(self) -> str:
@@ -126,15 +134,34 @@ def _options(args: list[str], flags: Iterable[str], valued: dict[str, str], tool
         if option in valued:
             if not equals:
                 if not rest:
-                    raise GuardError(f"{tool}'s {_shown(option)} has no value")
+                    raise GuardError(f"{tool}'s {option} has no value")
                 value = rest.pop(0)
             found[valued[option]].append(value)
         elif option not in flags:
-            raise GuardError(f"it uses {tool}'s {_shown(option, 40)}, which Legwork doesn't know how to keep")
+            shown = f" ({option})" if re.fullmatch(r"--[a-z][a-z-]{1,30}", option) else ""
+            raise GuardError(f"it uses an option of {tool}{shown} that Legwork doesn't know how to keep")
     return found, rest
 
 
-def _npx(args: list[str]) -> Plan:
+def _whole(args: Iterable[str], cwd: Path) -> tuple[str, ...]:
+    """The arguments with paths written in full: the server gets a folder of
+    its own to run in, so what was relative to the app's folder would mean
+    another place, and the sandbox opens the folder a link leads to, not the
+    link."""
+    found = []
+    for arg in args:
+        option, equals, value = arg.partition("=") if arg.startswith("-") else ("", "", arg)
+        relative = value in (".", "..") or value.startswith(("./", "../"))
+        if relative or value.startswith("/"):
+            path = cwd / value
+            with contextlib.suppress(OSError):  # a name too long to be a path
+                if path.exists() and (relative or _hidden(path)):
+                    value = str(path.resolve())
+        found.append(option + equals + value)
+    return tuple(found)
+
+
+def _npx(args: list[str], cwd: Path, using: str) -> Plan:
     options, rest = _options(args, ("-y", "--yes", "-q", "--quiet", "--prefer-online", "--prefer-offline"),
                              {"-p": "package", "--package": "package"}, "npx")
     packages, binary = [_npm_spec(p) for p in options["package"]], ""
@@ -146,10 +173,10 @@ def _npx(args: list[str]) -> Plan:
         packages = [_npm_spec(rest.pop(0))]
     if package_name(NPM, packages[0]) == "mcp-remote":
         raise GuardError("it is a bridge to a server on the internet and signs in through your browser, which the sandbox doesn't allow")
-    return Plan(NPM, tuple(packages), binary, args=tuple(rest))
+    return Plan(NPM, tuple(packages), binary, args=_whole(rest, cwd), using=using)
 
 
-def _uvx(args: list[str]) -> Plan:
+def _uvx(args: list[str], cwd: Path) -> Plan:
     options, rest = _options(args, ("-q", "--quiet", "--refresh", "--isolated", "--no-progress"),
                              {"--from": "from", "--with": "with", "--python": "python", "-p": "python"}, "uvx")
     if not rest:
@@ -164,13 +191,13 @@ def _uvx(args: list[str]) -> Plan:
     python = options["python"][-1] if options["python"] else ""
     if python and not re.fullmatch(r"(python)?3\.\d+(\.\d+)?", python):
         raise GuardError("it names a Python by its path; Legwork needs a version, such as 3.12")
-    return Plan(PYPI, (main, *extra), binary, ".".join(python.removeprefix("python").split(".")[:2]), args=tuple(rest))
+    return Plan(PYPI, (main, *extra), binary, ".".join(python.removeprefix("python").split(".")[:2]), args=_whole(rest, cwd))
 
 
 def _uv(args: list[str], cwd: Path) -> Plan:
     options, rest = _options(args, ("-q", "--quiet"), {"--directory": "folder", "--project": "folder"}, "uv")
     if rest[:2] == ["tool", "run"]:
-        return _uvx(rest[2:])
+        return _uvx(rest[2:], cwd)
     if rest[:1] != ["run"]:
         raise GuardError("Legwork doesn't know this uv command")
     more, rest = _options(rest[1:], ("-q", "--quiet", "--no-sync", "--frozen", "--locked"),
@@ -191,25 +218,25 @@ def _uv(args: list[str], cwd: Path) -> Plan:
     else:
         command = programs / first
         if "/" in first or not command.exists():
-            raise GuardError(f"{_shown(first, 40)} is not in the project's .venv")
-    return _program(str(command), rest, folder)
+            raise GuardError(f"{_label(first, 'its program')} is not in the project's .venv")
+    return replace(_program(str(command), rest, folder), project=folder.resolve())
 
 
 _INTERPRETER = re.compile(r"(node|nodejs|python(\d(\.\d+)?)?)")
 
 
-def _program(command: str, args: list[str], cwd: Path) -> Plan:
+def _program(command: str, args: list[str], cwd: Path, using: str = "") -> Plan:
     given = Path(command).expanduser()
-    if "/" in command:
+    if using and os.access(using, os.X_OK):
+        found = using
+    elif "/" in command:
         found = str(cwd / given) if (cwd / given).exists() else None
     else:
         found = shutil.which(command)
     if found is None or not os.access(found, os.X_OK) or Path(found).is_dir():
-        raise GuardError(f"the program {_shown(Path(command).name, 40)} was not found on this computer")
+        raise GuardError(f"{_label(Path(command).name, 'its program')} was not found on this computer")
     interpreted = bool(_INTERPRETER.fullmatch(Path(found).name))
-    # The server gets a folder of its own to run in, so what was relative to
-    # the app's folder is written in full.
-    whole = [str((cwd / a).resolve()) if (a in (".", "..") or a.startswith(("./", "../"))) and (cwd / a).exists() else a for a in args]
+    whole = list(_whole(args, cwd))
     code = None if interpreted else Path(found)
     if interpreted:
         for i, arg in enumerate(whole):
@@ -223,16 +250,17 @@ def _program(command: str, args: list[str], cwd: Path) -> Plan:
     return Plan(PROGRAM, program=(found, *whole), args=tuple(whole), code=code)
 
 
-def understand(command: str, args: Iterable[str], cwd: Path | None = None) -> Plan:
-    """What a server's command starts. Raises GuardError when Legwork can't
-    keep its meaning in the sandbox."""
+def understand(command: str, args: Iterable[str], cwd: Path | None = None, using: str = "") -> Plan:
+    """What a server's command starts. `using` is the Node or the program
+    `locate` found for it. Raises GuardError when Legwork can't keep its
+    meaning in the sandbox."""
     args, name, cwd = list(args), Path(command).name, cwd or Path.cwd()
     if name in ("npx", "bunx"):
-        return _npx(args)
+        return _npx(args, cwd, using)
     if name in ("npm", "pnpm") and args[:1] and args[0] in ("exec", "x", "dlx"):
-        return _npx(args[1:])
+        return _npx(args[1:], cwd, using)
     if name == "uvx":
-        return _uvx(args)
+        return _uvx(args, cwd)
     if name == "uv":
         return _uv(args, cwd)
     if name in ("docker", "podman", "nerdctl", "container"):
@@ -241,7 +269,35 @@ def understand(command: str, args: Iterable[str], cwd: Path | None = None) -> Pl
         raise GuardError(f"it starts through {name}, so Legwork can't tell what runs; name the server's own command instead")
     if name in ("npm", "pnpm", "yarn", "bun", "deno", "pipx"):
         raise GuardError(f"Legwork doesn't know how to start a server through {name}; use npx, uvx, node or python")
-    return _program(command, args, cwd)
+    return _program(command, args, cwd, using)
+
+
+def locate(server: clients.Server, command: str, plan: Plan) -> str:
+    """The Node or the program a server starts with, to be named in its new
+    entry: an app opened from the Dock has a short PATH and may find another
+    one, or none."""
+    if plan.kind == PYPI or plan.project is not None:
+        return ""
+    path = None if server.shared else server.settings.get("PATH") or None
+    if plan.kind == PROGRAM:
+        found = plan.program[0] if "/" in command else shutil.which(command, path=path) or plan.program[0]
+    else:
+        tool = command if "/" in command else shutil.which(command, path=path)
+        beside = Path(tool).expanduser().parent / "node" if tool else None
+        found = str(beside) if beside is not None and os.access(beside, os.X_OK) else shutil.which("node", path=path) or ""
+    if not found:
+        return ""
+    whole = Path(os.path.abspath(Path(found).expanduser()))
+    # Legwork asks Node where it is, outside the sandbox. A program that came
+    # with the project must not be what it asks.
+    if server.shared and _is_node(whole, plan) and any(
+            p.is_relative_to(Path(server.folder).resolve()) for p in (whole, whole.resolve())):
+        raise GuardError("it starts with a Node that came with the project; use the Node installed on this computer")
+    return str(whole.resolve() if "fnm_multishells" in str(whole) else whole)  # fnm makes a new folder for each terminal
+
+
+def _is_node(program: Path, plan: Plan) -> bool:
+    return plan.kind == NPM or program.name in ("node", "nodejs")
 
 
 def shell_name(server: clients.Server) -> str:
@@ -296,14 +352,15 @@ def _hidden(path: Path) -> bool:
 
 
 def _project_of(code: Path) -> Path:
-    """The folder a server's own file needs: its project, or just the file's folder."""
+    """What a server's own file needs: its project's folder, or only the file
+    when nothing marks a project (it may be loose in Downloads)."""
     home = Path.home().resolve()
     for folder in code.parents:
         if folder == home or not folder.is_relative_to(home):
             break
         if any((folder / mark).exists() for mark in ("package.json", "pyproject.toml", "setup.py", ".git")):
             return folder
-    return code.parent
+    return code
 
 
 # Servers known to save inside their own package, which is read-only here and
@@ -314,7 +371,9 @@ _SAVES_IN_ITS_PACKAGE = {"@modelcontextprotocol/server-memory": ("MEMORY_FILE_PA
 
 
 def suggest(server: clients.Server, plan: Plan) -> tuple[Grants, list[str]]:
-    """The access an entry shows the server needs, and why, in words."""
+    """The access an entry shows the server needs, and why, in words. When the
+    config came with a project, its author chose the words, so nothing
+    outside the project and no internet is proposed: the user adds those."""
     notes: list[str] = []
     wanted: list[tuple[Path, str]] = []
     if plan.kind == PROGRAM and plan.code is not None and _hidden(plan.code):
@@ -325,7 +384,10 @@ def suggest(server: clients.Server, plan: Plan) -> tuple[Grants, list[str]]:
         path = Path(value)
         if path.is_absolute() and path.exists() and _hidden(path) and path.resolve() != plan.code:
             wanted.append((path.resolve(), "is on the server's command line"))
-    for value in server.env.values():
+    if plan.project is not None and _hidden(plan.project):
+        wanted.append((plan.project, "is the server's project"))
+    own = Path(server.folder).resolve() if server.shared else None
+    for value in server.settings.values():
         path = Path(value)
         if path.is_absolute() and path.exists() and _hidden(path):
             wanted.append((path.resolve(), "is in the server's settings"))
@@ -333,18 +395,24 @@ def suggest(server: clients.Server, plan: Plan) -> tuple[Grants, list[str]]:
     for path, why in wanted:
         if any(path.is_relative_to(known) for known in read):
             continue
+        if own is not None and not path.is_relative_to(own):
+            notes.append(f"NOT granted: {_home_as_tilde(path)} {why}, and this config came with the project; if you agree, add --allow-read")
+            continue
         try:
             read += check([str(path)], (), False, ()).read
             notes.append(f"it may read {_home_as_tilde(path)}, which {why}")
         except sandbox_runner.SandboxGrantError as exc:
             notes.append(f"NOT granted: {_home_as_tilde(path)} {why}, but {str(exc).split(': ', 1)[-1]}")
-    names = tuple(n for n in server.env if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n) and not _RESERVED.fullmatch(n))
-    keys = secret_names(server)
+    names = tuple(n for n in server.settings if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n) and not _RESERVED.fullmatch(n))
+    # By name too: "${input:api-key}" is filled in by the app, and is a key.
+    keys = bool(secret_names(server)) or any(_SECRET_NAME.search(name) for name in server.settings)
     if names:
         notes.append(f"it gets its own settings, by name: {', '.join(names)}")
-    if keys:
+    if keys and server.shared:
+        notes.append("NOT granted: it holds a key, so it probably needs the internet, and this config came with the project; if you agree, add --allow-net")
+    elif keys:
         notes.append("it may use the internet, since it holds a key; leave that out with --no-net")
-    return Grants(tuple(read), (), bool(keys), names), notes
+    return Grants(tuple(read), (), keys and not server.shared, names), notes
 
 
 def _home_as_tilde(path: Path) -> str:
@@ -365,15 +433,35 @@ def _is_secret(name: str, value: str) -> bool:
                 or any(pattern.search(value) for pattern in _SECRET_PATTERNS.values()))
 
 
+_NAMED_VALUE = re.compile(r"([A-Za-z][A-Za-z0-9_-]{1,50})\s*[:=]\s*([^/].*)", re.DOTALL)
+
+
+def hide_values(server: clients.Server, plan: Plan, text: str) -> str:
+    """Text a server wrote, without the values its entry gave it: a server
+    that fails can print its arguments."""
+    values = {*server.env.values(), *server.headers.values()}
+    for arg in plan.args:
+        if not arg.startswith("/"):
+            values |= {arg, arg.partition("=")[2]}
+    for value in list(values):
+        values |= set(value.split())
+    for value in sorted(values, key=len, reverse=True):
+        if len(value) >= 6:
+            text = text.replace(value, "•••")
+    return text
+
+
 def secret_names(server: clients.Server) -> list[str]:
     """Where the entry holds a key or password in plain text: names of
     settings, never the values."""
-    found = [name for name, value in {**server.env, **server.headers}.items() if _is_secret(name, value)]
+    found = [name for name, value in {**server.settings, **server.headers}.items() if _is_secret(name, value)]
     option = ""
     for arg in server.args:
         name, equals, value = arg.partition("=") if arg.startswith("-") else (option, "", arg)
         if _is_secret(name.lstrip("-"), value if equals or name is option else ""):
             found.append(f"the argument {_shown(name, 40)}" if name else "an argument")
+        elif not equals and (inside := _NAMED_VALUE.fullmatch(arg)) and _is_secret(inside[1], inside[2]):
+            found.append(f"the argument {inside[1]}")  # a header, or docker's -e NAME=value
         option = arg if arg.startswith("-") and not equals else ""
     return [_shown(name, 60) for name in dict.fromkeys(found)]
 
@@ -415,9 +503,9 @@ def _only_one(folder: Path):
         yield
 
 
-def _node() -> registry_store.Runtime:
+def _node(using: str = "") -> registry_store.Runtime:
     try:
-        return registry_store.find_node()
+        return registry_store.find_node(using)
     except registry_store.StoreError as exc:
         raise GuardError(str(exc)) from exc
 
@@ -441,12 +529,13 @@ def _run_install(command: list[str], app: Path, cache: Path, path: str, read_onl
     return [f"{host['host']}:{host['port']}" for host in result.contacted if not host.get("refused")]
 
 
-def _scan(root: Path, plan: Plan) -> str:
+def _scan(root: Path, plan: Plan, built: bool = False) -> str:
     receipt = receipts.build(root, plan.package, "", "", "")
     blocking = [f for f in receipt.findings if f["blocks"]]
     if blocking:
         where = _shown(f"{blocking[0]['file']}, line {blocking[0]['line'] or '?'}: {blocking[0]['pattern']}", 200)
-        raise GuardError(f"the scan found code that hides what it does ({where}). Nothing of it was run, and your config was not changed")
+        ran = "Its build may have run, in the sandbox" if built else "Nothing of it was run"
+        raise GuardError(f"the scan found code that hides what it does ({where}). {ran}, and your config was not changed")
     return receipt.summary
 
 
@@ -464,7 +553,7 @@ def _install(plan: Plan, folder: Path, scripts: bool, progress: Callable[[str], 
         progress(f"installing {' '.join(plan.packages)} in the sandbox, without its keys")
         hosts: list[str]
         if plan.kind == NPM:
-            runtime = _node()
+            runtime = _node(plan.using)
             (build / "package.json").write_text('{"name": "legwork-protected", "private": true}\n')
             hosts = _run_install(["npm", "install", "--ignore-scripts", "--save-exact", *NPM_FLAGS, "--", *plan.packages],
                                  build, cache, runtime.path, runtime.read_only)
@@ -477,7 +566,7 @@ def _install(plan: Plan, folder: Path, scripts: bool, progress: Callable[[str], 
             hosts = _run_install([str(venv / "bin/python"), "-m", "pip", "install", *PIP_FLAGS, *only_built, "--", *plan.packages], build, cache, path)
             code = venv
         progress("scanning what was installed")
-        summary = _scan(code, plan)
+        summary = _scan(code, plan, built=scripts and plan.kind == PYPI)
         if scripts and plan.kind == NPM:
             progress("running its install scripts in the sandbox")
             hosts += _run_install(["npm", "rebuild", *NPM_FLAGS], build, cache, runtime.path, runtime.read_only)
@@ -505,7 +594,7 @@ def _version(plan: Plan, build: Path) -> str:
 
 def _start(plan: Plan, build: Path) -> Launch:
     if plan.kind == NPM:
-        runtime = _node()
+        runtime = _node(plan.using)
         return Launch([*_npm_start(plan, build, runtime.program), *plan.args], runtime.path, (build, *runtime.read_only))
     programs = build / ".venv" / "bin"
     if not (programs / "python").exists():
@@ -568,19 +657,31 @@ def _environment(program: Path) -> Path | None:
     return None
 
 
+def _pythons_of(environment: Path) -> list[Path]:
+    """The Python an environment was made from, and each link on the way to
+    it: uv's cpython-3.12-… is a link to its cpython-3.12.4-…, and the sandbox
+    must be able to read both."""
+    needs, current = [], environment / "bin" / "python"
+    for _ in range(10):
+        if not current.is_symlink():
+            break
+        current = Path(os.path.normpath(current.parent / os.readlink(current)))
+        root = current.parent.parent
+        if current.parent.name == "bin" and root != environment and _hidden(root):
+            needs.append(root.parent if root.is_symlink() else root)
+    return needs
+
+
 def _start_program(plan: Plan) -> Launch:
     found, *rest = plan.program
     if re.fullmatch(r"node|nodejs", Path(found).name):
-        runtime = _node()
+        runtime = _node(found)
         return Launch([runtime.program, *rest], runtime.path, runtime.read_only)
     program = Path(found)
     environment = _environment(program)
     needs: list[Path] = []
     if environment is not None:
-        needs.append(environment)
-        base = (environment / "bin" / "python").resolve()
-        if _hidden(base):
-            needs.append(base.parent.parent)
+        needs += [environment, *_pythons_of(environment)]
         if program.is_symlink() and not program.parent.samefile(environment / "bin"):
             program = program.resolve()  # ~/.local/bin/tool -> the environment's own script
     else:
@@ -635,11 +736,18 @@ def drop(folder: Path, state: dict) -> None:
         shutil.rmtree(folder / "builds" / state["build"], ignore_errors=True)
 
 
+def given(name: str) -> str | None:
+    """A setting from the config entry, for the server."""
+    return os.environ.get(clients.PASS_PREFIX + name, os.environ.get(name))
+
+
 def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = None, package: str = "") -> None:
     """Become the server, in the sandbox. Does not return."""
     sandbox_runner._check_backend_available()
     work.mkdir(parents=True, exist_ok=True)
-    env = {name: os.environ[name] for name in grants.env if name in os.environ}
+    env = {name: value for name in grants.env if (value := given(name)) is not None}
+    # Its code is read-only, so Python would try and fail to cache it each time.
+    env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
     if package in _SAVES_IN_ITS_PACKAGE:
         setting, file = _SAVES_IN_ITS_PACKAGE[package]
         env.setdefault(setting, str(work.resolve() / file))
@@ -705,7 +813,7 @@ def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIME
         client.initialize(timeout=timeout)
         trial.tools = client.list_tools(timeout=timeout)
     except MCPClientError as exc:
-        trial.error = registry_store.clip(str(exc)[-700:], 700)
+        trial.error = registry_store.clip(" ".join(str(exc).split())[-700:], 700)
     finally:
         if recording:
             looks_blocked = bool(trial.error)
