@@ -378,6 +378,18 @@ def _launcher(name: str) -> str:
     return os.path.realpath(found) if found else f"/usr/bin/{name}"
 
 
+def _refuse_link(workdir: Path) -> None:
+    """A work folder is made by Legwork as a folder. A link in its place was
+    put there by something else, and following it would open whatever it
+    points to. The profile stops a tool from leaving one; this catches one
+    left before that rule existed."""
+    if workdir.is_symlink():
+        raise SandboxUnavailableError(
+            f"{workdir} is a link and not the folder Legwork made, so a tool may have replaced it. Refusing to run. "
+            "Remove the link, and don't use the tool it belongs to again until you know where the link came from."
+        )
+
+
 def _sandboxed_argv(
     command: list[str],
     workdir: Path,
@@ -590,6 +602,13 @@ def _generate_profile(
     extra = [Path(d).resolve() for d in extra_writable]
     for d in extra:
         lines.append(f"(allow file-read* file-write* (subpath {param('WRITABLE', d)}))")
+    # A folder a tool may write in is its to fill, not to replace. Allowed to
+    # write to the folder's own path, a tool emptied it, removed it and left a
+    # link to another folder there; the next start followed the link and
+    # opened that folder to the tool (found by our review, 2026-12-25).
+    # Later rules win, so these narrow the allows above.
+    for name in ('(param "WORKDIR")', *(param("ROOT", d) for d in extra)):
+        lines.append(f"(deny file-write-create file-write-unlink (literal {name}))")
     grants = [Path(d).resolve() for d in read_only]
     for d in grants:  # `legwork serve --allow-read`: read-only, exactly this folder
         lines.append(f"(allow file-read* (subpath {param('GRANT', d)}))")
@@ -718,6 +737,7 @@ def _run_sandboxed(
     proxy_only: bool = False,
 ) -> ExecutionResult:
     _check_backend_available()
+    _refuse_link(workdir)
     workdir.mkdir(parents=True, exist_ok=True)
     profile = None
     if platform.system() == "Darwin":
@@ -934,6 +954,7 @@ def exec_serve(
     (seccomp_notify.py). Without network the tool starts through its loader;
     otherwise the socket is closed and nothing is reported."""
     _check_backend_available()
+    _refuse_link(workdir)
     profile = None
     if platform.system() == "Darwin":  # inline: no file in the writable workdir to tamper with
         profile = _generate_profile(workdir, allow_network=allow_network, read_only=allow_read, local_network=True)

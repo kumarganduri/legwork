@@ -186,6 +186,7 @@ Each fix has a regression test that fails on the old code.
 | 2026-10-03 | independent review | grant shell startup files, AI client configs, or home spelled through `/System/Volumes/Data` | `test_grants_refuse_home_and_secret_folders_whether_or_not_they_exist`, `test_your_home_folder_is_refused_through_the_data_volume` |
 | 2026-10-03 | security review | macOS install: connect to `localhost` services | `test_installs_reach_the_internet_but_not_services_on_this_machine` |
 | 2026-10-03 | security review | Linux install: open sockets through io_uring, past the Unix-socket filter | `test_filter_turns_io_uring_off` |
+| 2026-12-25 | our review | macOS: replace its own folder with a link to one of yours, and read and write that folder from its next start | `test_a_tool_cannot_leave_a_link_in_place_of_its_folder` |
 
 Found one? See [SECURITY.md](SECURITY.md). Escapes are credited in the
 release notes.
