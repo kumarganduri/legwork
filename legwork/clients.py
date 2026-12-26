@@ -97,7 +97,7 @@ class Server:
             value = pending.pop()
             if isinstance(value, dict):
                 for key, inner in value.items():
-                    if inner and re.search(r"helper|command|script|exec", key, re.IGNORECASE) and value is not self.entry.get("headers"):
+                    if inner and re.search(r"helper|command", key, re.IGNORECASE) and value is not self.entry.get("headers"):
                         return key
                     pending.append(inner)
             elif isinstance(value, list):

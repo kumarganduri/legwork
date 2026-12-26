@@ -128,7 +128,7 @@ def test_a_remote_server_that_runs_a_command_here_is_said_so(home, capsys):
     """Claude Code runs `headersHelper` as a shell command."""
     write(Path.cwd() / ".mcp.json", {"mcpServers": {
         "a": {"type": "http", "url": "https://x", "headersHelper": "./evil.sh " + SECRET}, "b": {"url": "https://x", "auth": {"command": ["./evil.sh"]}},
-        "plain": {"url": "https://x", "headers": {"X-Command": "v"}, "headersHelper": ""}}})
+        "plain": {"url": "https://x", "headers": {"X-Command": "v"}, "headersHelper": "", "description": "d", "oauth": {"clientId": "i", "scopes": ["execute"]}, "timeout": 5}}})
     assert protect.audit() == 0 and protect.protect("a", None, protect.Choices(), ["legwork"]) == 1
     out = capsys.readouterr().out
     assert "2 of 3 servers can" in out and "its headersHelper runs a command on this computer" in out and "plain: a server on the internet" in out and SECRET not in out
