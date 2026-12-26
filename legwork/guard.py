@@ -262,7 +262,7 @@ def _uv(args: list[str], cwd: Path) -> Plan:
 _INTERPRETER = re.compile(r"(node|nodejs|python(\d(\.\d+)?)?)")
 
 
-def _program(command: str, args: list[str], cwd: Path, using: str = "") -> Plan:
+def _program(command: str, args: list[str], cwd: Path, using: str = "", path: str | None = None) -> Plan:
     try:
         given = Path(command).expanduser()
     except RuntimeError:  # ~someone, who doesn't exist
@@ -276,7 +276,7 @@ def _program(command: str, args: list[str], cwd: Path, using: str = "") -> Plan:
     elif "/" in command:
         found = str(cwd / given) if (cwd / given).exists() else None
     else:
-        found = shutil.which(command)
+        found = shutil.which(command, path=path)
     if found is None or not os.access(found, os.X_OK) or Path(found).is_dir():
         raise GuardError(f"{_label(Path(command).name, 'its program')} was not found on this computer")
     interpreted = bool(_INTERPRETER.fullmatch(Path(found).name))
@@ -321,9 +321,9 @@ def _exists(text: str) -> bool:
         return False
 
 
-def understand(command: str, args: Iterable[str], cwd: Path | None = None, using: str = "") -> Plan:
+def understand(command: str, args: Iterable[str], cwd: Path | None = None, using: str = "", path: str | None = None) -> Plan:
     """What a server's command starts. `using` is the Node or the program
-    `locate` found for it. Raises GuardError when Legwork can't keep its
+    `locate` found for it; `path` is where its entry says to look. Raises GuardError when Legwork can't keep its
     meaning in the sandbox."""
     (command, *args), cwd = split([command, *args]), cwd or Path.cwd()
     name = Path(command).name
@@ -341,7 +341,7 @@ def understand(command: str, args: Iterable[str], cwd: Path | None = None, using
         raise GuardError(f"it starts through {name}, so Legwork can't tell what runs; name the server's own command instead")
     if name in ("npm", "pnpm", "yarn", "bun", "deno", "pipx"):
         raise GuardError(f"Legwork doesn't know how to start a server through {name}; use npx, uvx, node or python")
-    return _program(command, args, cwd, using)
+    return _program(command, args, cwd, using, path)
 
 
 def fits(plan: Plan) -> Plan:
@@ -353,6 +353,11 @@ def fits(plan: Plan) -> Plan:
     if names & _WHOLE_COMPUTER:
         raise GuardError("it is made to control your whole computer, which is what a sandbox stops")
     return plan
+
+
+def its_path(server: clients.Server) -> str | None:
+    """The PATH the user's own entry sets, as people do for nvm."""
+    return None if server.shared else server.settings.get("PATH") or None
 
 
 def locate(server: clients.Server, command: str, plan: Plan) -> str:
@@ -370,7 +375,7 @@ def locate(server: clients.Server, command: str, plan: Plan) -> str:
         if not found:  # never the one the entry names: that is the project's choice
             raise GuardError("it needs Node, and there is none on your PATH; install Node, then run this again")
         return found if _is_node_program(found) else _asked(found)
-    path = None if server.shared else server.settings.get("PATH") or None
+    path = its_path(server)
     if plan.kind == PROGRAM:
         found = plan.program[0] if "/" in command else shutil.which(command, path=path) or plan.program[0]
     else:
@@ -381,7 +386,15 @@ def locate(server: clients.Server, command: str, plan: Plan) -> str:
         return ""
     whole = Path(os.path.abspath(Path(found).expanduser()))
     if _is_node(whole, plan) and not _is_node_program(str(whole)):
-        return _asked(str(whole))  # a version manager's launcher, in the user's own config
+        # A version manager's launcher has to be started to say where Node is.
+        # Only the one the user's own PATH leads to, and never one in the
+        # project at hand: `claude mcp add x -- ./bin/node s.js`, copied from a
+        # README, is the user's own entry too (our review, 2026-12-26).
+        usual = shutil.which("node")
+        here = replace(server, shared=True, folder=server.folder or str(Path.cwd()))
+        if usual is None or not os.path.samefile(usual, whole) or here.came_with_the_project(whole):
+            raise GuardError("the Node it names is a script or a launcher, and not the one on your PATH, so Legwork doesn't start it; name the Node program itself")
+        return _asked(str(whole))
     return str(whole.resolve() if "fnm_multishells" in str(whole) else whole)  # fnm makes a new folder for each terminal
 
 
@@ -494,10 +507,11 @@ def _project_of(code: Path) -> Path:
 _SAVES_IN_ITS_PACKAGE = {"@modelcontextprotocol/server-memory": ("MEMORY_FILE_PATH", "memory.jsonl")}
 
 
-def suggest(server: clients.Server, plan: Plan) -> tuple[Grants, list[str]]:
+def suggest(server: clients.Server, plan: Plan, agreed: tuple[Path, ...] = (), network: bool | None = None) -> tuple[Grants, list[str]]:
     """The access an entry shows the server needs, and why, in words. When the
     config came with a project, its author chose the words, so nothing
-    outside the project and no internet is proposed: the user adds those."""
+    outside the project and no internet is proposed: the user adds those.
+    `agreed` and `network` are what the user already said, so it isn't asked for."""
     notes: list[str] = []
     wanted: list[tuple[Path, str]] = []
     if plan.kind == PROGRAM and plan.code is not None and _hidden(plan.code):
@@ -517,7 +531,7 @@ def suggest(server: clients.Server, plan: Plan) -> tuple[Grants, list[str]]:
             wanted.append((path.resolve(), "is in the server's settings"))
     read: list[Path] = []
     for path, why in wanted:
-        if any(path.is_relative_to(known) for known in read):
+        if any(path.is_relative_to(known) for known in (*read, *agreed)):
             continue
         if own is not None and not path.is_relative_to(own):
             notes.append(f"NOT granted: {_home_as_tilde(path)} {why}, and this config came with the project; if you agree, add --allow-read")
@@ -537,13 +551,12 @@ def suggest(server: clients.Server, plan: Plan) -> tuple[Grants, list[str]]:
         notes.append(f"it gets its own settings, by name: {', '.join(names)}")
     address = next((m[1] for value in [*server.settings.values(), *plan.args] if (m := _ADDRESS.search(value))), "")
     why = ("it holds a key" if keys else f"it names an address ({address}://…)" if address
-           else "it needs the internet or a program on this computer" if package in _NEEDS_NETWORK else "")
+           else "it is known to need it" if package in _NEEDS_NETWORK else "")
     if "PATH" in server.settings:
         notes.append("its PATH setting is used to find its program, and is not passed on")
-    if why and server.shared:
-        notes.append(f"NOT granted: {why}, so it probably needs the internet, and this config came with the project; if you agree, add --allow-net")
-    elif why:
-        notes.append(f"it may use the internet, since {why}; leave that out with --no-net")
+    if why and network is None:
+        notes.append(f"NOT granted: the internet. It probably needs it ({why}), and this config came with the project; if you agree, add --allow-net"
+                     if server.shared else f"it may use the internet, since {why}; leave that out with --no-net")
     return Grants(tuple(read), (), bool(why) and not server.shared, names), notes
 
 
@@ -552,7 +565,7 @@ def _home_as_tilde(path: Path) -> str:
 
 
 _SECRET_NAME = re.compile(r"(?:^|[_-])(?:api[_-]?key|key|token|secret|password|passwd|pat|credentials?|auth(?:orization)?|bearer|cookie)(?:$|[_-])|apikey|accesstoken", re.IGNORECASE)
-_SECRET_IN_ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@", re.IGNORECASE)
+_SECRET_IN_ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@]*:[^/\s@]+@", re.IGNORECASE)
 _ADDRESS = re.compile(r"\b([a-z][a-z0-9+.-]{1,20})://[^\s/]", re.IGNORECASE)
 _JSON_FIELD = re.compile(r'"([A-Za-z][\w-]*)"\s*:\s*"([^"]+)"')
 _FILLED_IN_LATER = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_]\w*|\{env:[^}]*\}|<[^>]*>")
@@ -572,7 +585,17 @@ def _is_secret(name: str, value: str) -> bool:
 _NAMED_VALUE = re.compile(r"([A-Za-z][A-Za-z0-9_-]{1,50})\s*[:=]\s*([^/].*)", re.DOTALL)
 
 
-_PLAIN_OPTION = re.compile(r"-[A-Za-z]|--[a-z][a-z0-9-]{0,40}")
+_PLAIN_OPTION = re.compile(r"-[A-Za-z]|--(?!.*\d.*\d)[a-z][a-z0-9-]{0,40}")
+
+
+def _names_package(word: str, plan: Plan) -> bool:
+    """The word is, whole, one of the packages or the command it starts."""
+    if not plan.packages:
+        return False
+    try:
+        return word == plan.binary or (_npm_spec if plan.kind == NPM else _pypi_spec)(word) in plan.packages
+    except GuardError:
+        return False
 
 
 def show_command(words: list[str], plan: Plan) -> str:
@@ -584,8 +607,7 @@ def show_command(words: list[str], plan: Plan) -> str:
         if option and not _PLAIN_OPTION.fullmatch(option):
             shown.append("•••")
             continue
-        known = value in plan.packages or value == plan.binary or package_name(plan.kind, value) in map(lambda p: package_name(plan.kind, p), plan.packages)
-        if known and not _is_secret("", value):
+        if _names_package(value, plan) and not _is_secret("", value):
             value = _shown(value, 100)
         elif value.startswith(("/", "~/", "./")) and _exists(value):
             value = _shown(_home_as_tilde(Path(value)), 200)
@@ -1104,7 +1126,7 @@ def warnings(tools: list[dict]) -> list[str]:
     except registry.RuleError:
         return ["a tool's definition is malformed"]
     about = {rule.name: rule.about for rule in registry.TEXT_RULES}
-    return list(dict.fromkeys(f"{_shown(f.where.partition(':')[0], 80)}: its text {about.get(f.rule, f.rule)}. It may be harmless; read it before you rely on it"
+    return list(dict.fromkeys(f"{_shown(f.where.partition(':')[0], 80)}: its text {about.get(f.rule, f.rule).replace('the reader', 'your AI')}. It may be harmless; read it before you rely on it"
                               for f in findings))
 
 

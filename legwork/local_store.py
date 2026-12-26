@@ -56,7 +56,8 @@ class BuildRecord:
 
 
 def legwork_home() -> Path:
-    return Path(os.environ.get(LEGWORK_HOME_ENV) or Path.home() / ".legwork")
+    # In full: a tool starts in its own folder, where a relative path is another one.
+    return Path(os.environ.get(LEGWORK_HOME_ENV) or Path.home() / ".legwork").absolute()
 
 
 def _wrapper_root(ref: RepoRef) -> Path:
