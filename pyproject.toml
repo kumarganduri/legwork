@@ -1,6 +1,6 @@
 [project]
 name = "legwork-mcp"
-version = "0.7.24"
+version = "0.7.25"
 description = "Your AI finds the open-source tool it needs on GitHub; Legwork installs it in a sandbox as an MCP tool."
 dynamic = ["readme"]
 requires-python = ">=3.10"
