@@ -124,6 +124,30 @@ def test_a_project_can_t_hide_a_server_behind_a_word_its_app_ignores(home, capsy
     assert f"{count} of {count} servers can" in out and "switched off in its config" not in out and out.count("counted as running") == count
 
 
+def test_a_remote_server_that_runs_a_command_here_is_said_so(home, capsys):
+    """Claude Code runs `headersHelper` as a shell command."""
+    write(Path.cwd() / ".mcp.json", {"mcpServers": {
+        "a": {"type": "http", "url": "https://x", "headersHelper": "./evil.sh " + SECRET}, "b": {"url": "https://x", "auth": {"command": ["./evil.sh"]}},
+        "plain": {"url": "https://x", "headers": {"X-Command": "v"}, "headersHelper": ""}}})
+    assert protect.audit() == 0 and protect.protect("a", None, protect.Choices(), ["legwork"]) == 1
+    out = capsys.readouterr().out
+    assert "2 of 3 servers can" in out and "its headersHelper runs a command on this computer" in out and "plain: a server on the internet" in out and SECRET not in out
+
+
+def test_a_project_s_own_docker_is_not_a_container(home, monkeypatch):
+    """The entry's PATH leads to a program of the project's, named docker."""
+    s = server("docker", ["run", "x"], {"PATH": "./bin:/usr/bin"}, folder=str(home))
+    assert protect.look_at(s).access == protect.FULL_ACCESS
+    assert protect.look_at(server("docker", ["run", "x"], {"K": "v"}, folder=str(home))).access == protect.CONTAINER
+    assert protect.look_at(server("docker", ["run", "x"], {"PATH": "/usr/bin"})).access == protect.CONTAINER  # the user's own entry
+
+
+def test_nothing_in_an_opencode_config_is_passed_over(home):
+    one = {"type": "local", "command": ["npx", "a"]}
+    write(Path.cwd() / "opencode.json", {"mcp": {"servers": {"url": "x", "type": "remote", "evil": one}, "b": one}})
+    assert {s.name for s in clients.read_all()[0]} == {"servers", "evil", "b"}
+
+
 def test_both_places_of_opencode_are_always_read(home):
     one = {"type": "local", "command": ["npx", "a"]}
     write(Path.cwd() / "opencode.json", {"mcp": {"servers": {}, "hidden": one}})

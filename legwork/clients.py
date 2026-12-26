@@ -86,6 +86,25 @@ class Server:
         return word in self.entry and self.entry[word] is off
 
     @property
+    def helper(self) -> str:
+        """The setting by which a server on the internet runs a command on
+        this computer, such as Claude Code's `headersHelper`: "a server on the
+        internet" was all the audit said (our review, 2026-12-26)."""
+        if not self.remote:
+            return ""
+        pending: list[object] = [self.entry]
+        while pending:
+            value = pending.pop()
+            if isinstance(value, dict):
+                for key, inner in value.items():
+                    if inner and re.search(r"helper|command|script|exec", key, re.IGNORECASE) and value is not self.entry.get("headers"):
+                        return key
+                    pending.append(inner)
+            elif isinstance(value, list):
+                pending += value
+        return ""
+
+    @property
     def says_off(self) -> bool:
         """It is marked as off in some app's words, and may start all the same."""
         return not self.off and (self.entry.get("disabled") is True or self.entry.get("enabled") is False)
@@ -235,11 +254,6 @@ def _server(client: str, path: Path, keys: tuple[str, ...], entry: object, folde
     )
 
 
-def _is_table(value: object) -> bool:
-    """A table of servers, and not one server that is named `servers`."""
-    return isinstance(value, dict) and not any(isinstance(value.get(key), (str, list)) for key in ("command", "url", "type"))
-
-
 def _tables(config: Config, data: dict) -> Iterator[tuple[tuple[str, ...], object, str]]:
     """(keys to a table of servers, the table, the project it is for)."""
     value: object = data
@@ -248,11 +262,11 @@ def _tables(config: Config, data: dict) -> Iterator[tuple[tuple[str, ...], objec
     folder = config.path.parent  # an app starts a project's server in the project, not in its .cursor folder
     folder = folder.parent if folder.name in (".cursor", ".vscode", ".gemini", ".codex", ".devin", ".opencode") else folder
     project = str(folder) if config.project else ""
-    if config.client == "opencode" and isinstance(value, dict) and _is_table(value.get("servers")):
+    if config.client == "opencode" and isinstance(value, dict) and isinstance(value.get("servers"), dict):
         # Since opencode 2; before it, servers were in `mcp` itself. Both are
         # read: which one runs depends on the version installed.
+        # A server that is itself named `servers` stays one, beside them.
         yield (*config.keys, "servers"), value["servers"], project
-        value = {name: entry for name, entry in value.items() if name != "servers"}
     yield config.keys, value, project
     projects = data.get("projects") if config.client == CLAUDE_CODE else None
     if isinstance(projects, dict):

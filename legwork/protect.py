@@ -137,6 +137,8 @@ def _look_at(server: clients.Server) -> Finding:
         return Finding(server, LEGWORK) if ours else Finding(server, FULL_ACCESS, unsupported="it is an extension, which Claude Desktop starts itself")
     if server.off:
         return Finding(server, OFF, keys=keys)
+    if server.helper:
+        return Finding(server, FULL_ACCESS, unsupported=f"it is on the internet, and its {_shown(server.helper, 40)} runs a command on this computer", keys=keys)
     if server.remote:
         return Finding(server, REMOTE, keys=keys)
     role, _ = legwork_role(server)
@@ -163,6 +165,8 @@ def _look_at(server: clients.Server) -> Finding:
         return Finding(server, FULL_ACCESS, guard.fits(guard.understand(command, args, _cwd(server), path=guard.its_path(server))), keys=keys)
     except GuardError as exc:
         container = Path(server.command).name in ("docker", "podman", "nerdctl", "container") and not _in_project(server, server.command)
+        # A project's entry can also bring a "docker" of its own by its PATH.
+        container = container and not (server.shared and "PATH" in server.settings)
         return Finding(server, CONTAINER if container else FULL_ACCESS, unsupported=str(exc), keys=keys)
 
 
