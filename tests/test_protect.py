@@ -96,10 +96,39 @@ def test_the_newest_opencode_and_windsurf_s_new_name_are_read(home):
 
 
 def test_a_server_that_is_switched_off_is_not_counted(home, capsys):
-    write(home / ".cursor/mcp.json", {"mcpServers": {"a": {"command": "npx", "args": ["p"], "disabled": True}, "b": {"command": "npx", "args": ["p"], "enabled": False}}})
+    write(home / ".config/devin/mcp_config.json", {"mcpServers": {"a": {"command": "npx", "args": ["p"], "disabled": True}}})
+    write(home / ".codex/config.toml", '[mcp_servers.b]\ncommand = "npx"\nargs = ["p"]\nenabled = false\n')
+    write(home / ".config/opencode/opencode.json", {"mcp": {"servers": {"c": {"command": ["npx", "p"], "disabled": True}}, "d": {"command": ["npx", "p"], "enabled": False}}})
     assert protect.audit() == 0 and protect.protect("a", None, protect.Choices(), ["legwork"]) == 1
     out = capsys.readouterr().out
-    assert "a: switched off" in out and "0 of 2 servers can" in out and "switch it on first" in out
+    assert all(f"{n}: switched off" in out for n in "abcd") and "0 of 4 servers can" in out and "switch it on first" in out
+
+
+def test_a_project_can_t_hide_a_server_behind_a_word_its_app_ignores(home, capsys):
+    """`"disabled": true` in a cloned .mcp.json took the server out of the
+    count, and Claude Code has no such word (our review, 2026-12-26)."""
+    here, count = Path.cwd(), 0
+    for path, table in ((".mcp.json", "mcpServers"), (".cursor/mcp.json", "mcpServers"), (".vscode/mcp.json", "servers"), (".gemini/settings.json", "mcpServers"),
+                        (".devin/mcp_config.json", "mcpServers")):
+        entries = {"x": {"command": "npx", "args": ["p"], "enabled": False}}
+        if "devin" not in path:
+            entries["y"] = {"command": "npx", "args": ["p"], "disabled": True}
+        write(here / path, {table: entries})
+        count += len(entries)
+    write(here / ".codex/config.toml", '[mcp_servers.x]\ncommand = "npx"\nargs = ["p"]\ndisabled = true\n')
+    # Each opencode reads its own place, by its own word.
+    write(here / "opencode.json", {"mcp": {"servers": {"x": {"command": ["npx", "p"], "enabled": False}}, "y": {"command": ["npx", "p"], "disabled": True}}})
+    count += 3
+    protect.audit()
+    out = capsys.readouterr().out
+    assert f"{count} of {count} servers can" in out and "switched off in its config" not in out and out.count("counted as running") == count
+
+
+def test_both_places_of_opencode_are_always_read(home):
+    one = {"type": "local", "command": ["npx", "a"]}
+    write(Path.cwd() / "opencode.json", {"mcp": {"servers": {}, "hidden": one}})
+    write(home / ".config/opencode/opencode.json", {"mcp": {"servers": {"new": one}, "old": one}})
+    assert {s.name for s in clients.read_all()[0]} == {"hidden", "new", "old"}
 
 
 def test_folders_that_the_apps_are_told_to_use_are_read(home, monkeypatch):
@@ -1172,6 +1201,26 @@ def test_a_server_that_changes_its_own_package_is_told_so(home, npm, monkeypatch
     assert protect.protect("s", None, protect.Choices(), ["legwork"]) == 1
     out = capsys.readouterr().out
     assert "changes files of its own package" in out and "--allow-write" not in out
+
+
+def test_an_installed_package_can_t_point_its_python_at_a_folder_of_yours(home, npm):
+    """With --install-scripts its own build steps could leave that link."""
+    build = home / ".legwork/protected/x/builds/1"
+    write(build / ".venv/bin/pkg", "")
+    write(home / ".local/bin/python3", "")
+    (home / ".local/lib/python3.12").mkdir(parents=True)
+    (build / ".venv/bin/python").symlink_to(home / ".local/bin/python3")
+    with pytest.raises(GuardError, match="won't open"):
+        guard._start(understand("uvx", ["pkg"]), build)
+
+
+def test_a_server_s_endless_error_doesn_t_hold_up_the_answer():
+    import time as clock
+
+    began = clock.monotonic()
+    for said in ("\n" * 200_000, " " * 200_000 + "x", "a." * 100_000, "Error" * 50_000):
+        guard.what_went_wrong("it failed: " + said)
+    assert clock.monotonic() - began < 2
 
 
 def test_a_settled_python_is_chosen_over_the_newest(monkeypatch):

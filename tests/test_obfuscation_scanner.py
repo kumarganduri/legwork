@@ -529,7 +529,27 @@ def test_deeply_nested_generated_code_is_scanned_not_crashed_on(tmp_path):
     ('"".join(parts)', True), ('"".join(chr(c) for c in data)', True), ('".".join(decode(p) for p in parts)', True), ("name[::step()]", True),
     ("name[offset():]", True), ('name.replace("_", "")', True), ("name.translate(table)", True), ("decode(blob).lower()", True), ("name.decode()", True),
     ('"{}".format(decode(blob))', True), ('"{x}".format(x=name)', True), ("bytes(data).decode().strip()", True), ("sep.join(parts)", True),
+    # Found by our review of the lines above: each hid a name the old rule saw.
+    ('"metsys"[::-1]', True), ('"sxyxsx"[::2]', True), ('"xsystem"[1:]', True), ("name[::-1]", True), ("name[::2]", True), ('"zzoszz".strip("z")', True),
+    ('name.strip("z")', True), ('"SYSTEM".lower()', True), ('"{:c}{:c}".format(111, 115)', True), ('"{:c}".format(x)', True), ('"{!r}".format(x)', True),
+    ("name.format(115)", True), ('"{}{}".format("sys", 1)', True),
 ])
 def test_a_name_that_can_be_read_in_the_source_is_not_dynamic(tmp_path, name, dynamic):
     (tmp_path / "m.py").write_text(f"def f(self, parts, name, x, kind, size, suffix, data, blob, table, sep):\n    return getattr(self, {name})\n")
     assert ("dynamic-getattr" in {f.pattern for f in scan_file(tmp_path / "m.py")}) is dynamic
+
+
+@pytest.mark.parametrize("code", [
+    '"{:c}{:c}".format(112, 114)', '"{}{}".format(a, b)', "parts[1:]", "parts[-1]", "text[::-1]", "text.lower()", "text.strip()", '".".join(parts)', "text.format(a)",
+])
+@pytest.mark.parametrize("run", ["exec", "eval"])
+def test_code_put_together_where_it_runs_is_always_counted(tmp_path, code, run):
+    """Readable names are one thing; text assembled for exec() is code that
+    nobody can read, however plain each step is."""
+    (tmp_path / "m.py").write_text(f"def f(parts, text, a, b):\n    {run}({code})\n")
+    assert "literal-exec-eval" in {f.pattern for f in scan_file(tmp_path / "m.py")}
+
+
+def test_code_in_a_variable_or_written_out_is_still_not_counted(tmp_path):
+    (tmp_path / "m.py").write_text("def f(value, ns):\n    eval(value)\n    exec('from sympy import *', ns)\n    exec(ns['code'])\n")
+    assert not scan_file(tmp_path / "m.py")

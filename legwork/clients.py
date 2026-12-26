@@ -37,6 +37,11 @@ CLAUDE_CODE, CLAUDE_DESKTOP = "Claude Code", "Claude Desktop"
 PASS_PREFIX = "LEGWORK_PASS_"
 
 
+# From each app's documentation, 2026-12-26. Claude Code, Cursor, VS Code and
+# Gemini CLI have no such word for one entry.
+_SWITCHES = {"Codex": ("enabled", False), "Devin": ("disabled", True)}
+
+
 class ConfigError(Exception):
     """A config can't be read or changed. Never holds a value from it."""
 
@@ -72,8 +77,18 @@ class Server:
 
     @property
     def off(self) -> bool:
-        """Switched off in its config, so its app doesn't start it."""
-        return self.entry.get("disabled") is True or self.entry.get("enabled") is False
+        """Switched off, by a word that its app documents. Another app's word
+        does nothing, and a project could hide a server from the audit with it
+        while the app starts it (our review, 2026-12-26)."""
+        if self.client == "opencode":  # each version reads its own place and word
+            return self.entry.get("disabled") is True if self.keys[1:2] == ("servers",) and len(self.keys) > 2 else self.entry.get("enabled") is False
+        word, off = _SWITCHES.get(self.client, ("", None))
+        return word in self.entry and self.entry[word] is off
+
+    @property
+    def says_off(self) -> bool:
+        """It is marked as off in some app's words, and may start all the same."""
+        return not self.off and (self.entry.get("disabled") is True or self.entry.get("enabled") is False)
 
     @property
     def project(self) -> Path | None:
@@ -232,10 +247,13 @@ def _tables(config: Config, data: dict) -> Iterator[tuple[tuple[str, ...], objec
         value = value.get(key) if isinstance(value, dict) else None
     folder = config.path.parent  # an app starts a project's server in the project, not in its .cursor folder
     folder = folder.parent if folder.name in (".cursor", ".vscode", ".gemini", ".codex", ".devin", ".opencode") else folder
-    keys = config.keys
+    project = str(folder) if config.project else ""
     if config.client == "opencode" and isinstance(value, dict) and _is_table(value.get("servers")):
-        keys, value = (*keys, "servers"), value["servers"]  # since opencode 2; before it, servers were in `mcp` itself
-    yield keys, value, str(folder) if config.project else ""
+        # Since opencode 2; before it, servers were in `mcp` itself. Both are
+        # read: which one runs depends on the version installed.
+        yield (*config.keys, "servers"), value["servers"], project
+        value = {name: entry for name, entry in value.items() if name != "servers"}
+    yield config.keys, value, project
     projects = data.get("projects") if config.client == CLAUDE_CODE else None
     if isinstance(projects, dict):
         for folder, settings in projects.items():

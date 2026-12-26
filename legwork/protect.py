@@ -201,6 +201,8 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
         lines.append(f"– {name}: in a container; what it reaches is set by its own options")
     else:
         lines.append(f"– {name}: a server on the internet; nothing of it runs on this computer")
+    if server.says_off:
+        lines.append("marked as switched off, which this app may not know: counted as running")
     if finding.keys:
         lines.append(f"holds a key in plain text: {', '.join(finding.keys)}")
     if finding.access == FULL_ACCESS:

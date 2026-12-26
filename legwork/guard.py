@@ -825,7 +825,13 @@ def _start(plan: Plan, build: Path) -> Launch:
     if script is None:
         have = sorted(p.name for p in programs.iterdir() if not re.match(r"python|pip|activate|Activate", p.name))
         raise GuardError(f"{plan.package} has no command named {_shown(plan.binary, 60)}" + (f"; it has {_shown(', '.join(have), 200)}" if have else ""))
-    return Launch([str(script), *plan.args], registry_store.path_with(programs), (build, *_pythons_of(build / ".venv")))
+    # Checked like any folder: a package's own build steps, with
+    # --install-scripts, can leave that link pointing anywhere.
+    try:
+        pythons = check([str(p) for p in _pythons_of(build / ".venv")], (), False, ()).read
+    except sandbox_runner.SandboxGrantError as exc:
+        raise GuardError(f"its Python is in a folder the sandbox won't open: {exc}") from exc
+    return Launch([str(script), *plan.args], registry_store.path_with(programs), (build, *pythons))
 
 
 def _npm_start(plan: Plan, build: Path, node: str) -> list[str]:
@@ -1127,13 +1133,16 @@ def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIME
     return trial
 
 
-_ERROR_LINE = re.compile(r"^\s*(?:\w+\.)*\w*(?:Error|Exception|Exit)\b.*", re.MULTILINE)
+_ERROR_LINE = re.compile(r"^[ \t]{0,20}(?:\w{1,60}\.){0,8}\w{0,60}(?:Error|Exception|Exit)\b.*", re.MULTILINE)
 
 
 def what_went_wrong(error: str, limit: int = 400) -> str:
     """The line of a failed start that says why. Python writes it last, under
     a trace; Node first, above one. Without either, the end of the text."""
     began, _, rest = error.partition(": ")
+    if len(rest) > 40_000:  # a server can send any amount: its first words and its last
+        rest = rest[:20_000] + "\n" + rest[-20_000:]
+        error = f"{began}: {rest}"
     lines = [m[0].strip() for m in _ERROR_LINE.finditer(rest)]
     if lines:
         line = lines[-1] if "Traceback (most recent call last)" in rest else lines[0]

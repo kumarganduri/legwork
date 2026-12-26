@@ -53,6 +53,9 @@ in, and Claude Desktop's extensions. For each server it says:
 - whether its version is fixed, or can change under you;
 - which settings hold a key in plain text, by name and never by value.
 
+**Cloned a project?** Run it in that folder before you open the folder in your
+AI app, which may start the project's own servers.
+
 Plugins and connectors are not covered, and it doesn't judge whether a server
 is malicious. Claude Code's own sandbox [covers shell commands, not MCP
 servers](https://code.claude.com/docs/en/sandboxing).
