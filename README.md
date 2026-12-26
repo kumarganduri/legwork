@@ -44,8 +44,8 @@ Free, MIT. [What it can't stop](#risks-stated-plainly).
 
 ## Check: `audit`
 
-It reads the configs of Claude Desktop, Claude Code, Cursor, VS Code, Windsurf,
-Gemini CLI, Codex and opencode, the project configs of the folder you run it
+It reads the configs of Claude Desktop, Claude Code, Cursor, VS Code, Windsurf (now
+Devin), Gemini CLI, Codex and opencode, the project configs of the folder you run it
 in, and Claude Desktop's extensions. For each server it says:
 
 - whether it runs with your full access, in a sandbox, in a container or on

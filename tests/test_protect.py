@@ -29,6 +29,8 @@ def home(tmp_path, monkeypatch):
     folder.mkdir()
     monkeypatch.setenv("HOME", str(folder))
     monkeypatch.setenv("LEGWORK_HOME", str(folder / ".legwork"))
+    for moved in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME"):
+        monkeypatch.delenv(moved, raising=False)
     monkeypatch.setattr(clients.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(clients, "running", lambda client: False)
     work = tmp_path / "work"
@@ -71,6 +73,42 @@ def test_every_app_s_config_is_read(home):
         if not s.remote:
             assert (s.command, s.args, s.env) == ("npx", ("-y", "a"), {"K": "v"})
     assert {s.name: s.folder for s in servers if s.folder} == {"local": "/p", "project": str(Path.cwd())}
+
+
+def test_the_newest_opencode_and_windsurf_s_new_name_are_read(home):
+    """Both keep their servers somewhere else since 2026, and the audit said
+    nothing about them (found 2026-12-26)."""
+    one = {"type": "local", "command": ["npx", "-y", "a"]}
+    write(home / ".config/opencode/opencode.jsonc", {"mcp": {"servers": {"new": one, "off": {**one, "disabled": True}}}})
+    write(home / ".config/opencode/opencode.json", {"mcp": {"old": one, "servers": one}})  # an old config, with one named so
+    write(home / ".config/devin/mcp_config.json", {"mcpServers": {"devin": {"command": "npx", "args": ["a"]}}})
+    here = Path.cwd()
+    write(here / ".opencode/opencode.json", {"mcp": {"servers": {"mine": one}}})
+    write(here / ".devin/mcp_config.local.json", {"mcpServers": {"local": {"command": "npx", "args": ["a"]}}})
+    write(here / ".gemini/settings.json", {"mcpServers": {"gem": {"command": "npx", "args": ["a"], "disabled": False}}})
+    servers, problems = clients.read_all()
+    assert not problems and {s.name for s in servers} == {"new", "off", "old", "servers", "devin", "mine", "local", "gem"}
+    assert {s.name for s in servers if s.shared} == {"mine", "local", "gem"} and all(s.folder == str(here) for s in servers if s.shared)
+    assert [s.name for s in servers if s.off] == ["off"]
+    new = next(s for s in servers if s.name == "new")
+    clients.replace(new, clients.with_command(new, ["l", "run"], True))
+    assert json.loads(new.path.read_text())["mcp"]["servers"]["new"]["command"] == ["l", "run"]
+
+
+def test_a_server_that_is_switched_off_is_not_counted(home, capsys):
+    write(home / ".cursor/mcp.json", {"mcpServers": {"a": {"command": "npx", "args": ["p"], "disabled": True}, "b": {"command": "npx", "args": ["p"], "enabled": False}}})
+    assert protect.audit() == 0 and protect.protect("a", None, protect.Choices(), ["legwork"]) == 1
+    out = capsys.readouterr().out
+    assert "a: switched off" in out and "0 of 2 servers can" in out and "switch it on first" in out
+
+
+def test_folders_that_the_apps_are_told_to_use_are_read(home, monkeypatch):
+    one = {"mcpServers": {"moved": {"command": "npx", "args": ["a"]}}}
+    write(home / "elsewhere/.claude.json", one)
+    write(home / "xdg/opencode/opencode.json", {"mcp": {"x": {"command": ["npx", "a"]}}})
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / "elsewhere"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "xdg"))
+    assert {s.name for s in clients.read_all()[0]} == {"moved", "x"}
 
 
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib")
