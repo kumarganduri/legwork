@@ -1,0 +1,645 @@
+{
+ "collected": "2026-12-26",
+ "note": "Configs as their makers publish them, with placeholder keys. Folders in braces are filled in by scripts/try_popular.py.",
+ "servers": [
+  {
+   "name": "playwright",
+   "source": "https://www.npmjs.com/package/@playwright/mcp",
+   "command": "npx",
+   "args": [
+    "@playwright/mcp@latest"
+   ]
+  },
+  {
+   "name": "chrome-devtools",
+   "source": "https://www.npmjs.com/package/chrome-devtools-mcp",
+   "command": "npx",
+   "args": [
+    "-y",
+    "chrome-devtools-mcp@latest"
+   ]
+  },
+  {
+   "name": "desktop-commander",
+   "source": "https://www.npmjs.com/package/@wonderwhy-er/desktop-commander",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@wonderwhy-er/desktop-commander@latest"
+   ]
+  },
+  {
+   "name": "context7",
+   "source": "https://www.npmjs.com/package/@upstash/context7-mcp",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@upstash/context7-mcp",
+    "--api-key",
+    "YOUR_API_KEY"
+   ]
+  },
+  {
+   "name": "context7 (no key)",
+   "source": "https://www.npmjs.com/package/@upstash/context7-mcp",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@upstash/context7-mcp"
+   ]
+  },
+  {
+   "name": "filesystem",
+   "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-filesystem",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@modelcontextprotocol/server-filesystem",
+    "{FOLDER}",
+    "/path/to/other/allowed/dir"
+   ]
+  },
+  {
+   "name": "dbhub",
+   "source": "https://www.npmjs.com/package/@bytebase/dbhub",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@bytebase/dbhub@latest",
+    "--dsn",
+    "postgresql://localhost/mydb"
+   ]
+  },
+  {
+   "name": "dbhub (user:password DSN)",
+   "source": "https://www.npmjs.com/package/@bytebase/dbhub",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@bytebase/dbhub@latest",
+    "--dsn",
+    "postgres://user:password@localhost:5432/dbname"
+   ]
+  },
+  {
+   "name": "gitlab",
+   "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-gitlab",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@modelcontextprotocol/server-gitlab"
+   ],
+   "env": {
+    "GITLAB_PERSONAL_ACCESS_TOKEN": "<YOUR_TOKEN>",
+    "GITLAB_API_URL": "https://gitlab.com/api/v4"
+   }
+  },
+  {
+   "name": "mongodb",
+   "source": "https://www.npmjs.com/package/mongodb-mcp-server",
+   "command": "npx",
+   "args": [
+    "-y",
+    "mongodb-mcp-server@latest",
+    "--readOnly"
+   ],
+   "env": {
+    "MDB_MCP_CONNECTION_STRING": "mongodb://localhost:27017/myDatabase"
+   }
+  },
+  {
+   "name": "mongodb (Atlas API)",
+   "source": "https://www.npmjs.com/package/mongodb-mcp-server",
+   "command": "npx",
+   "args": [
+    "-y",
+    "mongodb-mcp-server@latest",
+    "--readOnly"
+   ],
+   "env": {
+    "MDB_MCP_API_CLIENT_ID": "your-atlas-service-accounts-client-id",
+    "MDB_MCP_API_CLIENT_SECRET": "your-atlas-service-accounts-client-secret"
+   }
+  },
+  {
+   "name": "notion",
+   "source": "https://www.npmjs.com/package/@notionhq/notion-mcp-server",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@notionhq/notion-mcp-server"
+   ],
+   "env": {
+    "NOTION_TOKEN": "ntn_****"
+   }
+  },
+  {
+   "name": "notion (OPENAPI_MCP_HEADERS)",
+   "source": "https://www.npmjs.com/package/@notionhq/notion-mcp-server",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@notionhq/notion-mcp-server"
+   ],
+   "env": {
+    "OPENAPI_MCP_HEADERS": "{\"Authorization\": \"Bearer ntn_abcdefgh1234\", \"Notion-Version\": \"2025-09-03\" }"
+   }
+  },
+  {
+   "name": "sentry (stored login)",
+   "source": "https://www.npmjs.com/package/@sentry/mcp-server",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@sentry/mcp-server@latest"
+   ]
+  },
+  {
+   "name": "sentry (token)",
+   "source": "https://www.npmjs.com/package/@sentry/mcp-server",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@sentry/mcp-server@latest"
+   ],
+   "env": {
+    "SENTRY_AUTH_TOKEN": "sntryu_..."
+   }
+  },
+  {
+   "name": "sequential-thinking",
+   "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-sequential-thinking",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@modelcontextprotocol/server-sequential-thinking"
+   ]
+  },
+  {
+   "name": "memory",
+   "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-memory",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@modelcontextprotocol/server-memory"
+   ]
+  },
+  {
+   "name": "memory (own file)",
+   "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-memory",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@modelcontextprotocol/server-memory"
+   ],
+   "env": {
+    "MEMORY_FILE_PATH": "{MEMORY}"
+   }
+  },
+  {
+   "name": "slack (reference)",
+   "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-slack",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@modelcontextprotocol/server-slack"
+   ],
+   "env": {
+    "SLACK_BOT_TOKEN": "xoxb-your-bot-token",
+    "SLACK_TEAM_ID": "T01234567"
+   }
+  },
+  {
+   "name": "slack (korotovsky)",
+   "source": "https://github.com/korotovsky/slack-mcp-server/blob/HEAD/docs/03-configuration-and-usage.md",
+   "command": "npx",
+   "args": [
+    "-y",
+    "slack-mcp-server@latest",
+    "--transport",
+    "stdio"
+   ],
+   "env": {
+    "SLACK_MCP_XOXP_TOKEN": "xoxp-..."
+   }
+  },
+  {
+   "name": "firecrawl",
+   "source": "https://www.npmjs.com/package/firecrawl-mcp",
+   "command": "npx",
+   "args": [
+    "-y",
+    "firecrawl-mcp@latest"
+   ],
+   "env": {
+    "FIRECRAWL_API_KEY": "YOUR-API-KEY"
+   }
+  },
+  {
+   "name": "figma (Framelink)",
+   "source": "https://www.npmjs.com/package/figma-developer-mcp",
+   "command": "npx",
+   "args": [
+    "-y",
+    "figma-developer-mcp",
+    "--figma-api-key=YOUR-KEY",
+    "--stdio"
+   ]
+  },
+  {
+   "name": "azure-devops",
+   "source": "https://github.com/microsoft/azure-devops-mcp#readme",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@azure-devops/mcp",
+    "contoso"
+   ]
+  },
+  {
+   "name": "azure",
+   "source": "https://www.npmjs.com/package/@azure/mcp",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@azure/mcp@latest",
+    "server",
+    "start"
+   ]
+  },
+  {
+   "name": "postgres (reference)",
+   "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-postgres",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@modelcontextprotocol/server-postgres",
+    "postgresql://localhost/mydb"
+   ]
+  },
+  {
+   "name": "github (reference npx)",
+   "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-github",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@modelcontextprotocol/server-github"
+   ],
+   "env": {
+    "GITHUB_PERSONAL_ACCESS_TOKEN": "<YOUR_TOKEN>"
+   }
+  },
+  {
+   "name": "next-devtools",
+   "source": "https://www.npmjs.com/package/next-devtools-mcp",
+   "command": "npx",
+   "args": [
+    "-y",
+    "next-devtools-mcp@latest"
+   ]
+  },
+  {
+   "name": "shadcn",
+   "source": "https://ui.shadcn.com/docs/mcp.md",
+   "command": "npx",
+   "args": [
+    "shadcn@latest",
+    "mcp"
+   ]
+  },
+  {
+   "name": "angular-cli",
+   "source": "https://github.com/angular/angular/blob/HEAD/adev/src/content/ai/mcp-server-setup.md",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@angular/cli",
+    "mcp"
+   ]
+  },
+  {
+   "name": "nx-mcp",
+   "source": "https://github.com/nrwl/nx-console/blob/HEAD/apps/nx-mcp/README.md",
+   "command": "npx",
+   "args": [
+    "nx-mcp@latest"
+   ]
+  },
+  {
+   "name": "firebase",
+   "source": "https://github.com/firebase/firebase-tools/blob/HEAD/src/mcp/README.md",
+   "command": "npx",
+   "args": [
+    "-y",
+    "firebase-tools@latest",
+    "mcp"
+   ]
+  },
+  {
+   "name": "n8n-mcp",
+   "source": "https://github.com/czlonkowski/n8n-mcp/blob/HEAD/docs/SELF_HOSTING.md",
+   "command": "npx",
+   "args": [
+    "n8n-mcp"
+   ],
+   "env": {
+    "MCP_MODE": "stdio",
+    "LOG_LEVEL": "error",
+    "DISABLE_CONSOLE_OUTPUT": "true"
+   }
+  },
+  {
+   "name": "brave-search",
+   "source": "https://www.npmjs.com/package/@brave/brave-search-mcp-server",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@brave/brave-search-mcp-server",
+    "--transport",
+    "stdio"
+   ],
+   "env": {
+    "BRAVE_API_KEY": "YOUR_API_KEY_HERE"
+   }
+  },
+  {
+   "name": "tavily",
+   "source": "https://www.npmjs.com/package/tavily-mcp",
+   "command": "npx",
+   "args": [
+    "-y",
+    "tavily-mcp@latest"
+   ],
+   "env": {
+    "TAVILY_API_KEY": "your-api-key-here"
+   }
+  },
+  {
+   "name": "puppeteer",
+   "source": "https://www.npmjs.com/package/@modelcontextprotocol/server-puppeteer",
+   "command": "npx",
+   "args": [
+    "-y",
+    "@modelcontextprotocol/server-puppeteer"
+   ]
+  },
+  {
+   "name": "browsermcp",
+   "source": "https://www.npmjs.com/package/@browsermcp/mcp",
+   "command": "npx",
+   "args": [
+    "@browsermcp/mcp@latest"
+   ]
+  },
+  {
+   "name": "kubernetes",
+   "source": "https://www.npmjs.com/package/mcp-server-kubernetes",
+   "command": "npx",
+   "args": [
+    "mcp-server-kubernetes"
+   ]
+  },
+  {
+   "name": "google-calendar",
+   "source": "https://www.npmjs.com/package/@cocal/google-calendar-mcp",
+   "command": "npx",
+   "args": [
+    "@cocal/google-calendar-mcp"
+   ],
+   "env": {
+    "GOOGLE_OAUTH_CREDENTIALS": "{FILE}"
+   }
+  },
+  {
+   "name": "linear (jerhadf)",
+   "source": "https://github.com/jerhadf/linear-mcp-server#readme",
+   "command": "npx",
+   "args": [
+    "-y",
+    "linear-mcp-server"
+   ],
+   "env": {
+    "LINEAR_API_KEY": "your_linear_api_key_here"
+   }
+  },
+  {
+   "name": "task-master",
+   "source": "https://www.npmjs.com/package/task-master-ai",
+   "command": "npx",
+   "args": [
+    "-y",
+    "task-master-ai"
+   ],
+   "env": {
+    "ANTHROPIC_API_KEY": "YOUR_ANTHROPIC_API_KEY_HERE"
+   }
+  },
+  {
+   "name": "excel (negokaz)",
+   "source": "https://www.npmjs.com/package/@negokaz/excel-mcp-server",
+   "command": "npx",
+   "args": [
+    "--yes",
+    "@negokaz/excel-mcp-server"
+   ],
+   "env": {
+    "EXCEL_MCP_PAGING_CELLS_LIMIT": "4000"
+   }
+  },
+  {
+   "name": "browser-use",
+   "source": "https://docs.browser-use.com/customize/mcp-server.md",
+   "command": "uvx",
+   "args": [
+    "--from",
+    "browser-use==1.0.9",
+    "browser-use",
+    "--cli-mcp"
+   ]
+  },
+  {
+   "name": "atlassian",
+   "source": "https://pypi.org/project/mcp-atlassian/",
+   "command": "uvx",
+   "args": [
+    "mcp-atlassian"
+   ],
+   "env": {
+    "JIRA_URL": "https://your-company.atlassian.net",
+    "JIRA_USERNAME": "your.email@company.com",
+    "JIRA_API_TOKEN": "your_api_token"
+   }
+  },
+  {
+   "name": "fetch",
+   "source": "https://pypi.org/project/mcp-server-fetch/",
+   "command": "uvx",
+   "args": [
+    "mcp-server-fetch"
+   ]
+  },
+  {
+   "name": "time",
+   "source": "https://pypi.org/project/mcp-server-time/",
+   "command": "uvx",
+   "args": [
+    "mcp-server-time"
+   ]
+  },
+  {
+   "name": "git",
+   "source": "https://pypi.org/project/mcp-server-git/",
+   "command": "uvx",
+   "args": [
+    "mcp-server-git",
+    "--repository",
+    "{REPO}"
+   ]
+  },
+  {
+   "name": "git (VS Code, no folder)",
+   "source": "https://pypi.org/project/mcp-server-git/",
+   "command": "uvx",
+   "args": [
+    "mcp-server-git"
+   ]
+  },
+  {
+   "name": "sqlite (uvx)",
+   "source": "https://pypi.org/project/mcp-server-sqlite/",
+   "command": "uvx",
+   "args": [
+    "mcp-server-sqlite",
+    "--db-path",
+    "{DB}"
+   ]
+  },
+  {
+   "name": "postgres-mcp",
+   "source": "https://pypi.org/project/postgres-mcp/",
+   "command": "uvx",
+   "args": [
+    "postgres-mcp",
+    "--access-mode=unrestricted"
+   ],
+   "env": {
+    "DATABASE_URI": "postgresql://username:password@localhost:5432/dbname"
+   }
+  },
+  {
+   "name": "grafana",
+   "source": "https://pypi.org/project/mcp-grafana/",
+   "command": "uvx",
+   "args": [
+    "mcp-grafana"
+   ],
+   "env": {
+    "GRAFANA_URL": "http://localhost:3000",
+    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your service account token>"
+   }
+  },
+  {
+   "name": "blender",
+   "source": "https://github.com/ahujasid/mcp-for-blender#readme",
+   "command": "uvx",
+   "args": [
+    "mcp-for-blender"
+   ]
+  },
+  {
+   "name": "aws-documentation",
+   "source": "https://pypi.org/project/awslabs.aws-documentation-mcp-server/",
+   "command": "uvx",
+   "args": [
+    "awslabs.aws-documentation-mcp-server@latest"
+   ],
+   "env": {
+    "FASTMCP_LOG_LEVEL": "ERROR",
+    "AWS_DOCUMENTATION_PARTITION": "aws"
+   }
+  },
+  {
+   "name": "aws-api",
+   "source": "https://pypi.org/project/awslabs.aws-api-mcp-server/",
+   "command": "uvx",
+   "args": [
+    "awslabs.aws-api-mcp-server@latest"
+   ],
+   "env": {
+    "AWS_REGION": "us-east-1"
+   }
+  },
+  {
+   "name": "excel (haris-musa)",
+   "source": "https://pypi.org/project/excel-mcp-server/",
+   "command": "uvx",
+   "args": [
+    "excel-mcp-server",
+    "stdio",
+    "--allow-dir",
+    "{REPO}"
+   ]
+  },
+  {
+   "name": "duckduckgo",
+   "source": "https://pypi.org/project/duckduckgo-mcp-server/",
+   "command": "uvx",
+   "args": [
+    "duckduckgo-mcp-server"
+   ]
+  },
+  {
+   "name": "clickhouse",
+   "source": "https://pypi.org/project/mcp-clickhouse/",
+   "command": "uv",
+   "args": [
+    "run",
+    "--with",
+    "mcp-clickhouse",
+    "--python",
+    "3.12",
+    "mcp-clickhouse"
+   ],
+   "env": {
+    "CLICKHOUSE_HOST": "<clickhouse-host>",
+    "CLICKHOUSE_PASSWORD": "<clickhouse-password>"
+   }
+  },
+  {
+   "name": "obsidian",
+   "source": "https://pypi.org/project/mcp-obsidian/",
+   "command": "uvx",
+   "args": [
+    "mcp-obsidian"
+   ],
+   "env": {
+    "OBSIDIAN_API_KEY": "<your_api_key_here>",
+    "OBSIDIAN_HOST": "<your_obsidian_host>",
+    "OBSIDIAN_PORT": "<your_obsidian_port>"
+   }
+  },
+  {
+   "name": "elevenlabs",
+   "source": "https://pypi.org/project/elevenlabs-mcp/",
+   "command": "uvx",
+   "args": [
+    "elevenlabs-mcp"
+   ],
+   "env": {
+    "ELEVENLABS_API_KEY": "<insert-your-api-key-here>"
+   }
+  },
+  {
+   "name": "chroma",
+   "source": "https://pypi.org/project/chroma-mcp/",
+   "command": "uvx",
+   "args": [
+    "chroma-mcp",
+    "--client-type",
+    "persistent",
+    "--data-dir",
+    "{FOLDER}"
+   ]
+  }
+ ]
+}

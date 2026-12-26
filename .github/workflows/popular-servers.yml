@@ -1,0 +1,48 @@
+name: popular-servers
+
+# Tries the published configs of popular MCP servers under `legwork protect`
+# (scripts/try_popular.py): which start in the sandbox, and what stops the
+# others. Runs other people's packages, in Legwork's sandbox, on throwaway
+# machines with a read-only token and no secrets. Started by hand, or by a
+# push to a branch named try/...
+on:
+  workflow_dispatch:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false  # nothing here needs the token again
+      - name: Install bubblewrap and allow it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          python3 -c "from legwork.sandbox_runner import BWRAP_APPARMOR_PROFILE as p; print(p, end='')" > /tmp/bwrap.aa
+          sudo cp /tmp/bwrap.aa /etc/apparmor.d/bwrap
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: uv sync
+      - name: Try each server
+        run: |
+          uv run python scripts/try_popular.py --out results
+          cat results/results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: popular-${{ matrix.os }}
+          path: results
