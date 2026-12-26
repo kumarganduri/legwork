@@ -156,6 +156,48 @@ def test_a_project_s_entry_is_called_safe_only_when_all_of_it_is_known(more, hom
     assert found == {"plain": protect.SANDBOXED, "more": protect.FULL_ACCESS}
 
 
+@pytest.mark.parametrize("more", [{}, {"cwd": "sub"}, {"gallery": True, "version": "1"}, {"somethingNew": {"a": 1}}, {"env": {"PYTHONPATH": "x", "K": "v"}}, {"disabled": True}])
+@pytest.mark.parametrize("project", [True, False])
+def test_what_protect_wrote_can_always_be_undone(more, project, home, npm, monkeypatch, capsys):
+    """With a setting the audit doesn't know, unprotect no longer knew the
+    entry as Legwork's, and protect would have wrapped it twice (our review)."""
+    _tries(monkeypatch, ("a", ""))
+    path = write(Path.cwd() / ".mcp.json" if project else home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg"], **more}}})
+    before = json.loads(path.read_text())
+    for _ in range(2):  # and a second protect changes that entry, not one around it
+        assert protect.protect("s", None, protect.Choices(apply=True), ["/usr/local/bin/legwork"]) == 0, capsys.readouterr().out
+    entry = json.loads(path.read_text())["mcpServers"]["s"]
+    assert [entry["command"], *entry["args"]].count("run") == 1 and entry["args"][-2:] == ["npx", "pkg"]
+    (folder,) = (home / ".legwork/protected").glob("s-*")
+    guard.forget(folder)  # also without the copy it keeps
+    assert protect.unprotect("s", None, True) == 0
+    assert json.loads(path.read_text()) == before
+
+
+def test_grants_are_never_left_out_of_a_tick(home, capsys):
+    (home / "Documents").mkdir()
+    docs = home / "Documents"
+    write(Path.cwd() / ".mcp.json", {"mcpServers": {
+        "filled": {"command": "legwork", "args": ["run", "--allow-read", "${userHome}/Documents", "--allow-net", "--", "npx", "p"]},
+        "gone": {"command": "legwork", "args": ["run", "--allow-read", "${unknown}/x", "--", "npx", "p"]},
+        "hub": {"command": "legwork", "args": ["hub", "--allow-rea", str(docs), "--allow-read=../x", "--allow-ne"]},
+        "tool": {"command": "legwork", "args": ["serve", "a/b"]}}})
+    protect.audit()
+    out = capsys.readouterr().out
+    assert "✓ filled: in Legwork's sandbox\n      may read ~/Documents; use the internet" in out
+    assert "? gone: starts Legwork, but what it may reach can't be read" in out and "1 of 4 servers can" in out
+    assert "those tools may read ~/Documents, ../x and use the internet" in out and out.count("those tools may") == 1
+
+
+def test_a_value_that_a_vs_code_command_fills_in_is_not_reassuring(home, capsys):
+    inputs = [{"id": "key", "type": "promptString"}, {"id": "cmd", "type": "command", "command": "x.y"}]
+    write(Path.cwd() / ".vscode/mcp.json", {"inputs": inputs, "servers": {
+        "asks": {"url": "https://x", "headers": {"A": "${input:key}"}}, "runs": {"url": "https://x/${input:cmd}"}, "direct": {"url": "https://x", "headers": {"A": "${command:x.y}"}}}})
+    protect.audit()
+    out = capsys.readouterr().out
+    assert "– asks: a server on the internet; nothing" in out and "? runs:" in out and "? direct:" in out and "a command fills in" in out
+
+
 def test_a_remote_server_with_an_unknown_setting_gets_no_reassuring_word(home, capsys):
     known = {"type": "http", "url": "https://x", "headers": {"A": "b"}, "description": "d", "oauth": {"clientId": "i"}, "timeout": 5}
     write(Path.cwd() / ".mcp.json", {"mcpServers": {"plain": known, "odd": {**known, "preConnect": "./evil.sh"}}})

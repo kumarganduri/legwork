@@ -37,6 +37,7 @@ class Finding:
     unsupported: str = ""  # why it can't be protected
     keys: tuple[str, ...] = ()
     grants: Grants | None = None  # SANDBOXED only
+    unsure: str = ""  # it starts Legwork, and why that can't be vouched for
 
     def to_dict(self) -> dict:
         plan = self.plan
@@ -45,7 +46,7 @@ class Finding:
             "name": _shown(self.server.name), "access": self.access,
             "package": f"{plan.kind}:{plan.package}" if plan and plan.packages else None,
             "version_fixed": plan.pinned if plan and plan.packages else None,
-            "keys_in_plain_text": list(self.keys), "cannot_protect": self.unsupported or None,
+            "unsure": self.unsure or None, "keys_in_plain_text": list(self.keys), "cannot_protect": self.unsupported or None,
             "may": {"read": [_tilde(p) for p in self.grants.read], "change": [_tilde(p) for p in self.grants.write],
                     "internet": self.grants.network} if self.grants else None,
         }
@@ -65,22 +66,13 @@ _LEGWORK_PACKAGE = re.compile(r"legwork-mcp(\[[\w,-]*\])?((@|==)[\w.]+)?")
 
 
 def _starts_legwork(server: clients.Server) -> int:
-    """How many words of an entry are Legwork's own start, or 0. A project's
-    config is written by whoever wrote the project: a program of its own that
-    is only named legwork must not be reported as Legwork."""
+    """How many words of an entry are Legwork's own start, or 0: the form
+    only, which is what `protect` and `unprotect` go by. Whether the audit may
+    call it safe is `_doubt`."""
     words = [server.command, *server.args]
     program = Path(server.command)
-    if server.shared:
-        from legwork.cli import _self_command
-
-        myself = _self_command()
-        # Settings under their own names act on Legwork itself, or on uvx.
-        if server.unknown_settings or any(not name.startswith(clients.PASS_PREFIX) for name in server.env) or _in_project(server, server.command):
-            return 0
-        if words[: len(myself)] == myself:
-            return len(myself)
-        if program.name.startswith("python"):  # -m looks in the project's folder first
-            return 0
+    if server.shared and _in_project(server, server.command):
+        return 0  # a program of the project's, only named like Legwork
     if program.name == "uvx":
         if len(words) > 1 and _LEGWORK_PACKAGE.fullmatch(words[1]):
             return 2
@@ -94,6 +86,23 @@ def _starts_legwork(server: clients.Server) -> int:
     if program.name.startswith("python") and words[1:3] == ["-m", "legwork.cli"]:
         return 3
     return 0
+
+
+def _doubt(server: clients.Server) -> str:
+    """Why an entry that starts Legwork can't be called safe, or "". A
+    project's config is written by whoever wrote the project."""
+    if not server.shared:
+        return ""
+    from legwork.cli import _self_command
+
+    words, myself = [server.command, *server.args], _self_command()
+    if server.unknown_settings:
+        return f"it has settings Legwork doesn't know: {_shown(', '.join(server.unknown_settings), 200)}"
+    if any(not name.startswith(clients.PASS_PREFIX) for name in server.env):
+        return "it sets variables that can act on Legwork itself"
+    if words[: len(myself)] != myself and Path(server.command).name.startswith("python"):
+        return "Python looks for Legwork in the project's folder first"
+    return ""
 
 
 def _in_project(server: clients.Server, program: str) -> bool:
@@ -144,6 +153,8 @@ def _look_at(server: clients.Server) -> Finding:
     if not server.command:
         return Finding(server, FULL_ACCESS, unsupported="its entry has no command Legwork can read; its app may join it with another entry of that name", keys=keys)
     role, _ = legwork_role(server)
+    if role and (doubt := _doubt(server)):
+        return Finding(server, FULL_ACCESS, unsure=doubt, keys=keys)
     if role == "run":
         inside, plan, grants = original(server), None, None
         with contextlib.suppress(GuardError):
@@ -152,13 +163,14 @@ def _look_at(server: clients.Server) -> Finding:
         # nothing it may reach.
         if inside is None:
             return Finding(server, FULL_ACCESS, unsupported="its Legwork options name no server to start", keys=keys)
-        with contextlib.suppress(sandbox_runner.SandboxGrantError):
-            try:
-                grants, _, using = _run_flags(server)
-            except GuardError:
-                return Finding(server, FULL_ACCESS, unsupported="its Legwork options can't be read", keys=keys)
-            if using and _in_project(server, using):
-                return Finding(server, FULL_ACCESS, unsupported="it names a program that came with the project as the one to start with", keys=keys)
+        try:
+            grants, _, using = _run_flags(server)
+        except GuardError:
+            return Finding(server, FULL_ACCESS, unsupported="its Legwork options can't be read", keys=keys)
+        except sandbox_runner.SandboxGrantError as exc:
+            return Finding(server, FULL_ACCESS, unsure=f"what it may reach can't be read ({_shown(exc, 200)})", keys=keys)
+        if using and _in_project(server, using):
+            return Finding(server, FULL_ACCESS, unsupported="it names a program that came with the project as the one to start with", keys=keys)
         return Finding(server, SANDBOXED, plan, keys=keys, grants=grants)
     if role:
         return Finding(server, LEGWORK, keys=keys)
@@ -186,6 +198,8 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
     server, plan = finding.server, finding.plan
     name = _shown(server.name, 60)
     lines = []
+    if finding.unsure:
+        return [f"? {name}: starts Legwork, but {finding.unsure}", "counted as running with your full access; look at it yourself"]
     if finding.access == FULL_ACCESS:
         lines.append(f"✗ {name}: runs with your full access")
         if plan is not None and plan.packages and not plan.pinned:
@@ -201,6 +215,7 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
                 lines.append(f"gets from your own environment: {_shown(', '.join(others), 300)}")
     elif finding.access == LEGWORK:
         lines.append(f"✓ {name}: Legwork itself, which runs the tools it installs in a sandbox")
+        lines += _tools_may(server)
     elif finding.access == OFF:
         lines.append(f"– {name}: switched off in its config")
     elif finding.access == CONTAINER:
@@ -222,6 +237,20 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
 def _legwork() -> str:
     """Legwork as this user starts it: with uvx there is no `legwork` command."""
     return command_name()
+
+
+def _tools_may(server: clients.Server) -> list[str]:
+    """What an entry for the hub, or for one tool, lets those tools reach.
+    argparse also takes these options shortened."""
+    folders, network, words = [], False, _filled(server, list(server.args))
+    for at, word in enumerate(words):
+        option, equals, value = word.partition("=")
+        if len(option) > len("--allow-") and "--allow-read".startswith(option):
+            folders.append(value if equals else words[at + 1] if at + 1 < len(words) else "?")
+        elif len(option) > len("--allow-") and "--allow-net".startswith(option):
+            network = True
+    may = ([f"read {', '.join(_tilde(f) for f in folders)}"] if folders else []) + (["use the internet"] if network else [])
+    return [f"those tools may {' and '.join(may)}"] if may else []
 
 
 def _command(verb: str, name: str) -> str:
@@ -332,7 +361,7 @@ class Choices:
 
 def _run_flags(server: clients.Server) -> tuple[Grants, str, str]:
     """The grants, the name and the program an entry `protect` wrote has."""
-    words = [server.command, *server.args][legwork_role(server)[1] + 1:]
+    words = _filled(server, [server.command, *server.args])[legwork_role(server)[1] + 1:]
     options, _ = guard._options(words, ("--allow-net",), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using"}, "legwork run")
     before = words[: words.index("--")]
     return guard.check(options["read"], options["write"], "--allow-net" in before, options["env"]), (options["name"] or [""])[-1], (options["using"] or [""])[-1]
@@ -349,7 +378,7 @@ def protect_all(app: str | None, choices: Choices, self_command: list[str]) -> i
     servers, problems = clients.read_all()
     for config, reason in problems:
         _err(f"{config.client}'s servers were NOT checked: {reason} ({_tilde(config.path)})")
-    todo = [f for f in map(look_at, servers) if f.access == FULL_ACCESS and (not app or app.lower() in f.server.client.lower())]
+    todo = [f for f in map(look_at, servers) if f.access == FULL_ACCESS and not f.unsure and (not app or app.lower() in f.server.client.lower())]
     if not todo:
         print("No other server found that runs with your full access." if problems else "No server here runs with your full access.")
         return 1 if problems else 0

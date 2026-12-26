@@ -21,6 +21,7 @@ import tempfile
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from dataclasses import replace as replace_fields
 from pathlib import Path
 
 from legwork.local_store import legwork_home
@@ -43,7 +44,7 @@ _SWITCHES = {"Codex": ("enabled", False), "Devin": ("disabled", True)}
 
 
 _PLAIN_SETTINGS = {"type", "description", "name", "title", "timeout", "enabled", "disabled", "trust", "startup_timeout_sec", "tool_timeout_sec",
-                   "enabled_tools", "disabled_tools", "disabledtools", "includetools", "excludetools", "alwaysload", "alwaysallow", "autoapprove"}
+                   "enabled_tools", "disabled_tools", "disabledtools", "includetools", "excludetools", "alwaysload", "alwaysallow", "autoapprove", "gallery", "version"}
 _LOCAL_SETTINGS = _PLAIN_SETTINGS | {"command", "args", "env", "environment"}
 _REMOTE_SETTINGS = _PLAIN_SETTINGS | {"url", "serverurl", "httpurl", "headers", "http_headers", "env_http_headers", "bearer_token_env_var", "oauth", "scopes"}
 
@@ -76,6 +77,7 @@ class Server:
     folder: str = ""  # the project the entry is for, when it is not for all
     shared: bool = False  # the config came with the project: someone else may have written it
     extension: bool = False  # Claude Desktop's own kind of server, with no entry in a config
+    asks_a_command: bool = False  # VS Code fills in a value of it by running one of its commands
 
     @property
     def name(self) -> str:
@@ -99,6 +101,10 @@ class Server:
         2026-12-26: envFile, a second env table, docker's --config)."""
         known = _REMOTE_SETTINGS if self.remote else _LOCAL_SETTINGS
         found = [key for key in self.entry if key.lower() not in known]
+        if "cwd" in found and self.command.startswith("/"):
+            found.remove("cwd")  # which program starts doesn't depend on it
+        if self.asks_a_command:
+            found.append("a value that a command fills in")
         for key in ("env", "environment", "headers", "http_headers"):
             value = self.entry.get(key, {})
             if not isinstance(value, dict) or not all(isinstance(v, (str, int, float, bool)) for v in value.values()):
@@ -299,6 +305,15 @@ def _tables(config: Config, data: dict) -> Iterator[tuple[tuple[str, ...], objec
                 yield ("projects", folder, "mcpServers"), settings.get("mcpServers"), folder
 
 
+def _asks_a_command(entry: dict, data: dict) -> bool:
+    """VS Code can fill in ${command:x}, and ${input:x} by a `command` input."""
+    text = json.dumps(entry, default=str)
+    if "${command:" in text:
+        return True
+    inputs = data.get("inputs") if isinstance(data.get("inputs"), list) else []
+    return any(isinstance(i, dict) and i.get("type") == "command" and f"${{input:{i.get('id')}}}" in text for i in inputs)
+
+
 def read(config: Config) -> list[Server]:
     data = _load(config.path)
     servers = []
@@ -307,6 +322,7 @@ def read(config: Config) -> list[Server]:
             for name, entry in table.items():
                 server = _server(config.client, config.path, (*keys, name), entry, folder, config.project)
                 if server is not None:
+                    server = replace_fields(server, asks_a_command=_asks_a_command(entry, data))
                     servers.append(server)
     return servers
 
