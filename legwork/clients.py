@@ -142,12 +142,43 @@ def _load(path: Path) -> dict:
     if not data.strip():
         return {}
     try:
-        value = json.loads(data.decode("utf-8-sig"))
+        text = data.decode("utf-8-sig")
+        try:
+            value = json.loads(text)
+        except ValueError:
+            value = json.loads(_without_comments(text))
+    except json.JSONDecodeError as exc:  # the line only: its message can quote the file
+        raise ConfigError(f"it isn't valid JSON, from line {exc.lineno}") from None
     except (ValueError, RecursionError):
-        raise ConfigError("not plain JSON (a comment or a trailing comma, perhaps)") from None
+        raise ConfigError("it isn't valid JSON") from None
     if not isinstance(value, dict):
         raise ConfigError("not a table of settings")
     return value
+
+
+_STRING_OR_COMMENT = re.compile(r'"(?:[^"\\\n]|\\.)*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
+_STRING_OR_LAST_COMMA = re.compile(r'"(?:[^"\\\n]|\\.)*"|,(?=\s*[}\]])')
+
+
+def _without_comments(text: str) -> str:
+    """JSON as VS Code and opencode let people write it, with comments and
+    trailing commas, made plain. Lines keep their numbers."""
+    def blank(match: re.Match) -> str:
+        return match[0] if match[0].startswith('"') else re.sub(r"[^\n]", " ", match[0])
+
+    return _STRING_OR_LAST_COMMA.sub(blank, _STRING_OR_COMMENT.sub(blank, text))
+
+
+def can_write(path: Path) -> bool:
+    """Legwork can change one entry and keep the rest as it is: not in TOML,
+    and not in JSON with comments, which would be lost."""
+    if path.suffix == ".toml":
+        return False
+    try:
+        json.loads(path.read_bytes().decode("utf-8-sig"))
+        return True
+    except (OSError, ValueError, RecursionError):
+        return False
 
 
 def _strings(value: object) -> dict[str, str]:
@@ -284,8 +315,8 @@ def replace(server: Server, entry: dict) -> Path:
     """Put `entry` in the place of `server`'s in its config. The file is read
     again first, and nothing is written if that entry has changed since.
     Returns where the old file was copied."""
-    if server.path.suffix == ".toml":
-        raise ConfigError("Legwork can't write TOML; paste the new entry yourself")
+    if not can_write(server.path):
+        raise ConfigError("Legwork can't change this kind of file without losing its comments; paste the new entry yourself")
     path = server.path.resolve(strict=True)  # a config kept in a dotfiles folder stays a link to it
     before = path.read_bytes()
     data = _load(path)

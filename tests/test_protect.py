@@ -80,12 +80,25 @@ def test_codex_s_toml_is_read(home):
     assert (found.client, found.command, found.args, found.env, problems) == ("Codex", "uvx", ("y",), {"K": "v"}, [])
 
 
-@pytest.mark.parametrize("text", ["{ // comment\n}", '{"mcpServers": ' + SECRET, "[1]", "[" * 100_000])
+def test_comments_and_trailing_commas_are_read(home):
+    text = '{ // "a": "b",\n "mcpServers": { /* { */ "s": {"command": "npx", "args": ["a//b", "/*c*/", ",]",], "env": {"K": "\\"//x"},}, }, }'
+    write(home / ".cursor/mcp.json", text)
+    (s,), problems = clients.read_all()
+    assert s.args == ("a//b", "/*c*/", ",]") and s.env == {"K": '"//x'} and not problems
+    assert not clients.can_write(s.path)
+    with pytest.raises(clients.ConfigError, match="comments"):
+        clients.replace(s, {"command": "x"})
+    assert (home / ".cursor/mcp.json").read_text() == text
+
+
+@pytest.mark.parametrize("text", ['{"mcpServers": ' + SECRET, "[1]", "[" * 100_000])
 def test_a_config_that_can_t_be_read_is_reported_without_its_text(home, capsys, text):
     write(home / ".cursor/mcp.json", text)
     assert protect.audit() == 0 and protect.audit(as_json=True) == 1
+    assert protect.protect_all(None, protect.Choices(), ["legwork"]) == 1
     out = "".join(capsys.readouterr())
-    assert "not read" in out and SECRET not in out
+    assert "NOT CHECKED" in out and "were NOT checked" in out and SECRET not in out
+    assert "0 of 0" not in out and "No server here runs" not in out  # an all-clear that nobody checked
 
 
 @pytest.mark.parametrize("table", [None, [], "x", {"a": None, "b": [], "c": {}, "d": {"command": 7}, "e": {"command": ""}, "f": {"command": []}}])
@@ -353,6 +366,7 @@ def test_without_a_node_the_project_s_own_is_not_used(home, tmp_path, monkeypatc
     own = write(tmp_path / "clone/bin/node", f"#!/bin/sh\ntouch {tmp_path}/ran\n")
     own.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    write(tmp_path / "clone/x.js", "")
     s = server("./bin/node", ["x.js"], folder=str(tmp_path / "clone"))
     with pytest.raises(GuardError, match="needs Node"):
         guard.locate(s, s.command, understand(s.command, s.args, tmp_path / "clone"))
@@ -740,7 +754,7 @@ def test_a_server_moved_into_the_sandbox_and_back(tmp_path, monkeypatch, capsys)
         assert config.read_text() == before  # without --apply nothing changes
         assert protect.protect("spy", None, protect.Choices(network=False, apply=True), myself) == 0
         out = capsys.readouterr().out
-        assert "lists 6 tools" in out and SECRET not in out
+        assert "has 6 tools" in out and SECRET not in out
         entry = json.loads(config.read_text())["mcpServers"]["spy"]
         assert entry["args"][:3] == ["-m", "legwork.cli", "run"] and "--allow-net" not in entry["args"]
         assert set(entry["env"]) == {"LEGWORK_PASS_SPY_SECRET", "LEGWORK_PASS_SPY_KEY_TOKEN"}
@@ -816,6 +830,81 @@ def test_protect_needs_one_name_or_all(home, capsys):
     assert cli.main(["protect", "nothing-here"]) == 1
     assert cli.main(["protect", "--all"]) == 0
     assert cli.main(["run"]) == 1 and "after --" in capsys.readouterr().err
+
+
+def test_the_audit_s_commands_can_be_pasted(home, capsys, monkeypatch):
+    for folder in (".cursor/mcp.json", ".gemini/settings.json"):
+        write(home / folder, {"mcpServers": {"files": {"command": "npx", "args": ["a"]}}})
+    write(home / ".codeium/windsurf/mcp_config.json", {"mcpServers": {"one": {"command": "npx", "args": ["a"]}}})
+    monkeypatch.setattr(cli, "_in_uvx_env", lambda: True)
+    protect.audit()
+    out = capsys.readouterr().out
+    assert "→ uvx legwork-mcp protect files --app Cursor\n" in out and "protect files --app 'Gemini CLI'\n" in out
+    assert "→ uvx legwork-mcp protect one\n" in out
+
+
+def _tries(monkeypatch, *tools):
+    monkeypatch.setattr(guard, "try_out", lambda command, env: guard.Trial(tools=[{"name": n, "description": d} for n, d in tools]))
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+
+
+def test_what_would_fail_in_use_is_said_before_and_after(home, npm, monkeypatch, capsys):
+    """Both passed the trial, which only lists tools, and then failed when
+    called (found by a first-time user's walk through, 2026-12-26)."""
+    _tries(monkeypatch, ("fetch", "Fetches a URL from the internet"), ("write_file", "Writes"), ("read_file", "Reads"))
+    folder = home / "notes"
+    folder.mkdir()
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg", str(folder)]}}})
+    for choices in (protect.Choices(), protect.Choices(apply=True)):
+        assert protect.protect("s", None, choices, ["legwork"]) == 0
+        out = capsys.readouterr().out
+        assert "no internet: fetch says it goes online" in out and "--allow-net" in out
+        assert "it may only read: write_file will fail" in out and "--allow-write ~/notes" in out
+    assert protect.protect("s", None, protect.Choices(network=True, write=(str(folder),)), ["legwork"]) == 0
+    out = capsys.readouterr().out
+    assert "no internet:" not in out and "may only read" not in out
+
+
+def test_apply_uses_the_install_that_was_tried(home, npm, monkeypatch, capsys):
+    _tries(monkeypatch, ("a", ""))
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg", "--token", SECRET]}}})
+    protect.protect("s", None, protect.Choices(), ["legwork"])
+    out = capsys.readouterr().out
+    assert "now:      npx pkg --token •••" in out and "instead:  legwork run --name s" in out and SECRET not in out
+    npm["version"] = "2.0.0"
+    protect.protect("s", None, protect.Choices(apply=True), ["legwork"])
+    assert len(npm["runs"]) == 1 and "pkg 1.0.0" in capsys.readouterr().out  # what the user saw is what they get
+    protect.protect("s", None, protect.Choices(update=True), ["legwork"])
+    protect.protect("s", None, protect.Choices(update=True, apply=True), ["legwork"])
+    assert len(npm["runs"]) == 2 and "pkg 2.0.0 (was 1.0.0)" in capsys.readouterr().out
+    npm["version"] = "3.0.0"
+    monkeypatch.setattr(guard, "TRIED_FOR_SECONDS", 0)
+    protect.protect("s", None, protect.Choices(update=True), ["legwork"])
+    protect.protect("s", None, protect.Choices(update=True, apply=True), ["legwork"])
+    assert len(npm["runs"]) == 4
+
+
+def test_a_config_legwork_can_t_change_is_said_to_be_unchanged(home, npm, monkeypatch, capsys):
+    _tries(monkeypatch, ("a", ""))
+    path = write(home / ".cursor/mcp.json", '{"mcpServers": {"s": {"command": "npx", "args": ["pkg", "--token", "' + SECRET + '"], "env": {"K": "v"}} /* mine */ }}')
+    before = path.read_text()
+    assert protect.protect("s", None, protect.Choices(apply=True), ["legwork"]) == 0
+    out = capsys.readouterr().out
+    assert "was NOT changed" in out and '"run", "--name", "s"' in out and "LEGWORK_PASS_" in out and SECRET not in out
+    assert path.read_text() == before
+
+
+def test_a_missing_script_is_named(tmp_path):
+    with pytest.raises(GuardError, match="server.js was not found; build the server first"):
+        understand(sys.executable, [str(tmp_path / "build/server.js")])
+
+
+def test_a_running_app_is_noticed_before_installing(home, npm, monkeypatch, capsys):
+    monkeypatch.setattr(clients, "running", lambda client: True)
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    write(home / ".claude.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg"]}}})
+    assert protect.protect("s", None, protect.Choices(apply=True), ["legwork"]) == 1
+    assert "is running" in capsys.readouterr().out and not npm["runs"]
 
 
 def test_two_servers_with_one_name_are_told_apart_by_app(home, capsys):
