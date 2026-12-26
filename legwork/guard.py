@@ -525,6 +525,10 @@ def suggest(server: clients.Server, plan: Plan, agreed: tuple[Path, ...] = (), n
     if plan.project is not None and _hidden(plan.project):
         wanted.append((plan.project, "is the server's project"))
     own = server.project
+    for arg in plan.args:
+        path = Path(arg.partition("=")[2] if arg.startswith("-") else arg)
+        if path.is_absolute() and path != Path("/") and not _exists(str(path)) and _exists(str(path.parent)) and _hidden(path.parent):
+            notes.append(f"{_home_as_tilde(path)} is on its command line and isn't there, so the server can't make it; if it should, add --allow-write FOLDER")
     for value in server.settings.values():
         path = Path(value).expanduser() if value.startswith("~/") else Path(value)
         if path.is_absolute() and path.exists() and _hidden(path):
