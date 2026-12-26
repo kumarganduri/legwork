@@ -161,7 +161,7 @@ def _cwd(server: clients.Server) -> Path:
 # --- audit -----------------------------------------------------------------------------------
 
 
-def _describe(finding: Finding) -> list[str]:
+def _describe(finding: Finding, app: str = "") -> list[str]:
     server, plan = finding.server, finding.plan
     name = _shown(server.name, 60)
     lines = []
@@ -188,17 +188,22 @@ def _describe(finding: Finding) -> list[str]:
         lines.append(f"holds a key in plain text: {', '.join(finding.keys)}")
     if finding.access == FULL_ACCESS:
         lines.append(f"can't be moved into the sandbox: {finding.unsupported}" if finding.unsupported
-                     else f"→ {_command('protect', server.name)}")
+                     else f"→ {_command('protect', server.name)}{app}")
     return lines
+
+
+def _legwork() -> str:
+    """Legwork as this user starts it: with uvx there is no `legwork` command."""
+    from legwork.cli import DIST_NAME, _in_uvx_env
+
+    return f"uvx {DIST_NAME}" if _in_uvx_env() else "legwork"
 
 
 def _command(verb: str, name: str) -> str:
     """A command to paste. A name that would need more than quotes is left
     for the user to type: it comes from a file, and may be hostile."""
-    from legwork.cli import DIST_NAME, _in_uvx_env
-
     shown = _shown(name, 60)
-    return f"{f'uvx {DIST_NAME}' if _in_uvx_env() else 'legwork'} {verb} {shlex.quote(shown) if shown == name else 'NAME'}"
+    return f"{_legwork()} {verb} {shlex.quote(shown) if shown == name else 'NAME'}"
 
 
 def audit(as_json: bool = False) -> int:
@@ -210,6 +215,7 @@ def audit(as_json: bool = False) -> int:
         return 1 if problems and not found else 0
     if not found and not problems:
         print("No MCP servers found in " + ", ".join(dict.fromkeys(c.client for c in clients.configs())) + ".")
+        print("Legwork can also find tools for your AI on GitHub and run them in a sandbox: https://github.com/kumarganduri/legwork")
         return 0
     exposed = [f for f in found if f.access == FULL_ACCESS]
     place = None
@@ -222,14 +228,16 @@ def audit(as_json: bool = False) -> int:
             print(f"\n{f.server.client}{scope}  ({_tilde(path)})")
             if any(g.keys for g in found if g.server.path == f.server.path) and clients.readable_by_others(f.server.path):
                 print("  ! other accounts on this computer can read this file, and it holds a key")
-        first, *rest = _describe(f)
+        twice = sum(1 for g in exposed if g.server.name == f.server.name) > 1
+        first, *rest = _describe(f, f" --app {shlex.quote(f.server.client)}" if twice else "")
         print(f"  {first}")
         for line in rest:
             print(f"      {line}")
     for item in unread:
-        print(f"\n{item['app']}  ({item['config']})\n  ! not read: {item['reason']}")
+        print(f"\n{item['app']}  ({item['config']})\n  ! NOT CHECKED: {item['reason']}. Its servers are not counted below.")
     with_keys = sum(1 for f in found if f.keys)
-    print(f"\n{len(exposed)} of {_count(len(found), 'server')} can read your files, your keys and your browser data, and use the internet.")
+    if found:
+        print(f"\n{len(exposed)} of {_count(len(found), 'server')} can read your files, your keys and your browser data, and use the internet.")
     if with_keys:
         print(f"{_count(with_keys, 'server')} {'has' if with_keys == 1 else 'have'} a key in plain text in a config file.")
     if any(not f.unsupported for f in exposed):
@@ -255,7 +263,7 @@ def _find(name: str, app: str | None) -> list[clients.Server]:
     servers, problems = clients.read_all()
     matches = [s for s in servers if s.name == name and (not app or app.lower().replace(" ", "") in s.client.lower().replace(" ", ""))]
     if not matches:
-        _err(f"no MCP server named {_shown(name)}{f' in {_shown(app)}' if app else ''}. `legwork audit` lists them.")
+        _err(f"no MCP server named {_shown(name)}{f' in {_shown(app)}' if app else ''}. `{_legwork()} audit` lists them.")
         for config, reason in problems:
             _err(f"{config.client}'s config was not read: {reason} ({_tilde(config.path)})")
     elif len(matches) > 1:
@@ -297,11 +305,13 @@ def protect(name: str, app: str | None, choices: Choices, self_command: list[str
 
 
 def protect_all(app: str | None, choices: Choices, self_command: list[str]) -> int:
-    servers, _ = clients.read_all()
+    servers, problems = clients.read_all()
+    for config, reason in problems:
+        _err(f"{config.client}'s servers were NOT checked: {reason} ({_tilde(config.path)})")
     todo = [f for f in map(look_at, servers) if f.access == FULL_ACCESS and (not app or app.lower() in f.server.client.lower())]
     if not todo:
-        print("No server here runs with your full access.")
-        return 0
+        print("No other server found that runs with your full access." if problems else "No server here runs with your full access.")
+        return 1 if problems else 0
     failed = []
     for finding in todo:
         if finding.unsupported:
@@ -319,6 +329,8 @@ def protect_all(app: str | None, choices: Choices, self_command: list[str]) -> i
 def _protect(server: clients.Server, choices: Choices, self_command: list[str]) -> int:
     shown = _shown(server.name)
     print(f"{shown} ({server.client})")
+    if choices.apply and clients.can_write(server.path) and not _may_write(server):
+        return 1  # said now, and not after a minute of installing
     inside = original(server)
     finding = look_at(server)
     try:
@@ -365,7 +377,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     if state:
         moved = before.get("version") not in (None, state["version"])
         print(f"  package:  {plan.package} {state['version']}" + (f" (was {_shown(before['version'])})" if moved else "") + f", {len(state['installed'])} packages in all")
-        print(f"  scan:     {_shown(state['scan'], 200)}")
+        print(f"  scan:     {_scan_words(state['scan'])}")
     if not server.folder and any("${workspaceFolder}" in w for w in words):
         notes.append(f"its ${{workspaceFolder}} is taken as {_tilde(Path.cwd())}, where you ran this; in another folder it will be refused")
     if server.shared:
@@ -399,26 +411,34 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         guard.drop(folder, state)
         return 1
     hashes = guard.tool_hashes(trial.tools)
-    print(f"  ✓ it starts in the sandbox and lists {_count(len(trial.tools), 'tool')} (about {trial.tokens:,} tokens of your AI's context)")
+    print(f"  ✓ it starts in the sandbox and has {_count(len(trial.tools), 'tool')} (about {trial.tokens:,} tokens of your AI's context)")
     _print_blocked(trial.blocked)
     changed = guard.changed_tools(before.get("tools", {}), hashes) if fresh else []
     if changed:
         print(f"  ! tools that changed with this update: {_shown(', '.join(changed), 600)}")
+    # It lists its tools without any of this, and they would fail when used.
+    online = [] if grants.network else guard.goes_online(trial.tools)
+    if online:
+        print(f"  ! no internet: {_shown(', '.join(online[:6]), 200)} {'says it goes' if len(online) == 1 else 'say they go'} online and will fail. Add --allow-net to allow it.")
+    changing = guard.changes_files(trial.tools) if grants.read and not grants.write else []
+    if changing:
+        print(f"  ! it may only read: {_shown(', '.join(changing[:6]), 200)} will fail on your files. Add --allow-write {_tilde(grants.read[0])} to allow it.")
     for warning in guard.warnings(trial.tools)[:10]:
         print(f"  ! {warning}")
 
     entry = clients.with_command(server, command, protected=True)
     if not choices.apply:
-        guard.drop(folder, state)
-        if grants.read and not grants.write:
-            print("  To let it change files as well, add --allow-write FOLDER.")
+        guard.set_aside(folder, state)
+        old = guard.hide_values(server, plan, shlex.join([server.command, *server.args]))
+        new = guard.hide_values(server, plan, shlex.join(command)) if not inside else shlex.join(command[:command.index("--")])
+        print(f"\n  now:      {_shown(old, 300)}\n  instead:  {_shown(new, 600)}")
         print("\n  Nothing was changed. To do it, run the same command with --apply.")
         return 0
     if entry != server.entry and not _may_write(server):
         guard.drop(folder, state)
         return 1
     try:
-        backup = clients.replace(server, entry) if entry != server.entry and server.path.suffix != ".toml" else None
+        backup = clients.replace(server, entry) if entry != server.entry and clients.can_write(server.path) else None
     except (clients.ConfigError, OSError) as exc:
         guard.drop(folder, state)
         print(f"  ✗ the config was not changed: {exc if isinstance(exc, clients.ConfigError) else exc.strerror}")
@@ -428,9 +448,16 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     before_all = guard.remembered(folder, server.entry) if inside else server.entry
     if before_all is not None:
         guard.remember(folder, before_all, entry)
-    if server.path.suffix == ".toml" and entry != server.entry:
-        print(f"\n  In {_tilde(server.path)}, under [{'.'.join(server.keys[:-1])}.{shown}], replace the command and args lines with:\n")
-        print(f"command = {json.dumps(command[0])}\nargs = {json.dumps(command[1:])}")
+    if entry != server.entry and not clients.can_write(server.path):
+        toml = server.path.suffix == ".toml"
+        why = "Legwork can't write TOML" if toml else "it has comments, which Legwork would lose"
+        print(f"\n  ! {server.client}'s config was NOT changed: {why}. Do it yourself: in {_tilde(server.path)}, under {'.'.join(server.keys[:-1])}.{shown},")
+        # Not the server's own arguments: they can hold a key, and this is a terminal.
+        ours = command[: len(command) - len(words)]
+        print(f"    set its command to  {json.dumps(ours[0])}")
+        print(f"    and start its args with  {json.dumps(ours[1:])[1:-1]}, followed by the command and the arguments it has now.")
+        if server.settings and not toml:
+            print(f"    Then put {clients.PASS_PREFIX} in front of each name in its env.")
         return 0
     if backup is not None:
         print(f"\n  Done. The old config is in {_tilde(backup)}, and `{_command('unprotect', server.name)} --apply` puts the entry back.")
@@ -442,6 +469,14 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
 
 TRY_BUILD_ENV = "LEGWORK_TRY_BUILD"
 _ACTS_ON_LEGWORK = re.compile(r"(PYTHON|LEGWORK_|UV_|LD_|DYLD_|XDG_|SSL_|NODE_).*|PATH|HOME")
+
+
+def _scan_words(summary: str) -> str:
+    """The receipt's verdict for someone who has not read what it means."""
+    noted = re.match(r"not blocked: (\d+) weaker patterns? noted", summary)
+    if noted:
+        return f"no hidden code found ({noted[1]} minor patterns that ordinary code has too)"
+    return _shown(summary.replace("no covered patterns found", "no hidden code found"), 200)
 
 
 def _plain_env() -> dict[str, str]:
@@ -485,8 +520,8 @@ def unprotect(name: str, app: str | None, apply: bool) -> int:
         _err(f"{_shown(name)} is not in Legwork's sandbox, so there is nothing to put back.")
         return 1
     print(f"{_shown(server.name)} ({server.client}) would start {_shown(Path(words[0]).name)} directly again, with your full access.")
-    if server.path.suffix == ".toml":
-        print(f"In {_tilde(server.path)}, remove everything in its command and args up to and including \"--\".")
+    if not clients.can_write(server.path):
+        print(f"Legwork can't change that file for you. In {_tilde(server.path)}, remove everything in its command and args up to and including \"--\".")
         return 0
     if not apply:
         print("Nothing was changed. To do it, run the same command with --apply.")

@@ -244,6 +244,9 @@ def _program(command: str, args: list[str], cwd: Path, using: str = "") -> Plan:
     whole = list(_whole(args, cwd))
     code = None if interpreted else Path(found)
     if interpreted:
+        named = next((a for a in args if not a.startswith("-")), "")
+        if not any(a in ("-m", "-c", "-e", "--eval", "-p") for a in args) and Path(named).suffix in (".py", ".js", ".mjs", ".cjs", ".ts") and not (cwd / Path(named).expanduser()).exists():
+            raise GuardError(f"its script {_label(Path(named).name, 'file')} was not found; build the server first, or correct the path in the config")
         for i, arg in enumerate(whole):
             if arg in ("-m", "-c", "-e", "--eval", "-p"):
                 break  # no file of its own
@@ -468,7 +471,7 @@ def hide_values(server: clients.Server, plan: Plan, text: str) -> str:
             short |= {password, urllib.parse.unquote(password), f"{user}:{password}"}
     for arg in plan.args:
         if not arg.startswith("/"):
-            values |= {arg, arg.partition("=")[2]}
+            values |= {arg.partition("=")[2] if arg.startswith("-") else arg}  # an option's own name says nothing
     for value in list(values):
         values |= set(value.split())
     for value in sorted(values | short, key=len, reverse=True):
@@ -748,6 +751,10 @@ def prepare(name: str, plan: Plan, update: bool = False, scripts: bool | None = 
         state = read_state(folder)
         build = folder / "builds" / str(state.get("build", ""))
         same = state.get("packages") == list(plan.packages) and bool(state.get("build")) and build.is_dir()
+        if not keep and (update or not same):  # tried a moment ago, without --apply: that very install
+            tried = _tried(folder, plan, bool(scripts if scripts is not None else state.get("scripts")))
+            if tried is not None:
+                return _start(plan, folder / "builds" / tried["build"]), work, tried
         if scripts is None:
             scripts = bool(state.get("scripts"))
         if update or not same or scripts != bool(state.get("scripts")):
@@ -763,6 +770,7 @@ def use(folder: Path, state: dict) -> None:
     running server was started from stays until the next update."""
     before = read_state(folder).get("build")
     _write_state(folder, state)
+    (folder / "tried.json").unlink(missing_ok=True)
     for build in (folder / "builds").iterdir():
         if build.name not in (state["build"], before):
             shutil.rmtree(build, ignore_errors=True)
@@ -804,6 +812,26 @@ def cleanup_targets() -> list[Path]:
 
 def forget(folder: Path) -> None:
     (folder / "entry.json").unlink(missing_ok=True)
+
+
+TRIED_FOR_SECONDS = 3600
+
+
+def set_aside(folder: Path, state: dict) -> None:
+    """Keep an install that was only tried, for the --apply that usually
+    follows: it is what the user saw, and need not be installed again."""
+    if state.get("build") and read_state(folder).get("build") != state["build"]:
+        registry_store._write_json(folder / "tried.json", {**state, "tried_at": time.time()})
+
+
+def _tried(folder: Path, plan: Plan, scripts: bool) -> dict | None:
+    try:
+        state = json.loads((folder / "tried.json").read_text())
+        fresh = 0 <= time.time() - state.pop("tried_at") < TRIED_FOR_SECONDS
+        ok = fresh and state["schema"] == 1 and state["packages"] == list(plan.packages) and bool(state["scripts"]) == scripts
+        return state if ok and (folder / "builds" / state["build"]).is_dir() and Path(state["build"]).name == state["build"] else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 def drop(folder: Path, state: dict) -> None:
@@ -926,11 +954,26 @@ def changed_tools(before: dict, now: dict) -> list[str]:
 
 def warnings(tools: list[dict]) -> list[str]:
     """Tool descriptions that read as orders to the AI: the rule and the
-    tool, not the text."""
+    tool, not the text. A pattern match, and honest servers match too."""
     try:
         findings = registry.description_findings(tools)
     except registry.RuleError:
         return ["a tool's definition is malformed"]
     about = {rule.name: rule.about for rule in registry.TEXT_RULES}
-    return list(dict.fromkeys(f"{_shown(f.where, 120)} {about.get(f.rule, f.rule)}" for f in findings))
+    return list(dict.fromkeys(f"{_shown(f.where.partition(':')[0], 80)}: its text {about.get(f.rule, f.rule)}. It may be harmless; read it before you rely on it"
+                              for f in findings))
+
+
+_ONLINE = re.compile(r"\b(https?|urls?|web ?(site|page|search)|websites?|webpages?|internet|online|download|remote api)\b", re.IGNORECASE)
+_CHANGES = re.compile(r"(^|[_-])(write|edit|create|move|delete|remove|rename|save|append|update|mkdir)", re.IGNORECASE)
+
+
+def goes_online(tools: list[dict]) -> list[str]:
+    """Tools whose own words say they use the internet."""
+    return [_shown(t["name"], 40) for t in tools if _ONLINE.search(f"{t['name'].replace('_', ' ')} {t.get('description') or ''}")]
+
+
+def changes_files(tools: list[dict]) -> list[str]:
+    """Tools named for changing something."""
+    return [_shown(t["name"], 40) for t in tools if _CHANGES.search(t["name"])]
 
