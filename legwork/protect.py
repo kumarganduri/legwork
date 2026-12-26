@@ -145,7 +145,7 @@ def look_at(server: clients.Server) -> Finding:
         return Finding(server, LEGWORK, keys=keys)
     try:
         command, *args = _filled(server, [server.command, *server.args])
-        return Finding(server, FULL_ACCESS, guard.understand(command, args, _cwd(server)), keys=keys)
+        return Finding(server, FULL_ACCESS, guard.fits(guard.understand(command, args, _cwd(server))), keys=keys)
     except GuardError as exc:
         container = Path(server.command).name in ("docker", "podman", "nerdctl", "container") and not _in_project(server, server.command)
         return Finding(server, CONTAINER if container else FULL_ACCESS, unsupported=str(exc), keys=keys)
@@ -422,7 +422,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         print(f"  ! no internet: {_shown(', '.join(online[:6]), 200)} {'says it goes' if len(online) == 1 else 'say they go'} online and will fail. Add --allow-net to allow it.")
     changing = guard.changes_files(trial.tools) if grants.read and not grants.write else []
     if changing:
-        print(f"  ! it may only read: {_shown(', '.join(changing[:6]), 200)} will fail on your files. Add --allow-write {_tilde(grants.read[0])} to allow it.")
+        print(f"  ! it may only read: {_shown(', '.join(changing[:6]), 200)} will fail on your files. Add --allow-write {guard.folder_to_change(grants.read)} to allow it.")
     for warning in guard.warnings(trial.tools)[:10]:
         print(f"  ! {warning}")
 
