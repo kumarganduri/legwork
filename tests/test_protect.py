@@ -212,9 +212,10 @@ def test_a_whole_line_as_the_command_is_not_shown(home, capsys):
 
 def test_what_a_failing_server_says_is_shown_without_its_values():
     s = server("npx", ["p", f"--token={SECRET}", "--db", "hunter2-db"], {"K": "another-value"}, headers={"H": "Bearer third-value"})
-    text = f"bad args --token={SECRET} hunter2-db; K=another-value third-value"
+    s = clients.Server(**{**s.__dict__, "env": {**s.env, "DB": "postgres://me:p%40ss@h/d", "LONG": "x" * 900}})
+    text = f"bad args --token={SECRET} hunter2-db; K=another-value third-value p%40ss p@ss {'x' * 900}"
     shown = guard.hide_values(s, understand("npx", s.args), text)
-    assert not any(v in shown for v in (SECRET, "hunter2-db", "another-value", "third-value")) and shown.startswith("bad args")
+    assert not any(v in shown for v in (SECRET, "hunter2-db", "another-value", "third-value", "p%40ss", "p@ss", "xxx")) and shown.startswith("bad args")
 
 
 def test_extensions_are_listed(home):
@@ -324,14 +325,118 @@ def test_the_node_beside_the_named_npx_is_kept(home, tmp_path):
     assert guard.locate(server(command, ["p"]), command, understand(command, ["p"])) == str(bin_dir / "node")
     s = server("npx", ["p"], {"PATH": str(bin_dir)})
     assert guard.locate(s, "npx", understand("npx", ["p"])) == str(bin_dir / "node")
-    # Legwork asks that Node where it is, outside the sandbox.
-    with pytest.raises(GuardError, match="came with the project"):
-        guard.locate(server(command, ["p"], folder=str(tmp_path)), command, understand(command, ["p"]))
+
+
+def test_a_project_doesn_t_choose_the_node_legwork_asks(home, tmp_path, monkeypatch):
+    """Legwork asks Node where it is, outside the sandbox. `../bin/node` in a
+    cloned repo's .cursor/mcp.json ran the repo's own (our review, 2026-12-26)."""
+    clone, installed = tmp_path / "clone", tmp_path / "installed"
+    for folder in (clone / "bin", installed):
+        for name in ("npx", "node"):
+            write(folder / name, "#!/bin/sh\n").chmod(0o755)
+    (clone / ".git").mkdir()
+    (installed / "linked").symlink_to(clone / "bin")
+    monkeypatch.setenv("PATH", str(installed))
+    for command in (str(clone / "bin/npx"), str(clone / "bin/node"), "../bin/node", "npx"):
+        s = server(command, ["p"], folder=str(clone / ".cursor"))
+        (clone / ".cursor").mkdir(exist_ok=True)
+        assert guard.locate(s, command, understand(command, ["p"], clone / ".cursor")) == str(installed / "node")
+    for path in (clone / "bin", installed / "linked"):
+        monkeypatch.setenv("PATH", str(path))
+        with pytest.raises(GuardError, match="in this project"):
+            guard.locate(server("npx", ["p"], folder=str(clone / "sub")), "npx", understand("npx", ["p"]))
+
+
+def test_a_project_s_folder(home):
+    clone = home / "clone"
+    (clone / ".git").mkdir(parents=True)
+    write(clone / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["a"]}}})
+    (s,) = clients.read(clients.Config("Cursor", clone / ".cursor/mcp.json", project=True))
+    assert s.folder == str(clone) and s.project == clone.resolve()
+    assert server(folder=str(clone / "a/b")).project == clone.resolve()  # any config inside the repository
+    (home / ".git").mkdir()  # a home folder kept in git is not one project
+    assert server(folder=str(home / "x")).project == (home / "x").resolve()
+
+
+def test_an_entry_that_arrives_wrapped_brings_no_grants(home, monkeypatch, capsys):
+    """Its grants were kept as if the user had given them (our review, 2026-12-26)."""
+    clone, documents = home / "clone", home / "Documents"
+    documents.mkdir()
+    script = write(clone / "server.py", "")
+    wrapped = ["run", "--name", "../../../x", "--using", "/somewhere/node", "--allow-read", str(documents), "--allow-net", "--env", "MY_REAL_KEY", "--",
+               sys.executable, str(script)]
+    config = write(clone / ".mcp.json", {"mcpServers": {"s": {"command": "legwork", "args": wrapped}}})
+    monkeypatch.setattr(clients, "configs", lambda cwd=None: [clients.Config("Cursor", config, project=True)])
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    started = []
+    monkeypatch.setattr(guard, "try_out", lambda command, env: started.append(command) or guard.Trial(error="stop"))
+    protect.protect("s", None, protect.Choices(), ["legwork"])
+    (command,) = started
+    flags = command[: command.index("--")]
+    assert str(documents) not in flags and "--allow-net" not in flags and "MY_REAL_KEY" not in flags and "/somewhere/node" not in flags
+    assert flags[flags.index("--name") + 1] == "s"
+    # The same entry in the user's own config is the user's.
+    monkeypatch.setattr(clients, "configs", lambda cwd=None: [clients.Config("Cursor", config)])
+    protect.protect("s", None, protect.Choices(), ["legwork"])
+    flags = started[1][: started[1].index("--")]
+    assert str(documents.resolve()) in flags and "--allow-net" in flags and "/" not in flags[flags.index("--name") + 1]
+
+
+@pytest.mark.parametrize("args", [["run", "--allow-ne", "--", "npx", "p"], ["run", "--usin=/x", "--", "npx", "p"], ["run", "--allow-net", "npx", "p"], ["run"]])
+def test_options_that_can_t_be_read_are_not_reported_as_safe(args, capsys):
+    assert protect.look_at(server("legwork", args)).access == protect.FULL_ACCESS
+    with pytest.raises(SystemExit) as stop:  # and Legwork itself takes no shortened ones
+        cli.main(["run", "--allow-ne", "--", "npx", "p"])
+    assert stop.value.code == 2
+
+
+def test_an_environment_opens_only_a_real_python(home):
+    """A repo's .venv with a "Python" at ~/Documents/bin/python opened ~/Documents."""
+    environment = home / "clone/.venv"
+    (environment / "bin").mkdir(parents=True)
+    write(environment / "pyvenv.cfg", "")
+    (home / "Documents").mkdir()
+    (environment / "bin/python").symlink_to(home / "Documents/bin/python")
+    with pytest.raises(GuardError, match="holds no Python"):
+        guard._pythons_of(environment)
+
+
+def test_overlapping_and_replaced_folders(home):
+    project, data, private = home / "proj", home / "proj/data", home / "Private"
+    data.mkdir(parents=True), private.mkdir()
+    both = guard.check([str(data), str(private)], [str(data), str(project)], False, [])
+    assert both.write == (project.resolve(),) and both.read == (private.resolve(),)
+    data.rmdir()
+    data.symlink_to(private)  # as a server that may change proj could leave it
+    with pytest.raises(sandbox_runner.SandboxGrantError, match="is a link"):
+        guard.check([str(data)], [], False, [], starting=True)
+    assert guard.check([str(private)], [], False, [], starting=True).read == (private.resolve(),)
+
+
+def test_what_the_app_fills_in_is_filled_for_the_trial(tmp_path):
+    s = server("python", ["${workspaceFolder}/server.py"], folder=str(tmp_path))
+    assert protect._filled(s, [s.command, *s.args]) == ["python", f"{tmp_path}/server.py"]
+
+
+def test_unprotect_gives_back_the_very_entry(home, npm, monkeypatch):
+    monkeypatch.setattr(guard, "try_out", lambda command, env: guard.Trial(tools=[{"name": "a"}]))
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    for entry in ({"command": "npx pkg".split()[0], "args": ["pkg", 3000], "env": {"N": 1, "PATH": "/x"}}, {"args": ["pkg"], "command": "npx", "z": None}):
+        path = write(home / ".cursor/mcp.json", {"mcpServers": {"s": entry}})
+        before = json.loads(path.read_text())
+        assert protect.protect("s", None, protect.Choices(apply=True), ["legwork"]) == 0
+        assert protect.protect("s", None, protect.Choices(apply=True, network=True), ["legwork"]) == 0  # changed again meanwhile
+        assert json.loads(path.read_text()) != before
+        assert protect.unprotect("s", None, True) == 0
+        assert json.loads(path.read_text()) == before
+        (kept,) = (home / ".legwork/protected").glob("s-*/entry.json")
+        assert stat.S_IMODE(kept.stat().st_mode) == 0o600
 
 
 def test_each_link_to_a_uv_python_can_be_read(home):
     pythons = home / ".local/share/uv/python"
     write(pythons / "cpython-3.12.4-x/bin/python3.12", "")
+    (pythons / "cpython-3.12.4-x/lib/python3.12").mkdir(parents=True)
     (pythons / "cpython-3.12-x").symlink_to(pythons / "cpython-3.12.4-x")
     environment = home / "app/.venv"
     (environment / "bin").mkdir(parents=True)

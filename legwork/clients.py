@@ -71,6 +71,26 @@ class Server:
         return self.keys[-1]
 
     @property
+    def project(self) -> Path | None:
+        """Everything that came with a shared config: its repository, or its
+        folder. A folder that is all of the home folder is not one project."""
+        if not self.shared:
+            return None
+        folder, home = Path(self.folder).resolve(), Path.home().resolve()
+        for parent in (folder, *folder.parents):
+            if parent == home or home.is_relative_to(parent):
+                break
+            if (parent / ".git").exists():
+                return parent
+        return folder
+
+    def came_with_the_project(self, path: Path) -> bool:
+        """By its own path, or by where it leads."""
+        project = self.project
+        return project is not None and any(
+            p.is_relative_to(project) for p in (Path(os.path.abspath(path)), Path(os.path.abspath(path)).parent.resolve() / path.name, path.resolve()))
+
+    @property
     def settings(self) -> dict[str, str]:
         """The entry's environment, under the names the server gets."""
         return {name.removeprefix(PASS_PREFIX): value for name, value in self.env.items()}
@@ -159,7 +179,9 @@ def _tables(config: Config, data: dict) -> Iterator[tuple[tuple[str, ...], objec
     value: object = data
     for key in config.keys:
         value = value.get(key) if isinstance(value, dict) else None
-    yield config.keys, value, str(config.path.parent) if config.project else ""
+    folder = config.path.parent  # an app starts a project's server in the project, not in its .cursor folder
+    folder = folder.parent if folder.name in (".cursor", ".vscode") else folder
+    yield config.keys, value, str(folder) if config.project else ""
     projects = data.get("projects") if config.client == CLAUDE_CODE else None
     if isinstance(projects, dict):
         for folder, settings in projects.items():
