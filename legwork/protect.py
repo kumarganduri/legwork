@@ -144,7 +144,8 @@ def look_at(server: clients.Server) -> Finding:
     if role:
         return Finding(server, LEGWORK, keys=keys)
     try:
-        return Finding(server, FULL_ACCESS, guard.understand(server.command, server.args, _cwd(server)), keys=keys)
+        command, *args = _filled(server, [server.command, *server.args])
+        return Finding(server, FULL_ACCESS, guard.understand(command, args, _cwd(server)), keys=keys)
     except GuardError as exc:
         container = Path(server.command).name in ("docker", "podman", "nerdctl", "container") and not _in_project(server, server.command)
         return Finding(server, CONTAINER if container else FULL_ACCESS, unsupported=str(exc), keys=keys)
@@ -174,6 +175,9 @@ def _describe(finding: Finding) -> list[str]:
             lines.append(f"may read {', '.join(map(_tilde, finding.grants.read)) or 'nothing in your home folder'}"
                          + (f"; change {', '.join(map(_tilde, finding.grants.write))}" if finding.grants.write else "")
                          + ("; use the internet" if finding.grants.network else "; no internet"))
+            others = [name for name in finding.grants.env if name not in server.settings]
+            if others:
+                lines.append(f"gets from your own environment: {_shown(', '.join(others), 300)}")
     elif finding.access == LEGWORK:
         lines.append(f"✓ {name}: Legwork itself, which runs the tools it installs in a sandbox")
     elif finding.access == CONTAINER:
@@ -331,7 +335,8 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         words = inside or [server.command, *server.args]
         filled = _filled(server, words)
         keep = inside is not None and not server.shared
-        plan = guard.understand(filled[0], filled[1:], _cwd(server), _run_flags(server)[2] if keep else "")
+        known = _run_flags(server)[2] if keep else ""
+        plan = guard.understand(filled[0], filled[1:], _cwd(server), known if os.access(known, os.X_OK) else "")
         using = guard.locate(server, filled[0], plan)
         plan = guard.understand(filled[0], filled[1:], _cwd(server), using)
         run_name = guard.shell_name(server)
@@ -361,6 +366,8 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         moved = before.get("version") not in (None, state["version"])
         print(f"  package:  {plan.package} {state['version']}" + (f" (was {_shown(before['version'])})" if moved else "") + f", {len(state['installed'])} packages in all")
         print(f"  scan:     {_shown(state['scan'], 200)}")
+    if not server.folder and any("${workspaceFolder}" in w for w in words):
+        notes.append(f"its ${{workspaceFolder}} is taken as {_tilde(Path.cwd())}, where you ran this; in another folder it will be refused")
     if server.shared:
         notes.append("this config belongs to the project, and the new entry holds paths of this computer: don't commit it")
     if not inside and plan.packages:
@@ -495,6 +502,8 @@ def unprotect(name: str, app: str | None, apply: bool) -> int:
     except (clients.ConfigError, OSError) as exc:
         print(f"✗ the config was not changed: {exc if isinstance(exc, clients.ConfigError) else exc.strerror}")
         return 1
+    if folder is not None:
+        guard.forget(folder)
     print(f"Done. The config as it was is in {_tilde(backup)}. Restart {server.client} to use it.")
     if folder is not None and folder.is_dir():
         print(f"Its sandboxed copy and anything it saved there stay in {_tilde(folder)}; delete that folder if you don't need them.")

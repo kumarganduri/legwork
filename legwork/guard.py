@@ -228,8 +228,12 @@ _INTERPRETER = re.compile(r"(node|nodejs|python(\d(\.\d+)?)?)")
 
 def _program(command: str, args: list[str], cwd: Path, using: str = "") -> Plan:
     given = Path(command).expanduser()
-    if using and os.access(using, os.X_OK):
-        found = using
+    if using:
+        # Named when the entry was written. Looking elsewhere now could start
+        # a program that came with a project, outside the sandbox if it is Node.
+        found = using if os.access(using, os.X_OK) else None
+        if found is None:
+            raise GuardError(f"{_label(Path(using).name, 'its program')} is no longer where it was; run `legwork protect` on this server again")
     elif "/" in command:
         found = str(cwd / given) if (cwd / given).exists() else None
     else:
@@ -285,7 +289,9 @@ def locate(server: clients.Server, command: str, plan: Plan) -> str:
         found = shutil.which("node")
         if found and server.came_with_the_project(Path(found)):
             raise GuardError("the Node on your PATH is in this project; put one installed on this computer first")
-        return found or ""
+        if not found:  # never the one the entry names: that is the project's choice
+            raise GuardError("it needs Node, and there is none on your PATH; install Node, then run this again")
+        return found
     path = None if server.shared else server.settings.get("PATH") or None
     if plan.kind == PROGRAM:
         found = plan.program[0] if "/" in command else shutil.which(command, path=path) or plan.program[0]
@@ -458,7 +464,7 @@ def hide_values(server: clients.Server, plan: Plan, text: str) -> str:
     values = {*server.env.values(), *server.headers.values()}
     short = set()
     for text_with_address in [*values, *plan.args]:
-        for user, password in re.findall(r"://([^/\s:@]*):([^/\s@]+)@", text_with_address):
+        for user, password in re.findall(r"://([^/\s:@]*):([^\s@]+)@", text_with_address):
             short |= {password, urllib.parse.unquote(password), f"{user}:{password}"}
     for arg in plan.args:
         if not arg.startswith("/"):
@@ -524,6 +530,8 @@ def _only_one(folder: Path):
 
 
 def _node(using: str = "") -> registry_store.Runtime:
+    if using and not os.access(using, os.X_OK):
+        raise GuardError("the Node it was set up with is gone; run `legwork protect` on this server again")
     try:
         return registry_store.find_node(using)
     except registry_store.StoreError as exc:
@@ -778,6 +786,10 @@ def remembered(folder: Path | None, now: dict) -> dict | None:
     return kept.get("before") if kept.get("after") == now else None
 
 
+def forget(folder: Path) -> None:
+    (folder / "entry.json").unlink(missing_ok=True)
+
+
 def drop(folder: Path, state: dict) -> None:
     """Remove an install that was tried and not kept."""
     if state.get("build") and read_state(folder).get("build") != state["build"]:
@@ -799,6 +811,11 @@ def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = No
     if package in _SAVES_IN_ITS_PACKAGE:
         setting, file = _SAVES_IN_ITS_PACKAGE[package]
         env.setdefault(setting, str(work.resolve() / file))
+    # Compared again as late as possible: another server that may change the
+    # folder around one of these could have put a link there meanwhile.
+    for path in (*grants.read, *grants.write):
+        if path.resolve() != path:
+            raise sandbox_runner.SandboxGrantError(f"{path} has just become a link; refusing")
     sandbox_runner.exec_serve(
         launch.command, work, {**env, "PATH": launch.path}, allow_read=(*launch.read_only, *grants.read),
         allow_network=grants.network, notify_fd=notify_fd, allow_write=grants.write,
