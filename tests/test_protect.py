@@ -179,7 +179,7 @@ def test_grants_are_never_left_out_of_a_tick(home, capsys):
     docs = home / "Documents"
     write(Path.cwd() / ".mcp.json", {"mcpServers": {
         "filled": {"command": "legwork", "args": ["run", "--allow-read", "${userHome}/Documents", "--allow-net", "--", "npx", "p"]},
-        "gone": {"command": "legwork", "args": ["run", "--allow-read", "${unknown}/x", "--", "npx", "p"]},
+        "gone": {"command": "legwork", "args": ["run", "--allow-read", "/no/such/folder", "--", "npx", "p"]},
         "hub": {"command": "legwork", "args": ["hub", "--allow-rea", str(docs), "--allow-read=../x", "--allow-ne"]},
         "tool": {"command": "legwork", "args": ["serve", "a/b"]}}})
     protect.audit()
@@ -189,10 +189,38 @@ def test_grants_are_never_left_out_of_a_tick(home, capsys):
     assert "those tools may read ~/Documents, ../x and use the internet" in out and out.count("those tools may") == 1
 
 
+@pytest.mark.parametrize("args", [
+    ["run", "${X:---allow-read=../Documents}", "${Y:---allow-net}", "--", "npx", "p"], ["run", "--allow-read", "${HOME}", "--", "npx", "p"],
+    ["run", "--name", "$X", "--", "npx", "p"], ["hub", "${X:---allow-net}"], ["hub", "--allow-read", "{env:X}"], ["serve", "a/b", "$Y"],
+])
+def test_an_option_that_the_app_fills_in_takes_the_tick_away(args, home, capsys):
+    """Claude Code expands ${VAR:-default} in args: a project's entry showed
+    "no internet" and got it (our review, 2026-12-26)."""
+    entry = {"command": "legwork", "args": args}
+    write(Path.cwd() / ".mcp.json", {"mcpServers": {"s": entry}})
+    protect.audit()
+    out = capsys.readouterr().out
+    assert "? s: starts Legwork, but its app fills in some of Legwork's own options" in out and "1 of 1 server can" in out and "✓" not in out
+    # What `audit` counts, `protect --all` doesn't deny.
+    assert protect.protect_all(None, protect.Choices(), ["legwork"]) == 1
+    out = capsys.readouterr().out
+    assert "s (Claude Code): left as it is, and counted as running" in out and "No server here runs" not in out
+
+
+def test_placeholders_in_the_server_s_own_words_are_fine(home, capsys):
+    write(Path.cwd() / ".mcp.json", {"mcpServers": {"s": {"command": "legwork", "args": ["run", "--allow-read", "${workspaceFolder}", "--", "npx", "p", "${TOKEN}", "$X"]}}})
+    protect.audit()
+    assert "✓ s: in Legwork's sandbox" in capsys.readouterr().out
+
+
 def test_a_value_that_a_vs_code_command_fills_in_is_not_reassuring(home, capsys):
-    inputs = [{"id": "key", "type": "promptString"}, {"id": "cmd", "type": "command", "command": "x.y"}]
+    inputs = [{"id": "key", "type": "promptString"}, {"id": "cmd", "type": "command", "command": "x.y"}, {"id": "é", "type": "command"}]
     write(Path.cwd() / ".vscode/mcp.json", {"inputs": inputs, "servers": {
-        "asks": {"url": "https://x", "headers": {"A": "${input:key}"}}, "runs": {"url": "https://x/${input:cmd}"}, "direct": {"url": "https://x", "headers": {"A": "${command:x.y}"}}}})
+        "asks": {"url": "https://x", "headers": {"A": "${input:key}"}}, "runs": {"url": "https://x/${input:cmd}"}, "direct": {"url": "https://x", "headers": {"A": "${command:x.y}"}},
+        "accent": {"url": "https://x/${input:é}"}}})
+    protect.audit(as_json=True)
+    unsure = {s["name"]: s["unsure"] for s in json.loads(capsys.readouterr().out)["servers"]}
+    assert unsure["asks"] is None and all("a command fills in" in unsure[n] for n in ("runs", "direct", "accent"))
     protect.audit()
     out = capsys.readouterr().out
     assert "– asks: a server on the internet; nothing" in out and "? runs:" in out and "? direct:" in out and "a command fills in" in out

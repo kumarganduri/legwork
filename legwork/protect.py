@@ -46,7 +46,8 @@ class Finding:
             "name": _shown(self.server.name), "access": self.access,
             "package": f"{plan.kind}:{plan.package}" if plan and plan.packages else None,
             "version_fixed": plan.pinned if plan and plan.packages else None,
-            "unsure": self.unsure or None, "keys_in_plain_text": list(self.keys), "cannot_protect": self.unsupported or None,
+            "unsure": self.unsure or (f"it has settings Legwork doesn't know: {_shown(', '.join(self.server.unknown_settings), 200)}"
+                                      if self.access == REMOTE and self.server.shared and self.server.unknown_settings else None), "keys_in_plain_text": list(self.keys), "cannot_protect": self.unsupported or None,
             "may": {"read": [_tilde(p) for p in self.grants.read], "change": [_tilde(p) for p in self.grants.write],
                     "internet": self.grants.network} if self.grants else None,
         }
@@ -100,6 +101,11 @@ def _doubt(server: clients.Server) -> str:
         return f"it has settings Legwork doesn't know: {_shown(', '.join(server.unknown_settings), 200)}"
     if any(not name.startswith(clients.PASS_PREFIX) for name in server.env):
         return "it sets variables that can act on Legwork itself"
+    role, at = legwork_role(server)
+    ours = _filled(server, words[at:])  # Legwork's own options: up to the "--" that `run` has
+    ours = ours[: ours.index("--")] if role == "run" and "--" in ours else ours
+    if any("$" in word or "{env:" in word for word in ours):
+        return "its app fills in some of Legwork's own options, and they could be anything"
     if words[: len(myself)] != myself and Path(server.command).name.startswith("python"):
         return "Python looks for Legwork in the project's folder first"
     return ""
@@ -378,7 +384,13 @@ def protect_all(app: str | None, choices: Choices, self_command: list[str]) -> i
     servers, problems = clients.read_all()
     for config, reason in problems:
         _err(f"{config.client}'s servers were NOT checked: {reason} ({_tilde(config.path)})")
-    todo = [f for f in map(look_at, servers) if f.access == FULL_ACCESS and not f.unsure and (not app or app.lower() in f.server.client.lower())]
+    found = [f for f in map(look_at, servers) if f.access == FULL_ACCESS and (not app or app.lower() in f.server.client.lower())]
+    todo = [f for f in found if not f.unsure]
+    for f in found:
+        if f.unsure:
+            print(f"{_shown(f.server.name)} ({f.server.client}): left as it is, and counted as running with your full access: it starts Legwork, but {f.unsure}. Look at it yourself.")
+    if not todo and found:
+        return 1
     if not todo:
         print("No other server found that runs with your full access." if problems else "No server here runs with your full access.")
         return 1 if problems else 0

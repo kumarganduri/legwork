@@ -307,7 +307,7 @@ def _tables(config: Config, data: dict) -> Iterator[tuple[tuple[str, ...], objec
 
 def _asks_a_command(entry: dict, data: dict) -> bool:
     """VS Code can fill in ${command:x}, and ${input:x} by a `command` input."""
-    text = json.dumps(entry, default=str)
+    text = json.dumps(entry, default=str, ensure_ascii=False)
     if "${command:" in text:
         return True
     inputs = data.get("inputs") if isinstance(data.get("inputs"), list) else []
