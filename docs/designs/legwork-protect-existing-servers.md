@@ -1,7 +1,7 @@
 # Design: protect the MCP servers people already have
 
 Date: 2026-12-25
-Status: building, for the release planned for 2026-12-31
+Status: built, for the release planned for 2026-12-31
 Branch: feat/protect-existing-servers
 
 The maintainer asked for features that make people use Legwork, beyond its
@@ -94,6 +94,11 @@ version does not change until `legwork protect NAME --update`.
 | D11 | From a config that came with a project, nothing outside the project and no internet is proposed | D7 and D8 assume the user wrote the entry. In a cloned project a stranger did |
 | D12 | A protected entry holds its settings under `LEGWORK_PASS_` names | An app puts them in Legwork's own environment, where `PYTHONPATH`, `HOME` or `UV_INDEX_URL` would act outside the sandbox |
 | D13 | The new entry names the Node or program found (`--using`) | An app opened from the Dock has a short PATH and could find another one, or none |
+| D14 | A Node that a config names is read, never started, to see that it is one. Only a launcher that the user's own PATH leads to, outside the project at hand, is asked where Node is | Asking it meant running it outside the sandbox. A project's own "Node" got there in four forms, found one after another |
+| D15 | Servers known not to work in a sandbox (a browser, the whole computer) are refused, and a short list gets the network without a sign of needing it | They list their tools and then fail in use, which the trial can't see |
+| D16 | What a tool's words say it needs and doesn't have is printed after the trial | The same, for every other server |
+| D17 | An install that was tried is used by the `--apply` that follows within an hour | It is what the user saw, and need not be downloaded twice |
+| D18 | Registry servers stay off in this release (the maintainer, 2026-12-26) | 6 of 20 everyday searches found one, and they need a public repo to look after |
 | D10 | Codex's TOML config is read, and the new entry printed for the user to paste | Python has no TOML writer, and Legwork has no dependencies |
 
 ## What it does not do
@@ -110,12 +115,21 @@ version does not change until `legwork protect NAME --update`.
 
 ## What the review found
 
-An independent review of the first version (2026-12-25) reproduced 13 findings
-and all are fixed or documented, each with a test. The four that broke a
-promise: a server could replace its work folder with a link and read another
+One independent reviewer went over it five times (2026-12-25 and 26), each time
+trying to break the fixes of the time before. In the fifth it found no way for a
+cloned repo's files alone to start a program outside the sandbox. Every finding is
+fixed or documented, with a test. The first pass reproduced 13, and these four
+broke a promise: a server could replace its work folder with a link and read another
 folder on its next start (macOS; the released sandbox had this too); a cloned
 project's settings acted on Legwork outside the sandbox; its command line chose
 its own grants; and `audit` could be made to call such a server sandboxed.
+
+Two holes it found were in released versions, and were fixed in 0.7.24 and
+0.7.25 (GHSA-x45g-pc38-5hpj, GHSA-hx4x-fvq8-4qf8).
+
+What it taught us: a rule that names one bad form is passed by the next one. The
+Node hole closed only when nothing a config names was started any more (D14),
+and a test now tries 18 forms of it.
 
 ## Not in this release
 
