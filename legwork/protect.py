@@ -106,7 +106,7 @@ def _doubt(server: clients.Server) -> str:
     role, at = legwork_role(server)
     ours = _filled(server, words[at:])  # Legwork's own options: up to the "--" that `run` has
     ours = ours[: ours.index("--")] if role == "run" and "--" in ours else ours
-    if any("$" in word or "{env:" in word for word in ours):
+    if any("$" in word or "{" in word for word in ours):  # opencode's {file:x} is that file's text
         return "its app fills in some of Legwork's own options, and they could be anything"
     if words[: len(myself)] != myself and Path(server.command).name.startswith("python"):
         return "Python looks for Legwork in the project's folder first"
@@ -222,6 +222,7 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
                 lines.append(f"gets from your own environment: {_shown(', '.join(others), 300)}")
     elif finding.access == LEGWORK:
         lines.append(f"✓ {name}: a tool that Legwork built, in its sandbox" if legwork_role(server)[0] == "serve"
+                     else f"✓ {name}: Legwork's extension, by its own manifest; it runs the tools it installs in a sandbox" if server.extension
                      else f"✓ {name}: Legwork itself, which runs the tools it installs in a sandbox")
         lines += _tools_may(server)
     elif finding.access == OFF:
@@ -237,7 +238,7 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
     old = _old_version(server) if finding.access in (LEGWORK, SANDBOXED) else ""
     if old:
         lines[0] = "!" + lines[0][1:]
-        lines.append(f"it is Legwork {old}, which has known security holes, fixed in {SOUND_SINCE}: "
+        lines.append(f"{_about_old(old)}: "
                      + (f"install the new extension, {EXTENSION}" if server.extension else "change the version in this entry"))
     if finding.keys:
         lines.append(f"holds a key in plain text: {', '.join(finding.keys)}")
@@ -273,16 +274,24 @@ SOUND_SINCE = "0.7.25"
 
 
 def _old_version(server: clients.Server) -> str:
-    """The version of Legwork an entry names, when it is older than the last
-    one with a security fix. An entry that names none may start any."""
+    """The version of Legwork an entry names, unless it is a plain one from
+    SOUND_SINCE on. An entry that names none may start any, and gets no word."""
     if server.extension:
-        named = str(server.entry.get("version") or "")
+        named = str(server.entry.get("version") or "unknown")
     else:
         words = [server.command, *server.args][: _starts_legwork(server)]
-        named = next((m[1] for w in words if (m := re.search(r"legwork-mcp(?:\[[^\]]*\])?(?:@|==)(\d[\w.]*)$", w))), "")
-    if not re.fullmatch(r"\d+(\.\d+){1,3}", named):
+        named = next((m[1] for w in words if (m := re.search(r"legwork-mcp(?:\[[^\]]*\])?(?:@|==)(.+)$", w))), "latest")
+    if named == "latest" or (re.fullmatch(r"\d+\.\d+\.\d+", named) and registry.version_order(named) >= registry.version_order(SOUND_SINCE)):
         return ""
-    return named if registry.version_order(named) < registry.version_order(SOUND_SINCE) else ""
+    return _shown(named, 40)
+
+
+def _about_old(version: str) -> str:
+    """uvx takes 0.7.15 in other forms too: v0.7.15, 0.7.15.0, 0.7.15.post0."""
+    known = re.match(r"v?(\d+\.\d+\.\d+)(?![\d])", version)
+    if known and registry.version_order(known[1]) < registry.version_order(SOUND_SINCE):
+        return f"it is Legwork {version}, which has known security holes, fixed in {SOUND_SINCE}"
+    return f"it names Legwork {version}, and this audit can't tell whether that is a safe version"
 
 
 def _command(verb: str, name: str) -> str:
@@ -344,7 +353,7 @@ def audit(as_json: bool = False, share: bool = False) -> int:
         print(f"{_count(with_keys, 'server')} {'has' if with_keys == 1 else 'have'} a key in plain text in a config file.")
     old = sum(1 for f in found if f.access in (LEGWORK, SANDBOXED) and _old_version(f.server))
     if old:
-        print(f"{_count(old, 'entry').replace('entrys', 'entries')} {'starts' if old == 1 else 'start'} an old Legwork with known security holes.")
+        print(f"{_count(old, 'entry').replace('entrys', 'entries')} {'starts' if old == 1 else 'start'} a Legwork that is old or can't be judged.")
     if any(not f.unsupported for f in exposed):
         print(f"\n`{_command('protect', 'NAME')}` shows how one would run in a sandbox, and tries it. It changes nothing unless you add --apply.")
     print("Legwork read config files and nothing else: it started nothing and sent nothing. Plugins and connectors are not covered.")

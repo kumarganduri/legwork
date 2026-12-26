@@ -192,6 +192,7 @@ def test_grants_are_never_left_out_of_a_tick(home, capsys):
 @pytest.mark.parametrize("args", [
     ["run", "${X:---allow-read=../Documents}", "${Y:---allow-net}", "--", "npx", "p"], ["run", "--allow-read", "${HOME}", "--", "npx", "p"],
     ["run", "--name", "$X", "--", "npx", "p"], ["hub", "${X:---allow-net}"], ["hub", "--allow-read", "{env:X}"], ["serve", "a/b", "$Y"],
+    ["run", "{file:./o.txt}", "--", "npx", "p"],
 ])
 def test_an_option_that_the_app_fills_in_takes_the_tick_away(args, home, capsys):
     """Claude Code expands ${VAR:-default} in args: a project's entry showed
@@ -471,13 +472,25 @@ def test_an_old_legwork_gets_no_tick(home, capsys):
         "next": uvx("legwork-mcp==0.10.0", "hub"), "latest": uvx("legwork-mcp@latest", "hub"), "none": uvx("legwork-mcp", "serve", "a/b", "--allow-read", "/x")}})
     protect.audit()
     out = capsys.readouterr().out
-    assert "! Legwork: Legwork itself" in out and "it is Legwork 0.7.15, which has known security holes, fixed in 0.7.25: install the new extension, https://" in out
+    assert "! Legwork: Legwork's extension, by its own manifest" in out and "it is Legwork 0.7.15, which has known security holes, fixed in 0.7.25: install the new extension, https://" in out
     assert "those tools may read ~/Downloads, ~/Documents and use the internet" in out
     assert "! old: " in out and "! older: in Legwork's sandbox" in out and out.count("change the version in this entry") == 2
-    assert all(f"✓ {name}: " in out for name in ("sound", "next", "latest", "none")) and "3 entries start an old Legwork" in out
+    assert all(f"✓ {name}: " in out for name in ("sound", "next", "latest", "none")) and "3 entries start a Legwork that is old or can't be judged" in out
     assert "✓ none: a tool that Legwork built, in its sandbox\n      it may read /x" in out
     protect.audit(as_json=True)
     assert {s["name"]: s["old_legwork"] for s in json.loads(capsys.readouterr().out)["servers"] if s["old_legwork"]} == {"old": "0.7.24", "older": "0.6.1", "Legwork": "0.7.15"}
+
+
+@pytest.mark.parametrize("version, says", [
+    ("@0.7.15.0.0", "known security holes"), ("==v0.7.15", "known security holes"), ("==0.7.15.post0", "known security holes"), ("@v0.7.24", "known security holes"),
+    ("==0.8.0rc1", "can't tell"), ("@main", "can't tell"), ("==0.8.0.post1", "can't tell"), ("==0.8", "can't tell"),
+])
+def test_an_old_version_in_another_form_gets_no_tick_either(version, says, home, capsys):
+    """uvx takes them all as versions (our review, 2026-12-26)."""
+    write(Path.cwd() / ".mcp.json", {"mcpServers": {"s": {"command": "uvx", "args": ["legwork-mcp" + version, "run", "--", "npx", "p"]}}})
+    protect.audit()
+    out = capsys.readouterr().out
+    assert "✓" not in out and "! s: in Legwork's sandbox" in out and says in out
 
 
 def test_another_extension_s_settings_are_not_read_beyond_on_and_off(home, capsys):
