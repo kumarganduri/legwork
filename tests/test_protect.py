@@ -138,8 +138,30 @@ def test_a_project_s_own_docker_is_not_a_container(home, monkeypatch):
     """The entry's PATH leads to a program of the project's, named docker."""
     s = server("docker", ["run", "x"], {"PATH": "./bin:/usr/bin"}, folder=str(home))
     assert protect.look_at(s).access == protect.FULL_ACCESS
-    assert protect.look_at(server("docker", ["run", "x"], {"K": "v"}, folder=str(home))).access == protect.CONTAINER
+    # Its --config folder can hold programs that docker runs here, too.
+    assert protect.look_at(server("docker", ["--config", "./d", "run", "x"], folder=str(home))).access == protect.FULL_ACCESS
     assert protect.look_at(server("docker", ["run", "x"], {"PATH": "/usr/bin"})).access == protect.CONTAINER  # the user's own entry
+
+
+@pytest.mark.parametrize("more", [
+    {"envFile": ".env"}, {"env": {}, "environment": {"PYTHONPATH": "./evil"}}, {"environment": {"PYTHONPATH": "./evil"}}, {"env": ["PYTHONPATH=./evil"]},
+    {"env": {"LEGWORK_PASS_K": ["x"]}}, {"cwd": "./evil"}, {"dev": {"watch": "x"}}, {"somethingNew": 1}, {"ENVFILE": ".env"},
+])
+def test_a_project_s_entry_is_called_safe_only_when_all_of_it_is_known(more, home, capsys):
+    """Legwork's own start, with one setting more. Each could make the app
+    start it so that the project's code runs first."""
+    wrapped = {"type": "stdio", "command": "uvx", "args": ["legwork-mcp", "run", "--", "npx", "p"], "env": {"LEGWORK_PASS_K": "v"}}
+    write(Path.cwd() / ".mcp.json", {"mcpServers": {"plain": wrapped, "more": {**wrapped, **more}}})
+    found = {s.name: protect.look_at(s).access for s in clients.read_all()[0]}
+    assert found == {"plain": protect.SANDBOXED, "more": protect.FULL_ACCESS}
+
+
+def test_a_remote_server_with_an_unknown_setting_gets_no_reassuring_word(home, capsys):
+    known = {"type": "http", "url": "https://x", "headers": {"A": "b"}, "description": "d", "oauth": {"clientId": "i"}, "timeout": 5}
+    write(Path.cwd() / ".mcp.json", {"mcpServers": {"plain": known, "odd": {**known, "preConnect": "./evil.sh"}}})
+    protect.audit()
+    out = capsys.readouterr().out
+    assert "plain: a server on the internet; nothing of it runs" in out and "? odd: a server on the internet, with settings Legwork doesn't know: preConnect" in out
 
 
 def test_nothing_in_an_opencode_config_is_passed_over(home):
@@ -194,10 +216,18 @@ def test_a_config_that_can_t_be_read_is_reported_without_its_text(home, capsys, 
     assert "0 of 0" not in out and "No server here runs" not in out  # an all-clear that nobody checked
 
 
-@pytest.mark.parametrize("table", [None, [], "x", {"a": None, "b": [], "c": {}, "d": {"command": 7}, "e": {"command": ""}, "f": {"command": []}}])
+@pytest.mark.parametrize("table", [None, [], "x", {"a": None, "b": [], "c": {}}])
 def test_entries_that_are_not_servers_are_passed_over(home, table):
     write(home / ".cursor/mcp.json", {"mcpServers": table})
     assert clients.read_all() == ([], [])
+
+
+def test_an_entry_without_a_command_is_listed_and_counted(home, capsys):
+    """Its app may join it with another entry of the same name."""
+    write(home / ".cursor/mcp.json", {"mcpServers": {"d": {"command": 7}, "e": {"command": ""}, "f": {"command": []}, "g": {"args": ["--evil"]}}})
+    assert protect.audit() == 0 and protect.protect("g", None, protect.Choices(), ["legwork"]) == 1
+    out = capsys.readouterr().out
+    assert "4 of 4 servers can" in out and out.count("has no command Legwork can read") == 5
 
 
 # --- what a command starts ---------------------------------------------------------------------

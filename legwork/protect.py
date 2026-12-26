@@ -75,7 +75,7 @@ def _starts_legwork(server: clients.Server) -> int:
 
         myself = _self_command()
         # Settings under their own names act on Legwork itself, or on uvx.
-        if any(not name.startswith(clients.PASS_PREFIX) for name in server.env) or _in_project(server, server.command):
+        if server.unknown_settings or any(not name.startswith(clients.PASS_PREFIX) for name in server.env) or _in_project(server, server.command):
             return 0
         if words[: len(myself)] == myself:
             return len(myself)
@@ -141,6 +141,8 @@ def _look_at(server: clients.Server) -> Finding:
         return Finding(server, FULL_ACCESS, unsupported=f"it is on the internet, and its {_shown(server.helper, 40)} runs a command on this computer", keys=keys)
     if server.remote:
         return Finding(server, REMOTE, keys=keys)
+    if not server.command:
+        return Finding(server, FULL_ACCESS, unsupported="its entry has no command Legwork can read; its app may join it with another entry of that name", keys=keys)
     role, _ = legwork_role(server)
     if role == "run":
         inside, plan, grants = original(server), None, None
@@ -164,9 +166,9 @@ def _look_at(server: clients.Server) -> Finding:
         command, *args = _filled(server, [server.command, *server.args])
         return Finding(server, FULL_ACCESS, guard.fits(guard.understand(command, args, _cwd(server), path=guard.its_path(server))), keys=keys)
     except GuardError as exc:
-        container = Path(server.command).name in ("docker", "podman", "nerdctl", "container") and not _in_project(server, server.command)
-        # A project's entry can also bring a "docker" of its own by its PATH.
-        container = container and not (server.shared and "PATH" in server.settings)
+        # Never for a project's entry: docker itself can be made to run the
+        # project's programs here, by its PATH, its --config and more.
+        container = Path(server.command).name in ("docker", "podman", "nerdctl", "container") and not server.shared
         return Finding(server, CONTAINER if container else FULL_ACCESS, unsupported=str(exc), keys=keys)
 
 
@@ -203,6 +205,8 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
         lines.append(f"– {name}: switched off in its config")
     elif finding.access == CONTAINER:
         lines.append(f"– {name}: in a container; what it reaches is set by its own options")
+    elif server.shared and server.unknown_settings:
+        lines.append(f"? {name}: a server on the internet, with settings Legwork doesn't know: {_shown(', '.join(server.unknown_settings), 200)}. Look at them yourself")
     else:
         lines.append(f"– {name}: a server on the internet; nothing of it runs on this computer")
     if server.says_off:

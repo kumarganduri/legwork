@@ -160,6 +160,9 @@ sandbox as a tool Legwork built, with these differences:
 - **A Node that a config names is never started outside the sandbox.** Legwork
   reads the file to see that it is one. To find Node itself it starts the one
   on your own `PATH`, and refuses that too if it is inside the project.
+- **A project's entry is called safe only when Legwork knows every setting in
+  it.** One it doesn't know, or a container the project starts, is counted as
+  full access or marked for you to look at.
 - **`legwork audit` reports what a config says.** It lists Claude Desktop's
   extensions but can't protect them, it can't see plugins and connectors, and
   it reads the project configs of the folder it is run in only.

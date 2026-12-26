@@ -42,6 +42,12 @@ PASS_PREFIX = "LEGWORK_PASS_"
 _SWITCHES = {"Codex": ("enabled", False), "Devin": ("disabled", True)}
 
 
+_PLAIN_SETTINGS = {"type", "description", "name", "title", "timeout", "enabled", "disabled", "trust", "startup_timeout_sec", "tool_timeout_sec",
+                   "enabled_tools", "disabled_tools", "disabledtools", "includetools", "excludetools", "alwaysload", "alwaysallow", "autoapprove"}
+_LOCAL_SETTINGS = _PLAIN_SETTINGS | {"command", "args", "env", "environment"}
+_REMOTE_SETTINGS = _PLAIN_SETTINGS | {"url", "serverurl", "httpurl", "headers", "http_headers", "env_http_headers", "bearer_token_env_var", "oauth", "scopes"}
+
+
 class ConfigError(Exception):
     """A config can't be read or changed. Never holds a value from it."""
 
@@ -84,6 +90,20 @@ class Server:
             return self.entry.get("disabled") is True if self.keys[1:2] == ("servers",) and len(self.keys) > 2 else self.entry.get("enabled") is False
         word, off = _SWITCHES.get(self.client, ("", None))
         return word in self.entry and self.entry[word] is off
+
+    @property
+    def unknown_settings(self) -> list[str]:
+        """What the entry holds that Legwork doesn't know, or not in this
+        form. A project's entry gets no reassuring word while there is any:
+        naming the bad ones was passed by the next one each time (our reviews,
+        2026-12-26: envFile, a second env table, docker's --config)."""
+        known = _REMOTE_SETTINGS if self.remote else _LOCAL_SETTINGS
+        found = [key for key in self.entry if key.lower() not in known]
+        for key in ("env", "environment", "headers", "http_headers"):
+            value = self.entry.get(key, {})
+            if not isinstance(value, dict) or not all(isinstance(v, (str, int, float, bool)) for v in value.values()):
+                found.append(key)
+        return found
 
     @property
     def helper(self) -> str:
@@ -245,11 +265,15 @@ def _server(client: str, path: Path, keys: tuple[str, ...], entry: object, folde
     args = tuple(str(a) for a in args) if isinstance(args, list) else ()
     remote = not command and any(entry.get(key) for key in ("url", "serverUrl", "httpUrl"))
     if not remote and not (isinstance(command, str) and command.strip()):
-        return None
+        # No command Legwork can read. Listed all the same: an app can add it
+        # to an entry of the same name in another config.
+        if not entry or (client == "opencode" and keys[-1] == "servers"):
+            return None
+        command = ""
     return Server(
         client, path, keys, "" if remote else command, args,
-        _strings(entry.get("env") if "env" in entry else entry.get("environment")),
-        _strings(entry.get("headers") if "headers" in entry else entry.get("http_headers")),
+        {**_strings(entry.get("environment")), **_strings(entry.get("env"))},  # an app may read either
+        {**_strings(entry.get("http_headers")), **_strings(entry.get("headers"))},
         remote, entry, folder, shared,
     )
 
