@@ -166,8 +166,12 @@ class StdioMCPClient:
         reply = self.request("tools/call", {"name": name, "arguments": arguments}, timeout=timeout)
         if "error" in reply:
             raise MCPClientError(f"{name} failed: {reply['error'].get('message', reply['error'])}")
-        result = reply["result"]
-        kind = result.pop("resultType", "complete") if isinstance(result, dict) else "complete"
+        result = reply.get("result")
+        if self._meta is None:
+            return result
+        if not isinstance(result, dict):
+            raise MCPClientError(f"{name} answered without a result")
+        kind = result.pop("resultType", "complete")
         if kind != "complete":  # "input_required": a question for the user, which Legwork can't pass on
             raise MCPClientError(f"{name} asked for more input, which Legwork doesn't support")
         return result

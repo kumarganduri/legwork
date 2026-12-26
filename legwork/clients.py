@@ -249,9 +249,9 @@ def read_all(cwd: Path | None = None) -> tuple[list[Server], list[tuple[Config, 
 def extensions() -> list[Server]:
     """Claude Desktop's extensions: local servers it installs and starts by
     itself. Each has a manifest that says how."""
-    root = next(c.path.parent for c in configs() if c.client == CLAUDE_DESKTOP) / "Claude Extensions"
+    roots = [c.path.parent / "Claude Extensions" for c in configs() if c.client == CLAUDE_DESKTOP]
     found = []
-    for manifest in sorted(root.glob("*/manifest.json")):
+    for manifest in sorted(m for root in roots for m in root.glob("*/manifest.json")):
         try:
             data = _load(manifest)
         except ConfigError:

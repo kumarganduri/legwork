@@ -68,6 +68,18 @@ def test_a_modern_client_hears_only_what_it_asked_for(h, sent):
     assert len(sent) == 3
 
 
+def test_a_client_can_t_pile_up_subscriptions(h, sent):
+    h.handle({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": "early"}})
+    ask(h, "subscriptions/listen", msg_id="early", notifications={"toolsListChanged": True})  # cancelled before it was handled
+    for i in range(500):
+        ask(h, "subscriptions/listen", msg_id=i, notifications={"toolsListChanged": True})
+    assert len(h._listeners) == hub.MAX_LISTENERS and "early" not in h._listeners
+    h.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+    sent.clear()
+    h._notify("notifications/tools/list_changed")
+    assert len(sent) == 1
+
+
 def test_a_client_with_a_handshake_is_served_as_before(h, sent):
     reply = h.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
     assert reply["result"]["protocolVersion"] == "2025-06-18" and "resultType" not in reply["result"]

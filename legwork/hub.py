@@ -31,6 +31,7 @@ to stdout.
 
 from __future__ import annotations
 
+import collections
 import fcntl
 import json
 import os
@@ -62,6 +63,7 @@ from legwork.repo_fetcher import InvalidRepoURLError, parse_repo_url
 
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 _SUBSCRIPTION = META + "subscriptionId"
+MAX_LISTENERS = 16
 # How long install_tool / install_status wait for a running install before
 # answering "still installing". Long enough that a cached install usually
 # finishes within one call (Claude Desktop polled four times in 13s at 20s
@@ -336,6 +338,7 @@ class Hub:
         self._write = write or _write_stdout
         self._modern = False  # the client speaks MCP 2026-07-28: no handshake, and it asks for what it wants to hear
         self._listeners: list = []  # ids of its open subscriptions/listen requests
+        self._cancelled: collections.deque = collections.deque(maxlen=64)  # a cancel can be handled before its listen
         self._listeners_lock = threading.Lock()
         self._serve_command = serve_command or _default_serve_command
         self.installed: dict[str, Installed] = {}
@@ -1064,8 +1067,8 @@ class Hub:
             with self._listeners_lock:  # acknowledged before anything else is sent for it
                 self._write({"jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged", "params": {
                     "_meta": {_SUBSCRIPTION: msg_id}, "notifications": {"toolsListChanged": True} if tools else {}}})
-                if tools and msg_id not in self._listeners:
-                    self._listeners.append(msg_id)
+                if tools and msg_id not in self._listeners and msg_id not in self._cancelled:
+                    self._listeners = [*self._listeners, msg_id][-MAX_LISTENERS:]
             return None  # answered when the client cancels it or the hub ends
         if method == "server/discover":
             result = {"supportedVersions": [MODERN_VERSION, *SUPPORTED_PROTOCOLS], "capabilities": {"tools": {"listChanged": True}},
@@ -1088,6 +1091,7 @@ class Hub:
             if method == "notifications/cancelled" and isinstance(params, dict):
                 with self._listeners_lock:
                     self._listeners = [i for i in self._listeners if i != params.get("requestId")]
+                    self._cancelled.append(params.get("requestId"))
             return None  # a notification: nothing to answer
         if not isinstance(method, str) or not isinstance(params, dict):
             return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "invalid params: expected a method name and an object of params"}}
@@ -1103,6 +1107,8 @@ class Hub:
     def _dispatch(self, method: str, params: dict) -> dict:
         if method == "initialize":
             self._modern = False
+            with self._listeners_lock:
+                self._listeners = []
             asked = params.get("protocolVersion")
             return {
                 "protocolVersion": asked if asked in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[0],

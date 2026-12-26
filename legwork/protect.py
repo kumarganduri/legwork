@@ -121,6 +121,15 @@ def original(server: clients.Server) -> list[str] | None:
 
 
 def look_at(server: clients.Server) -> Finding:
+    """What one entry is. One that breaks the reading is reported as such: it
+    must not hide the others, and an error's own text can hold its values."""
+    try:
+        return _look_at(server)
+    except (OSError, RuntimeError, ValueError):
+        return Finding(server, FULL_ACCESS, unsupported="its entry can't be read")
+
+
+def _look_at(server: clients.Server) -> Finding:
     keys = tuple(guard.secret_names(server))
     if server.extension:
         ours = server.entry.get("name") == "legwork" and "kumarganduri/legwork" in str(server.entry.get("repository"))
@@ -364,7 +373,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         if server.path.suffix == ".toml" and any(_ACTS_ON_LEGWORK.fullmatch(name) for name in server.env):
             raise GuardError("one of its settings would act on Legwork and not on the server")
         words = inside or [server.command, *server.args]
-        filled = _filled(server, words)
+        filled = guard.split(_filled(server, words))
         keep = inside is not None and not server.shared
         known = _run_flags(server)[2] if keep else ""
         plan = guard.understand(filled[0], filled[1:], _cwd(server), known if os.access(known, os.X_OK) else "")
@@ -391,6 +400,9 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         launch, _, state = guard.prepare(run_name, plan, choices.update, choices.scripts, _progress, keep=False)
     except (GuardError, sandbox_runner.SandboxGrantError, sandbox_runner.SandboxUnavailableError) as exc:
         print(f"  ✗ {exc}")
+        return 1
+    except (RuntimeError, ValueError):  # its text can hold a value from the entry
+        print("  ✗ its entry can't be read")
         return 1
 
     if state:
@@ -445,16 +457,15 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         print(f"  ! no internet: {_shown(', '.join(online[:6]), 200)} {'says it goes' if len(online) == 1 else 'say they go'} online and will fail. Add --allow-net to allow it.")
     changing = guard.changes_files(trial.tools) if grants.read and not grants.write else []
     if changing:
-        print(f"  ! it may only read: {_shown(', '.join(changing[:6]), 200)} will fail on your files. Add --allow-write {guard.folder_to_change(grants.read)} to allow it.")
+        print(f"  ! it may only read: {_shown(', '.join(changing[:6]), 200)} will fail on your files. Add --allow-write {guard.folder_to_change(grants.read, plan)} to allow it.")
     for warning in guard.warnings(trial.tools)[:10]:
         print(f"  ! {warning}")
 
     entry = clients.with_command(server, command, protected=True)
     if not choices.apply:
         guard.set_aside(folder, state)
-        old = guard.hide_values(server, plan, shlex.join([server.command, *server.args]))
-        new = guard.hide_values(server, plan, shlex.join(command)) if not inside else shlex.join(command[:command.index("--")])
-        print(f"\n  now:      {_shown(old, 300)}\n  instead:  {_shown(new, 600)}")
+        ours = _shown(shlex.join(command[: len(command) - len(words)]), 600)
+        print(f"\n  now:      {'the same, with what it had' if inside else guard.show_command(filled, plan)}\n  instead:  {ours} {guard.show_command(filled, plan)}")
         print("\n  Nothing was changed. To do it, run the same command with --apply.")
         return 0
     if entry != server.entry and not _may_write(server):
@@ -545,6 +556,8 @@ def unprotect(name: str, app: str | None, apply: bool) -> int:
     print(f"{_shown(server.name)} ({server.client}) would start {_shown(Path(words[0]).name)} directly again, with your full access.")
     if not clients.can_write(server.path):
         print(f"Legwork can't change that file for you. In {_tilde(server.path)}, remove everything in its command and args up to and including \"--\".")
+        if any(name.startswith(clients.PASS_PREFIX) for name in server.env):
+            print(f"Then remove {clients.PASS_PREFIX} from the front of each name in its env, or the server starts without those settings.")
         return 0
     if not apply:
         print("Nothing was changed. To do it, run the same command with --apply.")
