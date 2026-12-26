@@ -29,6 +29,7 @@ import shutil
 import tempfile
 import threading
 import time
+import urllib.parse
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -278,6 +279,13 @@ def locate(server: clients.Server, command: str, plan: Plan) -> str:
     one, or none."""
     if plan.kind == PYPI or plan.project is not None:
         return ""
+    if server.shared and _is_node(Path(command), plan):
+        # Legwork asks Node where it is, outside the sandbox, so a project's
+        # config doesn't choose which one.
+        found = shutil.which("node")
+        if found and server.came_with_the_project(Path(found)):
+            raise GuardError("the Node on your PATH is in this project; put one installed on this computer first")
+        return found or ""
     path = None if server.shared else server.settings.get("PATH") or None
     if plan.kind == PROGRAM:
         found = plan.program[0] if "/" in command else shutil.which(command, path=path) or plan.program[0]
@@ -288,11 +296,6 @@ def locate(server: clients.Server, command: str, plan: Plan) -> str:
     if not found:
         return ""
     whole = Path(os.path.abspath(Path(found).expanduser()))
-    # Legwork asks Node where it is, outside the sandbox. A program that came
-    # with the project must not be what it asks.
-    if server.shared and _is_node(whole, plan) and any(
-            p.is_relative_to(Path(server.folder).resolve()) for p in (whole, whole.resolve())):
-        raise GuardError("it starts with a Node that came with the project; use the Node installed on this computer")
     return str(whole.resolve() if "fnm_multishells" in str(whole) else whole)  # fnm makes a new folder for each terminal
 
 
@@ -327,10 +330,21 @@ class Grants:
         ]
 
 
-def check(read: Iterable[str], write: Iterable[str], network: bool, env: Iterable[str]) -> Grants:
-    """Grants as given on a command line, checked."""
-    reads = sandbox_runner.check_read_grants(list(read))
-    writes = sandbox_runner.check_write_grants(list(write))
+def check(read: Iterable[str], write: Iterable[str], network: bool, env: Iterable[str], starting: bool = False) -> Grants:
+    """Grants as given on a command line, checked. When a server is about to
+    start, a folder that has become a link is refused: a server that may
+    change the folder around it can have put the link there, to one of yours."""
+    read, write = list(read), list(write)
+    reads = sandbox_runner.check_read_grants(read)
+    writes = sandbox_runner.check_write_grants(write)
+    if starting:
+        for raw, real in zip([*read, *write], [*reads, *writes]):
+            named = os.path.abspath(Path(raw).expanduser())
+            if str(real) not in (named, f"/private{named}", str(sandbox_runner._without_data_volume(Path(named)))):  # macOS's /tmp is a link
+                raise sandbox_runner.SandboxGrantError(f"{raw} is a link, or is inside one; name the folder it leads to")
+    # Inside a folder it may change, everything is readable already.
+    writes = tuple(w for w in dict.fromkeys(writes) if not any(w != other and w.is_relative_to(other) for other in writes))
+    reads = tuple(r for r in dict.fromkeys(reads) if not any(r.is_relative_to(w) for w in writes))
     own = legwork_home().resolve()
     for path in (*reads, *writes):
         if sandbox_runner._within(path, own) or sandbox_runner._within(own, path):
@@ -386,7 +400,7 @@ def suggest(server: clients.Server, plan: Plan) -> tuple[Grants, list[str]]:
             wanted.append((path.resolve(), "is on the server's command line"))
     if plan.project is not None and _hidden(plan.project):
         wanted.append((plan.project, "is the server's project"))
-    own = Path(server.folder).resolve() if server.shared else None
+    own = server.project
     for value in server.settings.values():
         path = Path(value)
         if path.is_absolute() and path.exists() and _hidden(path):
@@ -408,6 +422,8 @@ def suggest(server: clients.Server, plan: Plan) -> tuple[Grants, list[str]]:
     keys = bool(secret_names(server)) or any(_SECRET_NAME.search(name) for name in server.settings)
     if names:
         notes.append(f"it gets its own settings, by name: {', '.join(names)}")
+    if "PATH" in server.settings:
+        notes.append("its PATH setting is used to find its program, and is not passed on")
     if keys and server.shared:
         notes.append("NOT granted: it holds a key, so it probably needs the internet, and this config came with the project; if you agree, add --allow-net")
     elif keys:
@@ -440,13 +456,17 @@ def hide_values(server: clients.Server, plan: Plan, text: str) -> str:
     """Text a server wrote, without the values its entry gave it: a server
     that fails can print its arguments."""
     values = {*server.env.values(), *server.headers.values()}
+    short = set()
+    for text_with_address in [*values, *plan.args]:
+        for user, password in re.findall(r"://([^/\s:@]*):([^/\s@]+)@", text_with_address):
+            short |= {password, urllib.parse.unquote(password), f"{user}:{password}"}
     for arg in plan.args:
         if not arg.startswith("/"):
             values |= {arg, arg.partition("=")[2]}
     for value in list(values):
         values |= set(value.split())
-    for value in sorted(values, key=len, reverse=True):
-        if len(value) >= 6:
+    for value in sorted(values | short, key=len, reverse=True):
+        if len(value) >= (3 if value in short else 6):
             text = text.replace(value, "•••")
     return text
 
@@ -667,9 +687,19 @@ def _pythons_of(environment: Path) -> list[Path]:
             break
         current = Path(os.path.normpath(current.parent / os.readlink(current)))
         root = current.parent.parent
-        if current.parent.name == "bin" and root != environment and _hidden(root):
-            needs.append(root.parent if root.is_symlink() else root)
+        if current.parent.name != "bin" or root == environment or not _hidden(root):
+            continue
+        # A project can hold an environment whose "Python" is a link to
+        # ~/Documents/bin/python: only a folder that is a Python is opened.
+        if not _is_python(root.resolve()):
+            raise GuardError("its environment's Python leads to a folder that holds no Python; make the environment again")
+        uvs = root.parent if (root.parent.parent.name, root.parent.name) == ("uv", "python") else None
+        needs.append(uvs if uvs is not None and root.is_symlink() else root.resolve())
     return needs
+
+
+def _is_python(folder: Path) -> bool:
+    return any((folder / "bin").glob("python3*")) and any((folder / "lib").glob("python3*"))
 
 
 def _start_program(plan: Plan) -> Launch:
@@ -688,7 +718,7 @@ def _start_program(plan: Plan) -> Launch:
         program = program.resolve()
         if _hidden(program):
             interpreter = _INTERPRETER.fullmatch(program.name) and program.parent.name == "bin"
-            needs.append(program.parent.parent if interpreter else program)
+            needs.append(program.parent.parent if interpreter and _is_python(program.parent.parent) else program)
     try:
         readable = check([str(p) for p in needs if _hidden(p)], (), False, ()).read
     except sandbox_runner.SandboxGrantError as exc:
@@ -728,6 +758,24 @@ def use(folder: Path, state: dict) -> None:
     for build in (folder / "builds").iterdir():
         if build.name not in (state["build"], before):
             shutil.rmtree(build, ignore_errors=True)
+
+
+def remember(folder: Path, before: dict, after: dict) -> None:
+    """Keep the entry as it was, so `unprotect` gives back exactly that. It
+    can hold keys: readable by the user only, like the backup."""
+    path = folder / "entry.json"
+    path.unlink(missing_ok=True)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        json.dump({"before": before, "after": after}, f)
+
+
+def remembered(folder: Path | None, now: dict) -> dict | None:
+    """The entry as it was, if the one in the config is still what `protect` wrote."""
+    try:
+        kept = json.loads((folder / "entry.json").read_text()) if folder else {}
+    except (OSError, ValueError):
+        return None
+    return kept.get("before") if kept.get("after") == now else None
 
 
 def drop(folder: Path, state: dict) -> None:
@@ -813,7 +861,7 @@ def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIME
         client.initialize(timeout=timeout)
         trial.tools = client.list_tools(timeout=timeout)
     except MCPClientError as exc:
-        trial.error = registry_store.clip(" ".join(str(exc).split())[-700:], 700)
+        trial.error = " ".join(str(exc).split())  # whole: the caller takes the entry's values out before it is cut
     finally:
         if recording:
             looks_blocked = bool(trial.error)

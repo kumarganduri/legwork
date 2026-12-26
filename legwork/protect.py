@@ -97,7 +97,7 @@ def _in_project(server: clients.Server, program: str) -> bool:
     if not server.shared or "/" not in program:
         return False
     path = Path(program).expanduser()
-    return not path.is_absolute() or path.resolve().is_relative_to(Path(server.folder).resolve())
+    return not path.is_absolute() or server.came_with_the_project(path)
 
 
 def legwork_role(server: clients.Server) -> tuple[str, int]:
@@ -131,8 +131,13 @@ def look_at(server: clients.Server) -> Finding:
             plan = guard.understand(inside[0], inside[1:], _cwd(server)) if inside else None
         # A grant that is refused stops the server from starting, so there is
         # nothing it may reach.
-        with contextlib.suppress(GuardError, sandbox_runner.SandboxGrantError):
-            grants, _, using = _run_flags(server) if inside else (None, "", "")
+        if inside is None:
+            return Finding(server, FULL_ACCESS, unsupported="its Legwork options name no server to start", keys=keys)
+        with contextlib.suppress(sandbox_runner.SandboxGrantError):
+            try:
+                grants, _, using = _run_flags(server)
+            except GuardError:
+                return Finding(server, FULL_ACCESS, unsupported="its Legwork options can't be read", keys=keys)
             if using and _in_project(server, using):
                 return Finding(server, FULL_ACCESS, unsupported="it names a program that came with the project as the one to start with", keys=keys)
         return Finding(server, SANDBOXED, plan, keys=keys, grants=grants)
@@ -236,6 +241,12 @@ def _count(n: int, noun: str) -> str:
 # --- protect ---------------------------------------------------------------------------------
 
 
+def _filled(server: clients.Server, words: list[str]) -> list[str]:
+    """The command with the two places an app fills in."""
+    folder = server.folder or str(Path.cwd())
+    return [w.replace("${workspaceFolder}", folder).replace("${userHome}", str(Path.home())) for w in words]
+
+
 def _find(name: str, app: str | None) -> list[clients.Server]:
     servers, problems = clients.read_all()
     matches = [s for s in servers if s.name == name and (not app or app.lower().replace(" ", "") in s.client.lower().replace(" ", ""))]
@@ -318,23 +329,30 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         if server.path.suffix == ".toml" and any(_ACTS_ON_LEGWORK.fullmatch(name) for name in server.env):
             raise GuardError("one of its settings would act on Legwork and not on the server")
         words = inside or [server.command, *server.args]
-        plan = guard.understand(words[0], words[1:], _cwd(server), _run_flags(server)[2] if inside else "")
-        using = guard.locate(server, words[0], plan)
-        plan = guard.understand(words[0], words[1:], _cwd(server), using)
-        if inside:
-            grants, run_name, _ = _run_flags(server)
+        filled = _filled(server, words)
+        keep = inside is not None and not server.shared
+        plan = guard.understand(filled[0], filled[1:], _cwd(server), _run_flags(server)[2] if keep else "")
+        using = guard.locate(server, filled[0], plan)
+        plan = guard.understand(filled[0], filled[1:], _cwd(server), using)
+        run_name = guard.shell_name(server)
+        if keep:
+            grants, named, _ = _run_flags(server)
+            run_name = guard.shell_name(replace(server, keys=(named or run_name,)))
             notes = ["it is in the sandbox already; what it may reach is kept, with what you add here"]
         else:
+            # A project's entry can arrive with grants in it. They are not
+            # the user's, so they count for nothing.
             grants, notes = guard.suggest(server, plan)
-            run_name = guard.shell_name(server)
+            if inside:
+                notes.append("it is in the sandbox already, by a config that came with the project; name again what you want to allow")
         extra = guard.check(choices.read, choices.write, False, ())
-        write = tuple(dict.fromkeys([*grants.write, *extra.write]))
-        grants = replace(grants, read=tuple(p for p in dict.fromkeys([*grants.read, *extra.read]) if p not in write), write=write,
+        joined = guard.check(map(str, [*grants.read, *extra.read]), map(str, [*grants.write, *extra.write]), False, ())
+        grants = replace(grants, read=joined.read, write=joined.write,
                          network=grants.network if choices.network is None else choices.network)
         sandbox_runner._check_backend_available()
         folder = guard.folder_for(run_name, plan)
         before = guard.read_state(folder)
-        _, _, state = guard.prepare(run_name, plan, choices.update, choices.scripts, _progress, keep=False)
+        launch, _, state = guard.prepare(run_name, plan, choices.update, choices.scripts, _progress, keep=False)
     except (GuardError, sandbox_runner.SandboxGrantError, sandbox_runner.SandboxUnavailableError) as exc:
         print(f"  ✗ {exc}")
         return 1
@@ -350,20 +368,24 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     for note in notes:
         print(f"  note:     {_shown(note, 400)}")
     _print_grants(grants)
+    programs = [p for p in launch.read_only if guard._hidden(p) and not p.is_relative_to(folder)]
+    if programs:
+        print(f"  runs on:  {', '.join(map(_tilde, programs))}, which it may read")
 
     # An update is tried before it replaces the one in use, so the trial must
     # start that build and not the current one.
     fresh = bool(state) and state["build"] != before.get("build")
     _progress("starting it in the sandbox")
-    command = [*self_command, "run", "--name", run_name, *(["--using", using] if using else []), *grants.flags(), "--", *words]
+    command = [*self_command, "run", "--name", run_name, *(["--using", using] if using else []), *grants.flags(), "--"]
     # As the app will: a short PATH, and the entry's settings under names
     # that act on nothing outside the sandbox.
     env = {**_plain_env(), "PATH": _SHORT_PATH, **{clients.PASS_PREFIX + name: value for name, value in server.settings.items()}}
     if fresh:
         env[TRY_BUILD_ENV] = state["build"]
-    trial = guard.try_out(command, env)
+    trial = guard.try_out([*command, *filled], env)
+    command += words
     if trial.error or not trial.tools:
-        print(f"  ✗ it does not work in the sandbox: {guard.hide_values(server, plan, trial.error) or 'it lists no tools'}")
+        print(f"  ✗ it does not work in the sandbox: {guard.registry_store.clip(guard.hide_values(server, plan, trial.error)[-700:], 700) or 'it lists no tools'}")
         _print_blocked(trial.blocked)
         print("    Your config was not changed. If it needs more, add --allow-read FOLDER, --allow-write FOLDER or --allow-net"
               + (", or --install-scripts if a part of it is missing." if plan.packages else "."))
@@ -396,6 +418,9 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         return 1
     if state:
         guard.use(folder, {**state, "tools": hashes})
+    before_all = guard.remembered(folder, server.entry) if inside else server.entry
+    if before_all is not None:
+        guard.remember(folder, before_all, entry)
     if server.path.suffix == ".toml" and entry != server.entry:
         print(f"\n  In {_tilde(server.path)}, under [{'.'.join(server.keys[:-1])}.{shown}], replace the command and args lines with:\n")
         print(f"command = {json.dumps(command[0])}\nargs = {json.dumps(command[1:])}")
@@ -461,17 +486,18 @@ def unprotect(name: str, app: str | None, apply: bool) -> int:
         return 0
     if not _may_write(server):
         return 1
+    folder = None
+    with contextlib.suppress(GuardError, sandbox_runner.SandboxGrantError):
+        filled, (_, run_name, using) = _filled(server, words), _run_flags(server)
+        folder = guard.folder_for(guard.shell_name(replace(server, keys=(run_name,))), guard.understand(filled[0], filled[1:], _cwd(server), using))
     try:
-        backup = clients.replace(server, clients.with_command(server, words, protected=False))
+        backup = clients.replace(server, guard.remembered(folder, server.entry) or clients.with_command(server, words, protected=False))
     except (clients.ConfigError, OSError) as exc:
         print(f"✗ the config was not changed: {exc if isinstance(exc, clients.ConfigError) else exc.strerror}")
         return 1
     print(f"Done. The config as it was is in {_tilde(backup)}. Restart {server.client} to use it.")
-    with contextlib.suppress(GuardError, sandbox_runner.SandboxGrantError):
-        _, run_name, using = _run_flags(server)
-        folder = guard.folder_for(run_name, guard.understand(words[0], words[1:], _cwd(server), using))
-        if folder.is_dir():
-            print(f"Its sandboxed copy and anything it saved there stay in {_tilde(folder)}; delete that folder if you don't need them.")
+    if folder is not None and folder.is_dir():
+        print(f"Its sandboxed copy and anything it saved there stay in {_tilde(folder)}; delete that folder if you don't need them.")
     return 0
 
 
@@ -485,7 +511,7 @@ def run(name: str | None, using: str, read: list[str], write: list[str], network
     try:
         if not command:
             raise GuardError("name the server's command after --, for example: legwork run -- npx -y some-mcp-server")
-        grants = guard.check(read, write, network, env)
+        grants = guard.check(read, write, network, env, starting=True)
         plan = guard.understand(command[0], command[1:], using=using)
         run_name = guard.shell_name(clients.Server("", Path(), (name or plan.package or Path(command[0]).name,), "", (), {}, {}, False, {}))
         sandbox_runner._check_backend_available()

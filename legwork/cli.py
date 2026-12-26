@@ -601,7 +601,7 @@ def main(argv: list[str] | None = None) -> int:
     audit = sub.add_parser("audit", help="what every MCP server set up in your AI apps can reach; starts and sends nothing")
     audit.add_argument("--json", action="store_true", help="print it as JSON")
     protect = sub.add_parser(
-        "protect", help="move an MCP server you already use into the sandbox",
+        "protect", allow_abbrev=False, help="move an MCP server you already use into the sandbox",
         description="Installs, scans and tries the server in the sandbox, and shows the change. Your config changes only with --apply.",
     )
     protect.add_argument("name", nargs="?", help="the server's name, as `legwork audit` shows it")
@@ -619,7 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     unprotect.add_argument("name", help="the server's name, as `legwork audit` shows it")
     unprotect.add_argument("--app", metavar="APP", help="the AI app, when two have a server of that name")
     unprotect.add_argument("--apply", action="store_true", help="change the config, after keeping a copy")
-    run_parser = sub.add_parser("run", help="start any local MCP server in the sandbox: legwork run [options] -- COMMAND")
+    run_parser = sub.add_parser("run", allow_abbrev=False, help="start any local MCP server in the sandbox: legwork run [options] -- COMMAND")
     run_parser.add_argument("--name", help="keeps this server's files apart from another's (default: its package)")
     run_parser.add_argument("--using", metavar="PATH", default="", help="the Node or the program to start it with (default: found on the PATH)")
     run_parser.add_argument("--allow-read", action="append", metavar="PATH", default=[], help="a file or folder it may read (repeatable)")
