@@ -1099,6 +1099,16 @@ def test_a_server_that_fails_on_a_file_it_may_only_read_is_told_what_to_add(home
     assert "~/data/new.db is on its command line and isn't there" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("said, line", [
+    ("Traceback (most recent call last):\n  File x\n    raise A\nKeyError: 'a'\nDuring handling...\nTraceback (most recent call last):\n  File y\nmcp.shared.FooError: no key\n", "mcp.shared.FooError: no key"),
+    ("node:internal/x\n  throw err;\n\nError: Cannot find module 'z'\n    at Module.x\nTypeError: later\n", "Error: Cannot find module 'z'"),
+    ("Please set   API_KEY\nand try again", "Please set API_KEY and try again"), ("", ""),
+])
+def test_the_line_that_says_why_is_shown(said, line):
+    assert guard.what_went_wrong("server exited: " + said) == ("server exited: " + line).strip()
+    assert len(guard.what_went_wrong("server exited: " + "y" * 5000)) == 400
+
+
 def test_a_config_legwork_can_t_change_is_said_to_be_unchanged(home, npm, monkeypatch, capsys):
     _tries(monkeypatch, ("a", ""))
     path = write(home / ".cursor/mcp.json", '{"mcpServers": {"s": {"command": "npx", "args": ["pkg", "--token", "' + SECRET + '"], "env": {"K": "v"}} /* mine */ }}')

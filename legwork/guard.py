@@ -1092,7 +1092,7 @@ def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIME
         client.initialize(timeout=timeout)
         trial.tools = client.list_tools(timeout=timeout)
     except MCPClientError as exc:
-        trial.error = " ".join(str(exc).split())  # whole: the caller takes the entry's values out before it is cut
+        trial.error = str(exc)  # whole: the caller takes the entry's values out before it is cut
     finally:
         if recording:
             looks_blocked = bool(trial.error)
@@ -1102,6 +1102,20 @@ def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIME
         client.close()
         watcher.close()
     return trial
+
+
+_ERROR_LINE = re.compile(r"^\s*(?:\w+\.)*\w*(?:Error|Exception|Exit)\b.*", re.MULTILINE)
+
+
+def what_went_wrong(error: str, limit: int = 400) -> str:
+    """The line of a failed start that says why. Python writes it last, under
+    a trace; Node first, above one. Without either, the end of the text."""
+    began, _, rest = error.partition(": ")
+    lines = [m[0].strip() for m in _ERROR_LINE.finditer(rest)]
+    if lines:
+        line = lines[-1] if "Traceback (most recent call last)" in rest else lines[0]
+        return f"{began}: {' '.join(line.split())[:limit]}"
+    return " ".join(error.split())[-limit:]
 
 
 def tool_hashes(tools: list[dict]) -> dict[str, str]:

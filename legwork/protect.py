@@ -436,7 +436,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     trial = guard.try_out([*command, *filled], env)
     command += words
     if trial.error or not trial.tools:
-        print(f"  ✗ it does not work in the sandbox: {guard.registry_store.clip(guard.hide_values(server, plan, trial.error)[-700:], 700) or 'it lists no tools'}")
+        print(f"  ✗ it does not work in the sandbox: {guard.registry_store.clip(guard.what_went_wrong(guard.hide_values(server, plan, trial.error)), 500) or 'it lists no tools'}")
         _print_blocked(trial.blocked)
         if grants.read and not grants.write:
             print(f"    It may only read {', '.join(map(_tilde, grants.read))}. If it has to change something there, add --allow-write {guard.folder_to_change(grants.read, plan)}")
