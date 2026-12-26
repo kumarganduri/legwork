@@ -595,7 +595,7 @@ class Hub:
         more = f"; and {len(blocked) - 8} more" if len(blocked) > 8 else ""
         result.setdefault("content", []).append({"type": "text", "text": (
             f"[Legwork: during this call the sandbox blocked {item.slug}: {listed}{more}. Nothing was let through. "
-            f"Recorded in `legwork log {item.slug}`.]"
+            f"Recorded in `{local_store.command_name()} log {item.slug}`.]"
         )})
 
     def _record_denials(self, slug: str, tool: str, root: int, since: float, until: float) -> None:
@@ -856,7 +856,7 @@ class Hub:
         """What a registry server was installed from, for the ready message."""
         version = item.install.version
         lines = [f"Version {version} from Legwork's registry index, installed from the files it names, with install scripts off "
-                 f"(`legwork show {item.slug}` lists them). Legwork has run it; nobody has reviewed it."]
+                 f"(`{local_store.command_name()} show {item.slug}` lists them). Legwork has run it; nobody has reviewed it."]
         update = self._update(_registry_ref(item.slug), item)
         if update:
             lines.append(f"Version {update} is in the index now. To update, call install_tool with the same name.")
@@ -921,7 +921,7 @@ class Hub:
         if item.removed is not None:
             ref = _registry_ref(item.slug)
             return (f"{registry_store.removed_error(ref, item.removed)} Its files were deleted. "
-                    f"To clear this note, run `legwork clean {item.slug}`.")
+                    f"To clear this note, run `{local_store.command_name()} clean {item.slug}`.")
         grants = ", ".join(str(p) for p in item.allow_read) or "none of your folders"
         prefix = self._prefix(item.slug)
         tools = "\n".join(f"  - {t['name']}: {_first_sentence(t.get('description') or '')}" for t in item.tools) or "  (none listed)"
@@ -1347,7 +1347,7 @@ def _build_line(slug: str) -> str:
     return (
         f"Built from {slug}@{record.commit_sha[:12]} with {who} (sha256 {record.wrapper_sha256[:12]}); "
         f"install: {_first_sentence(record.install_command.splitlines()[0] if record.install_command else '', 100)}; "
-        f"{len(record.packages)} packages installed (`legwork show {slug}` lists them).\n"
+        f"{len(record.packages)} packages installed (`{local_store.command_name()} show {slug}` lists them).\n"
         + (f"During install it reached: {', '.join(h.removesuffix(':443') for h in record.install_hosts[:8])}"
            + (f" and {len(record.install_hosts) - 8} more" if len(record.install_hosts) > 8 else "")
            + (" (recorded by Legwork outside the sandbox).\n" if record.install_hosts_complete else

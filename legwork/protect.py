@@ -21,6 +21,7 @@ from pathlib import Path
 
 from legwork import clients, guard, sandbox_runner
 from legwork.guard import GuardError, Grants, _shown
+from legwork.local_store import command_name
 
 FULL_ACCESS, SANDBOXED, CONTAINER, REMOTE, LEGWORK, OFF = "full access", "sandboxed", "container", "remote", "legwork", "off"
 
@@ -210,9 +211,7 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
 
 def _legwork() -> str:
     """Legwork as this user starts it: with uvx there is no `legwork` command."""
-    from legwork.cli import DIST_NAME, _in_uvx_env
-
-    return f"uvx {DIST_NAME}" if _in_uvx_env() else "legwork"
+    return command_name()
 
 
 def _command(verb: str, name: str) -> str:
@@ -421,7 +420,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     if server.shared:
         notes.append("this config belongs to the project, and the new entry holds paths of this computer: don't commit it")
     if not inside and plan.packages:
-        notes.append("it starts with an empty home folder: what it saved before, such as a sign-in, is not carried over")
+        notes.append("it starts with an empty home folder: what it saved before, such as a sign-in or a memory, is not carried over")
     for note in notes:
         print(f"  note:     {_shown(note, 400)}")
     _print_grants(grants)
@@ -469,9 +468,13 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     online = [] if grants.network else guard.goes_online(trial.tools)
     if online:
         print(f"  ! no internet: {_shown(', '.join(online[:6]), 200)} {'speaks' if len(online) == 1 else 'speak'} of the web, and will fail if {'it goes' if len(online) == 1 else 'they go'} online. Add --allow-net to allow it.")
-    changing = guard.changes_files(trial.tools) if grants.read and not grants.write else []
+    still = guard.only_read(grants, plan)  # also when another folder may be changed
+    changing = guard.changes_files(trial.tools) if still else []
     if changing:
-        print(f"  ! it may only read: {_shown(', '.join(changing[:6]), 200)} will fail on your files. Add --allow-write {guard.folder_to_change(grants.read, plan)} to allow it.")
+        print(f"  ! it may only read {', '.join(map(_tilde, still))}: {_shown(', '.join(changing[:6]), 200)} will fail there. Add --allow-write {guard.folder_to_change(still, plan)} to allow it.")
+    unnamed = [p for p in (*extra.read, *extra.write) if plan.package == "@modelcontextprotocol/server-filesystem" and not any(p.is_relative_to(a) for a in plan.args if a.startswith("/"))]
+    if unnamed:
+        print(f"  ! this server opens only the folders in its own arguments, so add {', '.join(map(_tilde, unnamed))} there too, in the config.")
     for warning in guard.warnings(trial.tools)[:10]:
         print(f"  ! {warning}")
 
@@ -503,8 +506,11 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         # Not the server's own arguments: they can hold a key, and this is a terminal.
         ours = command[: len(command) - len(words)]
         print(f"    set its command to  {json.dumps(ours[0])}")
-        print(f"    and start its args with  {json.dumps(ours[1:])[1:-1]}, followed by the command and the arguments it has now.")
-        if server.settings and not toml:
+        if inside:  # what it has now is Legwork's own start, up to the "--"
+            print(f"    and in its args, put  {json.dumps(ours[1:])[1:-1]}  in the place of everything up to and including the first \"--\".")
+        else:
+            print(f"    and start its args with  {json.dumps(ours[1:])[1:-1]}, followed by the command and the arguments it has now.")
+        if server.settings and not toml and not inside:
             print(f"    Then put {clients.PASS_PREFIX} in front of each name in its env.")
         return 0
     if backup is not None:
@@ -569,7 +575,7 @@ def unprotect(name: str, app: str | None, apply: bool) -> int:
         return 1
     print(f"{_shown(server.name)} ({server.client}) would start {_shown(Path(words[0]).name)} directly again, with your full access.")
     if not clients.can_write(server.path):
-        print(f"Legwork can't change that file for you. In {_tilde(server.path)}, remove everything in its command and args up to and including \"--\".")
+        print(f"Legwork can't change that file for you. In {_tilde(server.path)}, remove everything in its command and args up to and including \"--\"; the word after it is its command again.")
         if any(name.startswith(clients.PASS_PREFIX) for name in server.env):
             print(f"Then remove {clients.PASS_PREFIX} from the front of each name in its env, or the server starts without those settings.")
         return 0
@@ -604,7 +610,7 @@ def run(name: str | None, using: str, read: list[str], write: list[str], network
     is the server's from here on, so everything of Legwork's goes to stderr."""
     try:
         if not command:
-            raise GuardError("name the server's command after --, for example: legwork run -- npx -y some-mcp-server")
+            raise GuardError("name the server's command after --, for example: " + command_name() + " run -- npx -y some-mcp-server")
         grants = guard.check(read, write, network, env, starting=True)
         plan = guard.understand(command[0], command[1:], using=using)
         run_name = guard.shell_name(clients.Server("", Path(), (name or plan.package or Path(command[0]).name,), "", (), {}, {}, False, {}))

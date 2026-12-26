@@ -111,7 +111,6 @@ def test_folders_that_the_apps_are_told_to_use_are_read(home, monkeypatch):
     assert {s.name for s in clients.read_all()[0]} == {"moved", "x"}
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib")
 def test_codex_s_toml_is_read(home):
     write(home / ".codex/config.toml", '[mcp_servers.x]\ncommand = "uvx"\nargs = ["y"]\nenv = { K = "v" }\n')
     (found,), problems = clients.read_all()
@@ -1099,10 +1098,48 @@ def test_what_would_fail_in_use_is_said_before_and_after(home, npm, monkeypatch,
         assert protect.protect("s", None, choices, ["legwork"]) == 0
         out = capsys.readouterr().out
         assert "no internet: fetch speaks of the web, and will fail if it goes online" in out and "--allow-net" in out
-        assert "it may only read: write_file will fail" in out and "--allow-write ~/notes" in out
+        assert "it may only read ~/notes: write_file will fail there" in out and "--allow-write ~/notes" in out
     assert protect.protect("s", None, protect.Choices(network=True, write=(str(folder),)), ["legwork"]) == 0
     out = capsys.readouterr().out
     assert "no internet:" not in out and "may only read" not in out
+
+
+def test_each_folder_that_stays_read_only_is_named(home, npm, monkeypatch, capsys):
+    _tries(monkeypatch, ("write_file", "Writes"))
+    for name in ("notes", "reports"):
+        (home / name).mkdir()
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg", str(home / "notes")]}}})
+    protect.protect("s", None, protect.Choices(write=(str(home / "reports"),)), ["legwork"])
+    out = capsys.readouterr().out
+    assert "it may only read ~/notes: write_file will fail there. Add --allow-write ~/notes" in out
+
+
+def test_a_folder_the_filesystem_server_doesn_t_know_is_said_so(home, npm, monkeypatch, capsys):
+    """It was granted, said to be readable, and refused by the server itself."""
+    _tries(monkeypatch, ("read_file", "Reads"))
+    for name in ("notes", "reports"):
+        (home / name).mkdir()
+    npm["files"], package = {"index.js": ""}, "@modelcontextprotocol/server-filesystem"
+    monkeypatch.setattr(guard, "prepare", lambda *a, **k: (guard.Launch(["x"], "/bin", ()), home / "w", {}))
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": [package, str(home / "notes")]}}})
+    protect.protect("s", None, protect.Choices(read=(str(home / "reports"),)), ["legwork"])
+    assert "opens only the folders in its own arguments, so add ~/reports there too" in capsys.readouterr().out
+    protect.protect("s", None, protect.Choices(read=(str(home / "notes"),)), ["legwork"])
+    assert "opens only" not in capsys.readouterr().out
+
+
+def test_messages_name_a_command_the_user_has(home, monkeypatch, capsys):
+    from legwork import local_store
+
+    assert local_store.command_name() == "legwork"
+    monkeypatch.setattr(cli, "_in_uvx_env", lambda: True)
+    assert local_store.command_name() == "uvx legwork-mcp"
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    out = capsys.readouterr().out
+    assert out.startswith("usage: uvx legwork-mcp") and out.index("audit ") < out.index("build ") and "run them in a sandbox" in " ".join(out.split())
+    assert cli.main(["nothing"]) == 2 and cli.main(["serve", "a/b"]) == 1
+    assert "`uvx legwork-mcp a/b`" in capsys.readouterr().err
 
 
 def test_apply_uses_the_install_that_was_tried(home, npm, monkeypatch, capsys):
@@ -1180,6 +1217,12 @@ def test_a_config_legwork_can_t_change_is_said_to_be_unchanged(home, npm, monkey
     out = capsys.readouterr().out
     assert "was NOT changed" in out and '"run", "--name", "s"' in out and "LEGWORK_PASS_" in out and SECRET not in out
     assert path.read_text() == before
+    # Once more, on the entry as it is after following that: what it has now
+    # starts with Legwork itself, and wrapping that again would not start.
+    write(home / ".cursor/mcp.json", '{"mcpServers": {"s": {"command": "legwork", "args": ["run", "--name", "s", "--", "npx", "pkg"], "env": {"LEGWORK_PASS_K": "v"}} /* mine */ }}')
+    protect.protect("s", None, protect.Choices(apply=True, network=True), ["legwork"])
+    out = capsys.readouterr().out
+    assert "in the place of everything up to and including the first" in out and "followed by" not in out and "in front of" not in out and '"--allow-net"' in out
 
 
 def test_a_missing_script_is_named(tmp_path):

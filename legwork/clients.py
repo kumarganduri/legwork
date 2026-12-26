@@ -148,8 +148,8 @@ def _load(path: Path) -> dict:
     if path.suffix == ".toml":
         try:
             import tomllib
-        except ImportError:
-            raise ConfigError("reading it needs Python 3.11 or newer") from None
+        except ImportError:  # Python 3.10, which uv can choose: the same parser as a package
+            import tomli as tomllib
         try:
             return tomllib.loads(data.decode())
         except (ValueError, RecursionError):  # tomllib's own error is a ValueError

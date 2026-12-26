@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from legwork import clients, denials, receipts, registry, registry_store, sandbox_runner, seccomp_notify
-from legwork.local_store import installed_packages, legwork_home
+from legwork.local_store import command_name, installed_packages, legwork_home
 from legwork.mcp_stdio import MCPClientError, StdioMCPClient
 from legwork.registry import NPM, PYPI
 
@@ -273,7 +273,7 @@ def _program(command: str, args: list[str], cwd: Path, using: str = "", path: st
         # a program that came with a project, outside the sandbox if it is Node.
         found = using if os.access(using, os.X_OK) else None
         if found is None:
-            raise GuardError(f"{_label(Path(using).name, 'its program')} is no longer where it was; run `legwork protect` on this server again")
+            raise GuardError(f"{_label(Path(using).name, 'its program')} is no longer where it was; run `{command_name()} protect` on this server again")
     elif "/" in command:
         found = str(cwd / given) if (cwd / given).exists() else None
     else:
@@ -700,9 +700,9 @@ def _node(using: str = "") -> registry_store.Runtime:
     """The Node to start with. One that an entry names is never started to ask
     about it: it is the program itself, or it is refused."""
     if using and not os.access(using, os.X_OK):
-        raise GuardError("the Node it was set up with is gone; run `legwork protect` on this server again")
+        raise GuardError(f"the Node it was set up with is gone; run `{command_name()} protect` on this server again")
     if using and not _is_node_program(using):
-        raise GuardError("the Node it names is a script or a launcher, which Legwork doesn't start; run `legwork protect` on this server again")
+        raise GuardError(f"the Node it names is a script or a launcher, which Legwork doesn't start; run `{command_name()} protect` on this server again")
     try:
         return registry_store.node_at(Path(using).resolve(), "") if using else registry_store.find_node()
     except registry_store.StoreError as exc:
@@ -811,7 +811,7 @@ def _start(plan: Plan, build: Path) -> Launch:
         return Launch([*_npm_start(plan, build, runtime.program), *plan.args], runtime.path, (build, *runtime.read_only))
     programs = build / ".venv" / "bin"
     if not (programs / "python").exists():
-        raise GuardError("the Python it was installed with is gone; run `legwork protect` with --update")
+        raise GuardError(f"the Python it was installed with is gone; run `{command_name()} protect` with --update")
     names = [plan.binary, plan.binary.replace("_", "-"), plan.binary.replace("-", "_")]
     script = next((programs / n for n in names if n and "/" not in n and (programs / n).is_file()), None)
     if script is None:
@@ -1175,6 +1175,12 @@ _CHANGES = re.compile(r"(^|[_-])(write|edit|create|move|delete|remove|rename|sav
 def goes_online(tools: list[dict]) -> list[str]:
     """Tools whose own words say they use the internet."""
     return [_shown(t["name"], 40) for t in tools if _ONLINE.search(f"{t['name'].replace('_', ' ')} {t.get('description') or ''}")]
+
+
+def only_read(grants: Grants, plan: Plan) -> list[Path]:
+    """The user's files it may read and not change, without its own code."""
+    own = plan.project or (_project_of(plan.code) if plan.code is not None else None)
+    return [p for p in grants.read if own is None or not (p.is_relative_to(own) or own.is_relative_to(p))]
 
 
 def folder_to_change(read: Iterable[Path], plan: Plan) -> str:

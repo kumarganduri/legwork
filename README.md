@@ -69,7 +69,7 @@ what it would reach. For the `files` server above (part of the output):
   changes:  only its own folder
   internet: no
   ✓ it starts in the sandbox and has 18 tools (about 5,911 tokens of your AI's context)
-  ! it may only read: write_file, append_file, edit_file, create_directory, move_file, delete_file will fail on your files. Add --allow-write ~/notes to allow it.
+  ! it may only read ~/notes: write_file, append_file, edit_file, create_directory, move_file, delete_file will fail there. Add --allow-write ~/notes to allow it.
 ```
 
 - **Its package is installed without your keys and with install scripts
@@ -77,7 +77,7 @@ what it would reach. For the `files` server above (part of the output):
 - **It gets only what its config entry shows it needs:** the folders it names,
   read-only, and its own settings. An entry that holds a key also gets the
   internet, unless you add `--no-net`. A config that came with a project you
-  cloned gets neither until you say so.
+  cloned gets nothing outside the project, and no internet, until you say so.
 - **It is started and asked for its tools before your config changes.** If
   that fails, nothing is changed. A tool can still need more once you use it:
   add `--allow-write FOLDER` or `--allow-net` and run `protect` again.
