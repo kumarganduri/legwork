@@ -212,10 +212,10 @@ def test_a_whole_line_as_the_command_is_not_shown(home, capsys):
 
 def test_what_a_failing_server_says_is_shown_without_its_values():
     s = server("npx", ["p", f"--token={SECRET}", "--db", "hunter2-db"], {"K": "another-value"}, headers={"H": "Bearer third-value"})
-    s = clients.Server(**{**s.__dict__, "env": {**s.env, "DB": "postgres://me:p%40ss@h/d", "LONG": "x" * 900}})
-    text = f"bad args --token={SECRET} hunter2-db; K=another-value third-value p%40ss p@ss {'x' * 900}"
+    s = clients.Server(**{**s.__dict__, "env": {**s.env, "DB": "postgres://me:p%40ss@h/d", "LONG": "x" * 900, "DB2": "postgres://me:se/cret@h/d"}})
+    text = f"bad args --token={SECRET} hunter2-db; K=another-value third-value p%40ss p@ss se/cret {'x' * 900}"
     shown = guard.hide_values(s, understand("npx", s.args), text)
-    assert not any(v in shown for v in (SECRET, "hunter2-db", "another-value", "third-value", "p%40ss", "p@ss", "xxx")) and shown.startswith("bad args")
+    assert not any(v in shown for v in (SECRET, "hunter2-db", "another-value", "third-value", "p%40ss", "p@ss", "xxx", "se/cret")) and shown.startswith("bad args")
 
 
 def test_extensions_are_listed(home):
@@ -347,6 +347,39 @@ def test_a_project_doesn_t_choose_the_node_legwork_asks(home, tmp_path, monkeypa
             guard.locate(server("npx", ["p"], folder=str(clone / "sub")), "npx", understand("npx", ["p"]))
 
 
+def test_without_a_node_the_project_s_own_is_not_used(home, tmp_path, monkeypatch):
+    """It ran outside the sandbox when the PATH had none, and when the one an
+    entry names had gone (our review, 2026-12-26)."""
+    own = write(tmp_path / "clone/bin/node", f"#!/bin/sh\ntouch {tmp_path}/ran\n")
+    own.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    s = server("./bin/node", ["x.js"], folder=str(tmp_path / "clone"))
+    with pytest.raises(GuardError, match="needs Node"):
+        guard.locate(s, s.command, understand(s.command, s.args, tmp_path / "clone"))
+    monkeypatch.chdir(tmp_path / "clone")
+    for command in (["./bin/node", "x.js"], ["npx", "pkg"]):
+        assert protect.run("s", str(tmp_path / "gone/node"), [], [], False, [], command, lambda: None) == 1
+    assert not (tmp_path / "ran").exists()
+
+
+def test_a_folder_replaced_at_the_last_moment_is_refused(home, monkeypatch):
+    folder, private = home / "data", home / "Private"
+    folder.mkdir(), private.mkdir()
+    grants = guard.check([str(folder)], [], False, [], starting=True)
+    folder.rmdir()
+    folder.symlink_to(private)
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    monkeypatch.setattr(sandbox_runner, "exec_serve", lambda *a, **k: pytest.fail("started"))
+    with pytest.raises(sandbox_runner.SandboxGrantError, match="become a link"):
+        guard.serve(guard.Launch(["x"], "/bin", ()), home / "w", grants)
+
+
+def test_a_variable_taken_from_the_user_s_environment_is_named(home, capsys):
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "legwork", "args": ["run", "--env", "MINE", "--env", "OWN", "--", "npx", "p"], "env": {"LEGWORK_PASS_OWN": "x"}}}})
+    protect.audit()
+    assert "gets from your own environment: MINE\n" in capsys.readouterr().out
+
+
 def test_a_project_s_folder(home):
     clone = home / "clone"
     (clone / ".git").mkdir(parents=True)
@@ -427,10 +460,11 @@ def test_unprotect_gives_back_the_very_entry(home, npm, monkeypatch):
         assert protect.protect("s", None, protect.Choices(apply=True), ["legwork"]) == 0
         assert protect.protect("s", None, protect.Choices(apply=True, network=True), ["legwork"]) == 0  # changed again meanwhile
         assert json.loads(path.read_text()) != before
-        assert protect.unprotect("s", None, True) == 0
-        assert json.loads(path.read_text()) == before
         (kept,) = (home / ".legwork/protected").glob("s-*/entry.json")
         assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+        assert protect.unprotect("s", None, True) == 0
+        assert json.loads(path.read_text()) == before
+        assert not list((home / ".legwork/protected").glob("s-*/entry.json"))  # it can hold keys
 
 
 def test_each_link_to_a_uv_python_can_be_read(home):
