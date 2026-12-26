@@ -443,6 +443,11 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     command += words
     if trial.error or not trial.tools:
         print(f"  ✗ it does not work in the sandbox: {guard.registry_store.clip(guard.what_went_wrong(guard.hide_values(server, plan, trial.error)), 500) or 'it lists no tools'}")
+        if guard.writes_its_own_code(trial.error, folder):
+            print("    It changes files of its own package when it starts, for example to download a part of itself. Legwork keeps a server's code as it was "
+                  "scanned, so this one can't run here.")
+            guard.drop(folder, state)
+            return 1
         _print_blocked(trial.blocked)
         if grants.read and not grants.write:
             print(f"    It may only read {', '.join(map(_tilde, grants.read))}. If it has to change something there, add --allow-write {guard.folder_to_change(grants.read, plan)}")
@@ -463,7 +468,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     # It lists its tools without any of this, and they would fail when used.
     online = [] if grants.network else guard.goes_online(trial.tools)
     if online:
-        print(f"  ! no internet: {_shown(', '.join(online[:6]), 200)} {'says it goes' if len(online) == 1 else 'say they go'} online and will fail. Add --allow-net to allow it.")
+        print(f"  ! no internet: {_shown(', '.join(online[:6]), 200)} {'speaks' if len(online) == 1 else 'speak'} of the web, and will fail if {'it goes' if len(online) == 1 else 'they go'} online. Add --allow-net to allow it.")
     changing = guard.changes_files(trial.tools) if grants.read and not grants.write else []
     if changing:
         print(f"  ! it may only read: {_shown(', '.join(changing[:6]), 200)} will fail on your files. Add --allow-write {guard.folder_to_change(grants.read, plan)} to allow it.")

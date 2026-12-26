@@ -102,6 +102,17 @@ def _is_computed_name(node: ast.expr) -> bool:
     return not _is_plain_name(node)
 
 
+# String methods that leave a name readable in the source. Not replace, join,
+# translate or decode: those can turn anything into anything.
+_KEEPS_THE_NAME = {"lower", "upper", "title", "capitalize", "strip", "lstrip", "rstrip", "format"}
+
+
+def _is_whole_number(node: ast.expr) -> bool:
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        node = node.operand
+    return isinstance(node, ast.Constant) and type(node.value) is int
+
+
 def _is_plain_name(node: ast.expr) -> bool:
     if _is_literal_str(node) or isinstance(node, (ast.Name, ast.Attribute)):
         return True
@@ -110,7 +121,17 @@ def _is_plain_name(node: ast.expr) -> bool:
             _is_literal_str(v) or (isinstance(v, ast.FormattedValue) and _is_plain_name(v.value)) for v in node.values
         )
     if isinstance(node, ast.Subscript):  # getattr(self, self.items[i]) (sympy)
-        return _is_plain_name(node.value) and (isinstance(node.slice, ast.Constant) or _is_plain_name(node.slice))
+        if isinstance(node.slice, ast.Slice):  # "setall_u" + self.sfx[1:] (numpy)
+            return _is_plain_name(node.value) and all(
+                part is None or _is_whole_number(part) for part in (node.slice.lower, node.slice.upper, node.slice.step))
+        return _is_plain_name(node.value) and (isinstance(node.slice, ast.Constant) or _is_whole_number(node.slice) or _is_plain_name(node.slice))
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _KEEPS_THE_NAME:
+        # f"{kind.lower()}{size}" and "load_{}".format(suffix) (numpy)
+        return _is_plain_name(node.func.value) and not node.keywords and all(
+            _is_plain_name(a) or _is_whole_number(a) for a in node.args)
+    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "join"
+            and isinstance(node.func.value, ast.Constant) and node.func.value.value == "." and len(node.args) == 1 and not node.keywords):
+        return _is_plain_name(node.args[0])  # a module's path: ".".join(parts[:-1]) (tornado). Never "".join(...)
     if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
         right = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
         return _is_plain_name(node.left) and all(_is_plain_name(r) for r in right)

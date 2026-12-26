@@ -518,3 +518,18 @@ def test_deeply_nested_generated_code_is_scanned_not_crashed_on(tmp_path):
     f.write_text("x = " + "(1 + " * 180 + "1" + ")" * 180 + "\nexec(decode(blob))\n")
     findings = scan_file(f)
     assert [x.pattern for x in findings] == ["literal-exec-eval"]
+
+
+@pytest.mark.parametrize("name, dynamic", [
+    # numpy, pytest and tornado were blocked for these, and with numpy every
+    # server that uses it (2026-12-26). Each shows the name in the source.
+    ('"setall_u" + self.sfx[1:]', False), ("parts[-1]", False), ("x[1:-1]", False), ('f"{kind.lower()}{size}"', False),
+    ('"load_{}_{}".format(suffix, self.kind)', False), ('".".join(parts[:-1])', False), ("name.strip()", False),
+    # Built by code that can turn anything into anything: still counted.
+    ('"".join(parts)', True), ('"".join(chr(c) for c in data)', True), ('".".join(decode(p) for p in parts)', True), ("name[::step()]", True),
+    ("name[offset():]", True), ('name.replace("_", "")', True), ("name.translate(table)", True), ("decode(blob).lower()", True), ("name.decode()", True),
+    ('"{}".format(decode(blob))', True), ('"{x}".format(x=name)', True), ("bytes(data).decode().strip()", True), ("sep.join(parts)", True),
+])
+def test_a_name_that_can_be_read_in_the_source_is_not_dynamic(tmp_path, name, dynamic):
+    (tmp_path / "m.py").write_text(f"def f(self, parts, name, x, kind, size, suffix, data, blob, table, sep):\n    return getattr(self, {name})\n")
+    assert ("dynamic-getattr" in {f.pattern for f in scan_file(tmp_path / "m.py")}) is dynamic

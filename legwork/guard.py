@@ -80,6 +80,7 @@ _WHOLE_COMPUTER = frozenset({"@wonderwhy-er/desktop-commander"})
 _NEEDS_NETWORK = frozenset({
     "mcp-server-fetch", "duckduckgo-mcp-server", "awslabs-aws-documentation-mcp-server", "@upstash/context7-mcp", "@sentry/mcp-server",
     "@azure/mcp", "@azure-devops/mcp", "awslabs-aws-api-mcp-server", "mcp-server-kubernetes", "mcp-for-blender", "next-devtools-mcp", "@browsermcp/mcp",
+    "firebase-tools",
 })
 _LOGIN = "it uses a login kept in {}, which no sandboxed server can read; its calls will fail unless the entry itself holds a key or token"
 _NOTES = {
@@ -714,7 +715,19 @@ def _python(wanted: str) -> str:
     for program, version in retry_loop.usable_pythons():
         if not wanted or ".".join(map(str, version)) == wanted:
             return program
-    raise GuardError(f"it needs Python {wanted or '3'}, and Legwork found none that the sandbox can use")
+    # One that uv has installed, as it would use itself. Under the home folder,
+    # so the sandbox is given that Python's folder to read.
+    for folder in sorted(_uv_pythons().glob(f"cpython-{wanted or '3'}.*"), reverse=True):
+        program = folder.resolve() / "bin" / (f"python{wanted}" if wanted else "python3")
+        if os.access(program, os.X_OK) and _is_python(folder.resolve()):
+            return str(program)
+    raise GuardError(f"it needs Python {wanted or '3'}, and Legwork found none that the sandbox can use"
+                     + (f"; `uv python install {wanted}` adds it" if wanted else ""))
+
+
+def _uv_pythons() -> Path:
+    """Where uv keeps the Pythons it installs."""
+    return Path(os.environ.get("UV_PYTHON_INSTALL_DIR") or Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "uv/python").expanduser()
 
 
 def _run_install(command: list[str], app: Path, cache: Path, path: str, read_only: tuple[Path, ...] = ()) -> list[str]:
@@ -759,9 +772,11 @@ def _install(plan: Plan, folder: Path, scripts: bool, progress: Callable[[str], 
         else:
             venv = build / ".venv"
             path = registry_store.path_with(venv / "bin")
-            _run_install([_python(plan.python), "-m", "venv", str(venv)], build, cache, path)
+            python = Path(_python(plan.python))
+            uses = check([str(python.parent.parent)], (), False, ()).read if python.is_relative_to(_uv_pythons().resolve()) else ()
+            _run_install([str(python), "-m", "venv", str(venv)], build, cache, path, uses)
             only_built = [] if scripts else ["--only-binary", ":all:"]
-            hosts = _run_install([str(venv / "bin/python"), "-m", "pip", "install", *PIP_FLAGS, *only_built, "--", *plan.packages], build, cache, path)
+            hosts = _run_install([str(venv / "bin/python"), "-m", "pip", "install", *PIP_FLAGS, *only_built, "--", *plan.packages], build, cache, path, uses)
             code = venv
         progress("scanning what was installed")
         summary = _scan(code, plan, built=scripts and plan.kind == PYPI)
@@ -802,7 +817,7 @@ def _start(plan: Plan, build: Path) -> Launch:
     if script is None:
         have = sorted(p.name for p in programs.iterdir() if not re.match(r"python|pip|activate|Activate", p.name))
         raise GuardError(f"{plan.package} has no command named {_shown(plan.binary, 60)}" + (f"; it has {_shown(', '.join(have), 200)}" if have else ""))
-    return Launch([str(script), *plan.args], registry_store.path_with(programs), (build,))
+    return Launch([str(script), *plan.args], registry_store.path_with(programs), (build, *_pythons_of(build / ".venv")))
 
 
 def _npm_start(plan: Plan, build: Path, node: str) -> list[str]:
@@ -1116,6 +1131,11 @@ def what_went_wrong(error: str, limit: int = 400) -> str:
         line = lines[-1] if "Traceback (most recent call last)" in rest else lines[0]
         return f"{began}: {' '.join(line.split())[:limit]}"
     return " ".join(error.split())[-limit:]
+
+
+def writes_its_own_code(error: str, folder: Path) -> bool:
+    """It failed because it changes its own package when it starts."""
+    return bool(re.search(r"Read-only file system|Operation not permitted|Permission denied|EROFS|EPERM|EACCES", error)) and str(folder / "builds") in error
 
 
 def tool_hashes(tools: list[dict]) -> dict[str, str]:
