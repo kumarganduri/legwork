@@ -109,6 +109,9 @@ def test_folders_that_the_apps_are_told_to_use_are_read(home, monkeypatch):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home / "elsewhere"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "xdg"))
     assert {s.name for s in clients.read_all()[0]} == {"moved", "x"}
+    write(Path.cwd() / ".codex/config.toml", '[mcp_servers.once]\ncommand = "npx"\nargs = ["a"]\n')
+    monkeypatch.setenv("CODEX_HOME", str(Path.cwd() / ".codex"))
+    assert [(s.name, s.shared) for s in clients.read_all()[0] if s.client == "Codex"] == [("once", False)]
 
 
 def test_codex_s_toml_is_read(home):

@@ -259,9 +259,11 @@ def read_all(cwd: Path | None = None) -> tuple[list[Server], list[tuple[Config, 
     """(every server found, the configs that exist and couldn't be read)."""
     servers: list[Server] = []
     problems = []
+    seen = set()
     for config in configs(cwd):
-        if not config.path.is_file():
-            continue
+        if not config.path.is_file() or (config.client, config.path.resolve()) in seen:
+            continue  # the user's own file, met again as the current folder's
+        seen.add((config.client, config.path.resolve()))
         try:
             servers += read(config)
         except ConfigError as exc:
