@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from legwork import clients, guard, registry, sandbox_runner
+from legwork import clients, guard, registry, sandbox_runner, startup
 from legwork.guard import GuardError, Grants, _shown
 from legwork.local_store import command_name
 
@@ -301,6 +301,28 @@ def _command(verb: str, name: str) -> str:
     return f"{_legwork()} {verb} {shlex.quote(shown) if shown == name else 'NAME'}"
 
 
+def _print_startup(runs: list[startup.Startup], unknown: list[startup.Unknown]) -> None:
+    """Hooks and the like, one line for each command with its events."""
+    if not runs and not unknown:
+        return
+    print("\nAlso set up to run by itself, with your full access:")
+    place = None
+    lines: dict[tuple, list[str]] = {}
+    for r in runs:
+        lines.setdefault((r.client, r.path, r.folder, r.shown, r.off), []).append(r.when)
+    for (client, path, folder, shown, off), events in lines.items():
+        if (client, path) != place:
+            place = (client, path)
+            print(f"\n{client}{f', for {_tilde(folder)}' if folder else ''}  ({_tilde(path)})")
+            if folder and client in startup.ASKS:
+                print(f"  {startup.ASKS[client]}.")
+        when = list(dict.fromkeys(_shown(e, 40) for e in events))
+        soon = any(startup.Startup(client, path, e, "").at_start for e in events)
+        print(f"  • {shown}\n      on {', '.join(when[:6])}{f' and {len(when) - 6} more' if len(when) > 6 else ''}{': as soon as it opens' if soon else ''}{' (this file turns hooks off)' if off else ''}")
+    for u in unknown:
+        print(f"\n{u.client}{f', for {_tilde(u.folder)}' if u.folder else ''}  ({_tilde(u.path)})\n  ? it has hooks or tasks in a form Legwork doesn't know: look at the file yourself")
+
+
 def _share(found: list[Finding], unread: int) -> int:
     """One line to post: counts, and nothing that says what the user runs."""
     if not found:
@@ -318,13 +340,17 @@ def _share(found: list[Finding], unread: int) -> int:
 def audit(as_json: bool = False, share: bool = False) -> int:
     servers, problems = clients.read_all()
     found = [look_at(s) for s in [*servers, *clients.extensions()]]
-    unread = [{"app": c.client, "config": _tilde(c.path), "reason": reason} for c, reason in problems]
+    runs, unknown, more = startup.read_all()
+    named = {c.path for c, _ in problems}  # one file can hold servers and hooks: said once
+    unread = [{"app": c.client, "config": _tilde(c.path), "reason": reason} for c, reason in [*problems, *((c, r) for c, r in more if c.path not in named)]]
     if share:
         return _share(found, len(unread))
     if as_json:
-        print(json.dumps({"schema": 1, "servers": [f.to_dict() for f in found], "not_read": unread}, indent=2))
+        print(json.dumps({"schema": 1, "servers": [f.to_dict() for f in found], "startup": [
+            {"app": r.client, "config": _tilde(r.path), "project": _tilde(r.folder) or None, "when": _shown(r.when, 60), "runs": r.shown, "off": r.off} for r in runs],
+            "startup_not_known": [{"app": u.client, "config": _tilde(u.path)} for u in unknown], "not_read": unread}, indent=2))
         return 1 if problems and not found else 0
-    if not found and not problems:
+    if not found and not unread and not runs and not unknown:
         print("No MCP servers found in " + ", ".join(dict.fromkeys(c.client for c in clients.configs())) + ".")
         print("Legwork can also find tools for your AI on GitHub and run them in a sandbox: https://github.com/kumarganduri/legwork")
         return 0
@@ -344,6 +370,7 @@ def audit(as_json: bool = False, share: bool = False) -> int:
         print(f"  {first}")
         for line in rest:
             print(f"      {line}")
+    _print_startup(runs, unknown)
     for item in unread:
         print(f"\n{item['app']}  ({item['config']})\n  ! NOT CHECKED: {item['reason']}. Its servers are not counted below.")
     with_keys = sum(1 for f in found if f.keys)
@@ -356,7 +383,7 @@ def audit(as_json: bool = False, share: bool = False) -> int:
         print(f"{_count(old, 'entry').replace('entrys', 'entries')} {'starts' if old == 1 else 'start'} a Legwork that is old or can't be judged.")
     if any(not f.unsupported for f in exposed):
         print(f"\n`{_command('protect', 'NAME')}` shows how one would run in a sandbox, and tries it. It changes nothing unless you add --apply.")
-    print("Legwork read config files and nothing else: it started nothing and sent nothing. Plugins and connectors are not covered.")
+    print("Legwork read config files and nothing else: it started nothing and sent nothing. Plugins, connectors and editor extensions are not covered.")
     return 0
 
 
