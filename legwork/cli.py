@@ -465,6 +465,10 @@ def cmd_clean(repo: str | None, everything: bool, dry_run: bool) -> int:
     targets = local_store.cleanup_targets(ref, everything=everything) if server is None else []
     if ref is None:
         targets += registry_store.cleanup_targets(server, everything=everything)
+    if repo is None:
+        from legwork import guard
+
+        targets += guard.cleanup_targets()
     if not targets:
         print("Nothing to clean.")
         return 0

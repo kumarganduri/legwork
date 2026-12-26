@@ -786,6 +786,22 @@ def remembered(folder: Path | None, now: dict) -> dict | None:
     return kept.get("before") if kept.get("after") == now else None
 
 
+def cleanup_targets() -> list[Path]:
+    """What `legwork clean` removes of the servers `protect` installed: every
+    build but the one that starts, and what an interrupted install left. Never
+    `work`, with what a server saved, and not with --all either: the config
+    still names the server, and nothing would bring its files back."""
+    targets: list[Path] = []
+    for folder in sorted((legwork_home() / "protected").glob("*")):
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        with _only_one(folder):  # not while one is being installed
+            build = read_state(folder).get("build")
+            targets += sorted(b for b in (folder / "builds").glob("*") if b.name != build and not b.is_symlink())
+            targets += sorted(c for c in folder.glob("cache-*") if not c.is_symlink())
+    return targets
+
+
 def forget(folder: Path) -> None:
     (folder / "entry.json").unlink(missing_ok=True)
 
