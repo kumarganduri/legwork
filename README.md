@@ -75,8 +75,8 @@ what it would reach. For the `files` server above (part of the output):
 - **Its package is installed without your keys and with install scripts
   off**, then scanned before any of its code has run.
 - **It gets only what its config entry shows it needs:** the folders it names,
-  read-only, and its own settings. An entry that holds a key also gets the
-  internet, unless you add `--no-net`. A config that came with a project you
+  read-only, and its own settings. An entry that holds a key or names an
+  address also gets the internet, unless you add `--no-net`. A config that came with a project you
   cloned gets nothing outside the project, and no internet, until you say so.
 - **It is started and asked for its tools before your config changes.** If
   that fails, nothing is changed. A tool can still need more once you use it:
@@ -97,7 +97,8 @@ Claude Desktop or Claude Code before you use `--apply` on its config: both
 write that file themselves.
 
 It works with servers started by `npx`, `uvx`, `uv run`, `node`, `python` or a
-program of their own. Servers in Docker and on the internet are left alone.
+program of their own. Servers in Docker and on the internet are left alone, and
+so are ones that open a browser or control your whole computer.
 
 ## Let your AI find its own tools (hub)
 

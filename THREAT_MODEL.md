@@ -134,7 +134,7 @@ sandbox as a tool Legwork built, with these differences:
 
 | | Its install | While it runs |
 |---|---|---|
-| Your home folder | ✗ | only what the config entry lists: `--allow-read` folders, and `--allow-write` folders, which it can change |
+| Your home folder | ✗ | only what the config entry lists: `--allow-read` folders, and `--allow-write` folders, which it can change. Also, to read, the Node or Python it runs on, if that is in your home folder |
 | The settings and keys in its config entry | ✗ | the ones named with `--env` |
 | The internet, and services on this machine over TCP | the internet, as any install | only with `--allow-net` |
 | Its own code | written here | read-only |
@@ -157,6 +157,9 @@ sandbox as a tool Legwork built, with these differences:
   outside the project and no internet is granted from it unless you add the
   flag, and its settings reach only the server. Legwork's own process never
   sees them under their own names, where one like `PYTHONPATH` would act on it.
+- **A Node that a config names is never started outside the sandbox.** Legwork
+  reads the file to see that it is one. To find Node itself it starts the one
+  on your own `PATH`, and refuses that too if it is inside the project.
 - **`legwork audit` reports what a config says.** It lists Claude Desktop's
   extensions but can't protect them, it can't see plugins and connectors, and
   it reads the project configs of the folder it is run in only.
