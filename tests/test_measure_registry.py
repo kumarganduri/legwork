@@ -727,6 +727,35 @@ def test_exercise_a_real_server_in_the_sandbox_counts_its_network_attempts(tmp_p
     assert measure.classify(result) == measure.PARTLY
 
 
+@pytest.mark.skipif(not _can_exercise() or sys.platform != "darwin", reason="reads the macOS sandbox log")
+def test_a_late_log_loses_no_attempt(tmp_path, monkeypatch):
+    """Intel runners delivered the log's lines more than two seconds late, and
+    a server that had tried the network was counted as one that never did."""
+    import threading
+
+    monkeypatch.delenv(denials.RECORD_ENV, raising=False)
+    monkeypatch.setattr(measure, "_mac_network", None)
+    handle = measure.MacNetwork._handle
+    monkeypatch.setattr(measure.MacNetwork, "_handle", lambda self, line: threading.Timer(3, handle, (self, line)).start())
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "server.py").write_text(SERVER)
+    python = shutil.which("python3", path=sandbox_runner.MINIMAL_PATH)
+    server = measure.Server([python, str(app / "server.py")], app, sandbox_runner.MINIMAL_PATH, tmp_path / "trace")
+    try:
+        assert measure.call_tool(server, "online", {"path": str(app / "server.py")}) == "result"
+        assert [what for _, what in measure.attempts_seen(tmp_path, [server.pid])] == ["*:443"]
+    finally:
+        server.close()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="reads the macOS sandbox log")
+def test_a_log_that_never_arrives_is_an_error_and_not_a_count_of_zero(monkeypatch):
+    monkeypatch.setattr(measure.denials.Watcher, "start", lambda self: None)
+    with pytest.raises(RuntimeError, match="showed nothing"):
+        measure.MacNetwork().catch_up(timeout=0.5)
+
+
 def test_a_servers_own_request_is_not_taken_for_a_reply(tmp_path):
     """A server may ask the client something (roots/list, ping) with an id
     equal to the one we are waiting on; that is not our answer."""

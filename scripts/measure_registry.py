@@ -800,9 +800,13 @@ def trace_attempts(traces: Path) -> list[tuple[float, str]]:
 
 # macOS has no strace. Its sandbox logs each connection it refuses, and
 # Legwork's hub already reads that log (legwork/denials.py). The log gives a
-# port but no address, and its lines arrive up to about 1.5 s late, so each
-# attempt is kept with the kernel's own time for it, not the arrival time.
-MAC_LOG_SETTLE_SECONDS = 2.0
+# port but no address, and its lines arrive late: usually within 1.5 s, on a
+# busy machine much later. So each attempt is kept with the kernel's own time
+# for it, and nothing is counted until an attempt of our own, made afterwards,
+# has come through the log. A fixed wait of 2 s missed attempts on Intel
+# runners, and a missed one reads as "never tried the network" (2026-12-26).
+MAC_LOG_WAIT_SECONDS = 60.0
+_OWN_ATTEMPT = '(version 1)(allow default)(deny network-outbound)'
 
 
 class MacNetwork(denials.Watcher):
@@ -830,6 +834,28 @@ class MacNetwork(denials.Watcher):
         with self._lock:
             self._attempts += [(when, root, clip(what, 80))] * int(match["repeat"] or 1)
 
+    def catch_up(self, timeout: float = MAC_LOG_WAIT_SECONDS) -> None:
+        """Return once the log has shown everything up to now. Raises when it
+        doesn't: a count from a log that isn't arriving would be a guess."""
+        deadline = time.monotonic() + timeout
+        while True:
+            # Waits for our word, so that it is watched before it is refused.
+            own = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", _OWN_ATTEMPT, "/bin/sh", "-c", "read go; exec /usr/bin/nc -z -w 1 127.0.0.1 9"],
+                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd="/")
+            self.watch(own.pid)
+            try:
+                own.communicate(b"go\n", timeout=10)
+                again = time.monotonic() + 5  # the log may not have been listening yet: then this one never comes
+                while time.monotonic() < min(again, deadline):
+                    if self.attempts([own.pid]):
+                        return
+                    time.sleep(0.05)
+            finally:
+                own.kill()
+                self.done(own.pid)
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"the macOS sandbox log showed nothing for {timeout:.0f} s, so network attempts can't be counted")
+
     def attempts(self, pids: list[int]) -> list[tuple[float, str]]:
         with self._lock:
             return sorted((when, what) for when, root, what in self._attempts if root in pids)
@@ -847,6 +873,7 @@ def mac_network() -> MacNetwork:
         _mac_network = MacNetwork()
         _mac_network.start()
         atexit.register(_mac_network.close)  # `log stream` is its own session and would outlive us
+        _mac_network.catch_up()  # listening before the first server starts
     return _mac_network
 
 
@@ -896,7 +923,7 @@ def attempts_seen(traces: Path, pids: list[int]) -> list[tuple[float, str]]:
     """Every network attempt by the servers started for one package."""
     if platform.system() != "Darwin":
         return trace_attempts(traces)
-    time.sleep(MAC_LOG_SETTLE_SECONDS)  # the log's last lines are still arriving
+    mac_network().catch_up()
     return mac_network().attempts(pids)
 
 
