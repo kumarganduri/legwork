@@ -56,11 +56,12 @@ from legwork import (
     sandbox_runner,
     seccomp_notify,
 )
-from legwork.mcp_stdio import MCPClientError, StdioMCPClient
+from legwork.mcp_stdio import META, MODERN_VERSION, UNSUPPORTED_VERSION, MCPClientError, StdioMCPClient
 from legwork.registry import RegistryRef
 from legwork.repo_fetcher import InvalidRepoURLError, parse_repo_url
 
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
+_SUBSCRIPTION = META + "subscriptionId"
 # How long install_tool / install_status wait for a running install before
 # answering "still installing". Long enough that a cached install usually
 # finishes within one call (Claude Desktop polled four times in 13s at 20s
@@ -300,6 +301,9 @@ class Hub:
         self.outputs_dir = outputs_dir  # where files tools make are copied; None: not copied
         self.limit_net = allow_net
         self._write = write or _write_stdout
+        self._modern = False  # the client speaks MCP 2026-07-28: no handshake, and it asks for what it wants to hear
+        self._listeners: list = []  # ids of its open subscriptions/listen requests
+        self._listeners_lock = threading.Lock()
         self._serve_command = serve_command or _default_serve_command
         self.installed: dict[str, Installed] = {}
         self.jobs: dict[str, Job] = {}
@@ -998,7 +1002,42 @@ class Hub:
     # --- MCP protocol ---------------------------------------------------------
 
     def _notify(self, method: str) -> None:
-        self._write({"jsonrpc": "2.0", "method": method})
+        """Tell the client its tool list changed: a client that shook hands
+        always, a modern one (2026-07-28) only where it asked to hear."""
+        if not self._modern:
+            self._write({"jsonrpc": "2.0", "method": method})
+        with self._listeners_lock:
+            for listener in self._listeners:
+                self._write({"jsonrpc": "2.0", "method": method, "params": {"_meta": {_SUBSCRIPTION: listener}}})
+
+    def _modern_request(self, method: str, msg_id, params: dict, version: object) -> dict | None:
+        """One request of MCP 2026-07-28: it names its own version, there is no
+        handshake, and the result says that it is complete."""
+        if version != MODERN_VERSION:
+            return {"jsonrpc": "2.0", "id": msg_id, "error": {
+                "code": UNSUPPORTED_VERSION, "message": "Unsupported protocol version",
+                "data": {"supported": [MODERN_VERSION, *SUPPORTED_PROTOCOLS], "requested": str(version)[:40]}}}
+        self._modern = True
+        if method == "subscriptions/listen":
+            asked = params.get("notifications")
+            tools = isinstance(asked, dict) and asked.get("toolsListChanged") is True
+            with self._listeners_lock:  # acknowledged before anything else is sent for it
+                self._write({"jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged", "params": {
+                    "_meta": {_SUBSCRIPTION: msg_id}, "notifications": {"toolsListChanged": True} if tools else {}}})
+                if tools and msg_id not in self._listeners:
+                    self._listeners.append(msg_id)
+            return None  # answered when the client cancels it or the hub ends
+        if method == "server/discover":
+            result = {"supportedVersions": [MODERN_VERSION, *SUPPORTED_PROTOCOLS], "capabilities": {"tools": {"listChanged": True}},
+                      "instructions": INSTRUCTIONS}
+        elif method in ("tools/list", "tools/call"):
+            result = self._dispatch(method, params)
+        else:
+            raise _MethodNotFound
+        if method != "tools/call":
+            result = {**result, "ttlMs": 0, "cacheScope": "private"}  # installs change the list
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {
+            **result, "resultType": "complete", "_meta": {META + "serverInfo": {"name": "legwork", "version": _version()}}}}
 
     def handle(self, message) -> dict | None:
         # A batch array or a bare value got no reply at all (fresh QA, 2026-10-03).
@@ -1006,10 +1045,16 @@ class Hub:
             return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request: expected one JSON-RPC object"}}
         method, msg_id, params = message.get("method"), message.get("id"), message.get("params") or {}
         if msg_id is None:
+            if method == "notifications/cancelled" and isinstance(params, dict):
+                with self._listeners_lock:
+                    self._listeners = [i for i in self._listeners if i != params.get("requestId")]
             return None  # a notification: nothing to answer
         if not isinstance(method, str) or not isinstance(params, dict):
             return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "invalid params: expected a method name and an object of params"}}
+        meta = params.get("_meta")
         try:
+            if isinstance(meta, dict) and META + "protocolVersion" in meta:
+                return self._modern_request(method, msg_id, params, meta[META + "protocolVersion"])
             result = self._dispatch(method, params)
         except _MethodNotFound:
             return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": f"unknown method {method}"}}
@@ -1017,6 +1062,7 @@ class Hub:
 
     def _dispatch(self, method: str, params: dict) -> dict:
         if method == "initialize":
+            self._modern = False
             asked = params.get("protocolVersion")
             return {
                 "protocolVersion": asked if asked in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[0],
