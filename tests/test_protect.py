@@ -607,6 +607,20 @@ def test_an_install_is_kept_until_an_update_is_asked_for(home, npm):
     assert guard.folder_for("t", plan) != guard.folder_for("s", plan)
 
 
+def test_clean_removes_old_installs_and_never_what_a_server_saved(home, npm, capsys):
+    plan = understand("npx", ["pkg"])
+    _, work, _ = guard.prepare("s", plan)
+    write(work / "memory.jsonl", "kept")
+    _, _, state = guard.prepare("s", plan, update=True)
+    folder = guard.folder_for("s", plan)
+    write(folder / "cache-left/x", "")
+    assert len(list((folder / "builds").iterdir())) == 2
+    assert cli.main(["clean", "--dry-run"]) == 0 and len(list((folder / "builds").iterdir())) == 2
+    assert cli.main(["clean", "--all"]) == 0
+    assert [b.name for b in (folder / "builds").iterdir()] == [state["build"]] and not (folder / "cache-left").exists()
+    assert (work / "memory.jsonl").read_text() == "kept" and guard.prepare("s", plan)[2] == state
+
+
 def test_a_package_the_scan_blocks_is_removed_and_the_one_in_use_stays(home, npm):
     plan = understand("npx", ["pkg"])
     _, _, state = guard.prepare("s", plan)
