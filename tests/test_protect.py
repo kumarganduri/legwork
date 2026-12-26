@@ -896,6 +896,25 @@ def test_protect_needs_one_name_or_all(home, capsys):
     assert cli.main(["run"]) == 1 and "after --" in capsys.readouterr().err
 
 
+def test_the_line_to_share_holds_counts_and_nothing_else(home, capsys):
+    write(home / ".cursor/mcp.json", {"mcpServers": {
+        "secret-project": {"command": "npx", "args": ["my-private-package"], "env": {"API_KEY": SECRET}},
+        "b": {"command": "npx", "args": ["p@1.0.0"]}, "c": {"command": "docker"}, "d": {"url": "https://x"}}})
+    assert cli.main(["audit", "--share"]) == 0
+    assert capsys.readouterr().out == ("My MCP servers: 2 of 4 run with full access to my computer, 1 has no fixed version, 1 has a key in plain text. "
+                                       "Yours: uvx legwork-mcp@latest audit\n")
+
+
+def test_a_server_that_fails_can_be_reported_by_its_package_only(home, npm, monkeypatch, capsys):
+    monkeypatch.setattr(guard, "try_out", lambda command, env: guard.Trial(error=f"boom {SECRET}"))
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    write(home / ".cursor/mcp.json", {"mcpServers": {"mine": {"command": "npx", "args": ["pkg", SECRET]}}})
+    assert protect.protect("mine", None, protect.Choices(), ["legwork"]) == 1
+    out = capsys.readouterr().out
+    link = next(line for line in out.splitlines() if "issues/new" in line)
+    assert link.strip() == "https://github.com/kumarganduri/legwork/issues/new?title=protect%3A%20pkg%20doesn%27t%20start" and SECRET not in out
+
+
 def test_the_audit_s_commands_can_be_pasted(home, capsys, monkeypatch):
     for folder in (".cursor/mcp.json", ".gemini/settings.json"):
         write(home / folder, {"mcpServers": {"files": {"command": "npx", "args": ["a"]}}})

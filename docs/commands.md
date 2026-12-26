@@ -10,7 +10,7 @@ With `uvx`, write `uvx legwork-mcp@latest` where this page says `legwork`.
 | `legwork serve owner/repo` | Run the built wrapper as an MCP server over stdio. Needs no model key. `--allow-read PATH`, `--allow-net` grant access ([permissions](how-it-works.md#permissions-locked-down-unless-you-say-so)) |
 | `legwork contribute owner/repo [--out DIR]` | Write the build as a public-cache entry, ready for a PR ([how](build.md#contributing-a-wrapper)) |
 | `legwork scan owner/repo [--commit SHA] [--json]` | What the pre-install scan finds in a repo, as a receipt: the commit, the files analysed and skipped, and each file and pattern found. Installs and runs nothing, and needs no model key. Exits 3 if an install would be blocked, 1 if the scan couldn't complete |
-| `legwork audit [--json]` | What every MCP server set up in your AI apps can reach, whether its version is fixed, and which keys are in plain text. Reads config files only |
+| `legwork audit [--json] [--share]` | What every MCP server set up in your AI apps can reach, whether its version is fixed, and which keys are in plain text. Reads config files only |
 | `legwork protect NAME [--apply]` | Move one of those servers into the sandbox: installs, scans and tries it, and shows the change. `--apply` makes it, except in a config in TOML (Codex) or with comments: then it prints what to change by hand. `--all`, `--app APP`, `--update`, `--allow-read PATH`, `--allow-write PATH`, `--allow-net`, `--no-net`, `--install-scripts` |
 | `legwork unprotect NAME [--apply]` | Put the entry back as it was |
 | `legwork run [--name NAME] [--using PATH] [--allow-read PATH] [--allow-write PATH] [--allow-net] [--env NAME] -- COMMAND` | Start any local MCP server in the sandbox: what `protect` writes in the config |

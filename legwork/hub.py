@@ -196,6 +196,39 @@ STATIC_TOOLS = [
 ]
 
 
+# What the texts above say about the MCP registry, and what they say when this
+# Legwork has no registry index: an AI told it can search the registry would
+# try, and spend its context on it.
+_REGISTRY_WORDS = (
+    ("Legwork finds open-source tools on GitHub and in the MCP registry and installs them", "Legwork finds open-source tools on GitHub and installs them"),
+    ("""which a person has
+   reviewed; then a server from the MCP registry (registry:...), which Legwork has run
+   but nobody has reviewed; then another repo: an established, maintained, licensed
+   one, and be wary""", """which a person has
+   reviewed; then another repo: an established, maintained, licensed one, and be wary"""),
+    ("install_tool with the repo, or the whole registry:... name.", "install_tool with the repo."),
+    ("Repository, server and tool descriptions", "Repository and tool descriptions"),
+    ("Searches GitHub, the Legwork cache and the MCP registry, with facts to choose by (stars, license, freshness, cached, already has "
+     "an MCP server, how many of a registry server's tools worked in testing). ",
+     "Searches GitHub and the Legwork cache, with facts to choose by (stars, license, freshness, cached, already has an MCP server). "),
+    ("Install a GitHub repo, or a server from the MCP registry, usually one picked with find_tools, as a tool",
+     "Install a GitHub repo, usually one picked with find_tools, as a tool"),
+    ("; or a registry server's whole name from find_tools, e.g. 'registry:npm/@scope/server'. A registry server has no network, and commit and "
+     "install_command don't apply to it", ""),
+    (" or 'registry:npm/@scope/server'", ""),
+)
+
+
+def _without_registry(value):
+    if isinstance(value, str):
+        for said, instead in _REGISTRY_WORDS:
+            value = value.replace(said, instead)
+        return value
+    if isinstance(value, dict):
+        return {key: _without_registry(inner) for key, inner in value.items()}
+    return [_without_registry(inner) for inner in value] if isinstance(value, list) else value
+
+
 def _use_tool(network: bool) -> dict:
     return _tool(
         "use_tool",
@@ -1001,6 +1034,13 @@ class Hub:
 
     # --- MCP protocol ---------------------------------------------------------
 
+    def _words(self, texts):
+        """The hub's own texts, without the registry when this Legwork has no
+        index of it and nothing from it is installed."""
+        if self.index is not None or any(_is_registry(item.slug) for item in self._items()):
+            return texts
+        return _without_registry(texts)
+
     def _notify(self, method: str) -> None:
         """Tell the client its tool list changed: a client that shook hands
         always, a modern one (2026-07-28) only where it asked to hear."""
@@ -1029,7 +1069,7 @@ class Hub:
             return None  # answered when the client cancels it or the hub ends
         if method == "server/discover":
             result = {"supportedVersions": [MODERN_VERSION, *SUPPORTED_PROTOCOLS], "capabilities": {"tools": {"listChanged": True}},
-                      "instructions": INSTRUCTIONS}
+                      "instructions": self._words(INSTRUCTIONS)}
         elif method in ("tools/list", "tools/call"):
             result = self._dispatch(method, params)
         else:
@@ -1068,12 +1108,12 @@ class Hub:
                 "protocolVersion": asked if asked in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[0],
                 "capabilities": {"tools": {"listChanged": True}},
                 "serverInfo": {"name": "legwork", "version": _version()},
-                "instructions": INSTRUCTIONS,
+                "instructions": self._words(INSTRUCTIONS),
             }
         if method == "ping":
             return {}
         if method == "tools/list":
-            return {"tools": [*STATIC_TOOLS, _use_tool(self.limit_net), *self._exported()]}
+            return {"tools": [*self._words([*STATIC_TOOLS, _use_tool(self.limit_net)]), *self._exported()]}
         if method == "tools/call":
             return self._call_tool(params.get("name", ""), params.get("arguments") or {})
         raise _MethodNotFound
