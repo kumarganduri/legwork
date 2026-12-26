@@ -71,6 +71,11 @@ class Server:
         return self.keys[-1]
 
     @property
+    def off(self) -> bool:
+        """Switched off in its config, so its app doesn't start it."""
+        return self.entry.get("disabled") is True or self.entry.get("enabled") is False
+
+    @property
     def project(self) -> Path | None:
         """Everything that came with a shared config: its repository, or its
         folder. A folder that is all of the home folder is not one project."""
@@ -99,17 +104,21 @@ class Server:
 def configs(cwd: Path | None = None) -> list[Config]:
     """Every config file Legwork knows how to read, whether or not it exists."""
     home = Path.home()
-    support = home / ("Library/Application Support" if platform.system() == "Darwin" else ".config")
+    # The variables these apps move their own folders by.
+    settings = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    support = home / "Library/Application Support" if platform.system() == "Darwin" else settings
+    claude, codex = os.environ.get("CLAUDE_CONFIG_DIR"), Path(os.environ.get("CODEX_HOME") or home / ".codex")
     found = [
         Config(CLAUDE_DESKTOP, support / "Claude/claude_desktop_config.json"),
-        Config(CLAUDE_CODE, home / ".claude.json"),
+        Config(CLAUDE_CODE, (Path(claude) if claude else home) / ".claude.json"),
         Config("Cursor", home / ".cursor/mcp.json"),
         Config("VS Code", support / "Code/User/mcp.json", ("servers",)),
         Config("Windsurf", home / ".codeium/windsurf/mcp_config.json"),
+        Config("Devin", settings / "devin/mcp_config.json"),  # Windsurf's name since 2026
         Config("Gemini CLI", home / ".gemini/settings.json"),
-        Config("Codex", home / ".codex/config.toml", ("mcp_servers",)),
-        Config("opencode", home / ".config/opencode/opencode.json", ("mcp",)),
-        Config("opencode", home / ".config/opencode/opencode.jsonc", ("mcp",)),
+        Config("Codex", codex / "config.toml", ("mcp_servers",)),
+        Config("opencode", settings / "opencode/opencode.json", ("mcp",)),
+        Config("opencode", settings / "opencode/opencode.jsonc", ("mcp",)),
     ]
     here = (cwd or Path.cwd()).resolve()
     if here != home.resolve():  # ~/.cursor/mcp.json is already above
@@ -117,6 +126,12 @@ def configs(cwd: Path | None = None) -> list[Config]:
             Config(CLAUDE_CODE, here / ".mcp.json", project=True),
             Config("Cursor", here / ".cursor/mcp.json", project=True),
             Config("VS Code", here / ".vscode/mcp.json", ("servers",), project=True),
+            Config("Gemini CLI", here / ".gemini/settings.json", project=True),
+            Config("Codex", here / ".codex/config.toml", ("mcp_servers",), project=True),
+            Config("Devin", here / ".devin/mcp_config.json", project=True),
+            Config("Devin", here / ".devin/mcp_config.local.json", project=True),
+            *(Config("opencode", here / name, ("mcp",), project=True)
+              for name in ("opencode.json", "opencode.jsonc", ".opencode/opencode.json", ".opencode/opencode.jsonc")),
         ]
     return found
 
@@ -205,14 +220,22 @@ def _server(client: str, path: Path, keys: tuple[str, ...], entry: object, folde
     )
 
 
+def _is_table(value: object) -> bool:
+    """A table of servers, and not one server that is named `servers`."""
+    return isinstance(value, dict) and not any(isinstance(value.get(key), (str, list)) for key in ("command", "url", "type"))
+
+
 def _tables(config: Config, data: dict) -> Iterator[tuple[tuple[str, ...], object, str]]:
     """(keys to a table of servers, the table, the project it is for)."""
     value: object = data
     for key in config.keys:
         value = value.get(key) if isinstance(value, dict) else None
     folder = config.path.parent  # an app starts a project's server in the project, not in its .cursor folder
-    folder = folder.parent if folder.name in (".cursor", ".vscode") else folder
-    yield config.keys, value, str(folder) if config.project else ""
+    folder = folder.parent if folder.name in (".cursor", ".vscode", ".gemini", ".codex", ".devin", ".opencode") else folder
+    keys = config.keys
+    if config.client == "opencode" and isinstance(value, dict) and _is_table(value.get("servers")):
+        keys, value = (*keys, "servers"), value["servers"]  # since opencode 2; before it, servers were in `mcp` itself
+    yield keys, value, str(folder) if config.project else ""
     projects = data.get("projects") if config.client == CLAUDE_CODE else None
     if isinstance(projects, dict):
         for folder, settings in projects.items():

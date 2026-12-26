@@ -22,7 +22,7 @@ from pathlib import Path
 from legwork import clients, guard, sandbox_runner
 from legwork.guard import GuardError, Grants, _shown
 
-FULL_ACCESS, SANDBOXED, CONTAINER, REMOTE, LEGWORK = "full access", "sandboxed", "container", "remote", "legwork"
+FULL_ACCESS, SANDBOXED, CONTAINER, REMOTE, LEGWORK, OFF = "full access", "sandboxed", "container", "remote", "legwork", "off"
 
 
 # --- what each server is -----------------------------------------------------------------------
@@ -134,6 +134,8 @@ def _look_at(server: clients.Server) -> Finding:
     if server.extension:
         ours = server.entry.get("name") == "legwork" and "kumarganduri/legwork" in str(server.entry.get("repository"))
         return Finding(server, LEGWORK) if ours else Finding(server, FULL_ACCESS, unsupported="it is an extension, which Claude Desktop starts itself")
+    if server.off:
+        return Finding(server, OFF, keys=keys)
     if server.remote:
         return Finding(server, REMOTE, keys=keys)
     role, _ = legwork_role(server)
@@ -192,6 +194,8 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
                 lines.append(f"gets from your own environment: {_shown(', '.join(others), 300)}")
     elif finding.access == LEGWORK:
         lines.append(f"✓ {name}: Legwork itself, which runs the tools it installs in a sandbox")
+    elif finding.access == OFF:
+        lines.append(f"– {name}: switched off in its config")
     elif finding.access == CONTAINER:
         lines.append(f"– {name}: in a container; what it reaches is set by its own options")
     else:
@@ -364,6 +368,8 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     try:
         if server.remote:
             raise GuardError("it runs on another computer, so there is nothing here to put in a sandbox")
+        if finding.access == OFF:
+            raise GuardError("it is switched off in its config; switch it on first")
         if finding.access == LEGWORK:
             raise GuardError("it is Legwork, which sandboxes the tools it installs")
         if "envFile" in server.entry:
