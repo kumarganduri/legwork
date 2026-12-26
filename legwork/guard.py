@@ -179,7 +179,7 @@ def _whole(args: Iterable[str], cwd: Path) -> tuple[str, ...]:
         option, equals, value = arg.partition("=") if arg.startswith("-") else ("", "", arg)
         relative = value in (".", "..") or value.startswith(("./", "../"))
         if value.startswith("~/"):  # the server's own ~ is another folder now
-            value = str(Path(value).expanduser())
+            value = str(Path.home() / value[2:])
         if relative or value.startswith("/"):
             path = cwd / value
             with contextlib.suppress(OSError):  # a name too long to be a path
@@ -233,6 +233,8 @@ def _uv(args: list[str], cwd: Path) -> Plan:
                           {"--directory": "folder", "--project": "folder", "--with": "with", "--python": "python", "-p": "python"}, "uv run")
     if not rest:
         raise GuardError("the command starts nothing")
+    if (more["with"] or more["python"]) and (options["folder"] or more["folder"]):
+        raise GuardError("it adds packages or names a Python for a project's own environment, which Legwork can't keep; put them in the project instead")
     if more["with"] and not options["folder"] and not more["folder"]:
         # `uv run --with X X-command` in no project is what uvx does.
         wanted = [p for value in more["with"] for p in value.split(",")]
@@ -261,7 +263,10 @@ _INTERPRETER = re.compile(r"(node|nodejs|python(\d(\.\d+)?)?)")
 
 
 def _program(command: str, args: list[str], cwd: Path, using: str = "") -> Plan:
-    given = Path(command).expanduser()
+    try:
+        given = Path(command).expanduser()
+    except RuntimeError:  # ~someone, who doesn't exist
+        raise GuardError(f"{_label(Path(command).name, 'its program')} was not found on this computer") from None
     if using:
         # Named when the entry was written. Looking elsewhere now could start
         # a program that came with a project, outside the sandbox if it is Node.
@@ -292,17 +297,35 @@ def _program(command: str, args: list[str], cwd: Path, using: str = "") -> Plan:
     return Plan(PROGRAM, program=(found, *whole), args=tuple(whole), code=code)
 
 
+def split(words: list[str]) -> list[str]:
+    """The words of a command, also when an entry has the whole line in one
+    field. Everything that looks at a command looks at these."""
+    command, *args = words
+    if " " not in command.strip() or _exists(command):
+        return words
+    try:
+        first = shlex.split(command)
+    except ValueError:
+        first = []
+    if not first:
+        raise GuardError("its command is a line Legwork can't read")
+    return first + args
+
+
+def _exists(text: str) -> bool:
+    """Whether `text` is a path that is there. It can be a whole line, or
+    name a user who doesn't exist, and then the system raises instead."""
+    try:
+        return Path(text).expanduser().exists()
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def understand(command: str, args: Iterable[str], cwd: Path | None = None, using: str = "") -> Plan:
     """What a server's command starts. `using` is the Node or the program
     `locate` found for it. Raises GuardError when Legwork can't keep its
     meaning in the sandbox."""
-    args, cwd = list(args), cwd or Path.cwd()
-    if " " in command.strip() and not Path(command).expanduser().exists():  # the whole line in one field
-        try:
-            command, *more = shlex.split(command)
-        except ValueError:
-            raise GuardError("its command is a line Legwork can't read") from None
-        args = more + args
+    (command, *args), cwd = split([command, *args]), cwd or Path.cwd()
     name = Path(command).name
     if name in ("npx", "bunx"):
         return _npx(args, cwd, using)
@@ -338,7 +361,7 @@ def locate(server: clients.Server, command: str, plan: Plan) -> str:
     one, or none."""
     if plan.kind == PYPI or plan.project is not None:
         return ""
-    if server.shared and _is_node(Path(command), plan):
+    if server.shared and _is_node(Path(plan.program[0] if plan.program else command), plan):
         # Legwork asks Node where it is, outside the sandbox, so a project's
         # config doesn't choose which one.
         found = shutil.which("node")
@@ -346,7 +369,7 @@ def locate(server: clients.Server, command: str, plan: Plan) -> str:
             raise GuardError("the Node on your PATH is in this project; put one installed on this computer first")
         if not found:  # never the one the entry names: that is the project's choice
             raise GuardError("it needs Node, and there is none on your PATH; install Node, then run this again")
-        return found
+        return found if _is_node_program(found) else _asked(found)
     path = None if server.shared else server.settings.get("PATH") or None
     if plan.kind == PROGRAM:
         found = plan.program[0] if "/" in command else shutil.which(command, path=path) or plan.program[0]
@@ -357,7 +380,32 @@ def locate(server: clients.Server, command: str, plan: Plan) -> str:
     if not found:
         return ""
     whole = Path(os.path.abspath(Path(found).expanduser()))
+    if _is_node(whole, plan) and not _is_node_program(str(whole)):
+        return _asked(str(whole))  # a version manager's launcher, in the user's own config
     return str(whole.resolve() if "fnm_multishells" in str(whole) else whole)  # fnm makes a new folder for each terminal
+
+
+def _asked(launcher: str) -> str:
+    try:
+        return registry_store.find_node(launcher).program
+    except registry_store.StoreError as exc:
+        raise GuardError(str(exc)) from exc
+
+
+_PROGRAM_STARTS = (b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+
+def _is_node_program(path: str) -> bool:
+    """`path` leads to a compiled program named node, and not to a script or a
+    version manager's launcher. Read, not started: a config can name any file,
+    and three times a project's own "Node" was run outside the sandbox to ask
+    it where it is (our review, 2026-12-26)."""
+    try:
+        real = Path(path).resolve(strict=True)
+        with open(real, "rb") as f:
+            return real.name in ("node", "nodejs") and f.read(4) in _PROGRAM_STARTS
+    except OSError:
+        return False
 
 
 def _is_node(program: Path, plan: Plan) -> bool:
@@ -524,6 +572,29 @@ def _is_secret(name: str, value: str) -> bool:
 _NAMED_VALUE = re.compile(r"([A-Za-z][A-Za-z0-9_-]{1,50})\s*[:=]\s*([^/].*)", re.DOTALL)
 
 
+_PLAIN_OPTION = re.compile(r"-[A-Za-z]|--[a-z][a-z0-9-]{0,40}")
+
+
+def show_command(words: list[str], plan: Plan) -> str:
+    """A command from a config, for the terminal: what it starts, its options'
+    names and the paths that are there. Every other word could be a key."""
+    shown = [_label(Path(words[0]).name, "its program")]
+    for word in words[1:]:
+        option, equals, value = word.partition("=") if word.startswith("-") else ("", "", word)
+        if option and not _PLAIN_OPTION.fullmatch(option):
+            shown.append("•••")
+            continue
+        known = value in plan.packages or value == plan.binary or package_name(plan.kind, value) in map(lambda p: package_name(plan.kind, p), plan.packages)
+        if known and not _is_secret("", value):
+            value = _shown(value, 100)
+        elif value.startswith(("/", "~/", "./")) and _exists(value):
+            value = _shown(_home_as_tilde(Path(value)), 200)
+        elif value:
+            value = "•••"
+        shown.append(option + equals + value)
+    return " ".join(shown)
+
+
 def hide_values(server: clients.Server, plan: Plan, text: str) -> str:
     """Text a server wrote, without the values its entry gave it: a server
     that fails can print its arguments."""
@@ -533,8 +604,11 @@ def hide_values(server: clients.Server, plan: Plan, text: str) -> str:
         for user, password in re.findall(r"://([^/\s:@]*):([^\s@]+)@", text_with_address):
             short |= {password, urllib.parse.unquote(password), f"{user}:{password}"}
     for arg in plan.args:
-        if not arg.startswith("/"):
-            values |= {arg.partition("=")[2] if arg.startswith("-") else arg}  # an option's own name says nothing
+        if arg.startswith("-"):
+            name, _, value = arg.partition("=")
+            values |= {value} if _PLAIN_OPTION.fullmatch(name) else {arg, arg[2:], value}  # -pSECRET
+        elif not (arg.startswith("/") and _exists(arg)):
+            values |= {arg}
     for value in list(values):
         values |= set(value.split())
     for value in sorted(values | short, key=len, reverse=True):
@@ -596,10 +670,14 @@ def _only_one(folder: Path):
 
 
 def _node(using: str = "") -> registry_store.Runtime:
+    """The Node to start with. One that an entry names is never started to ask
+    about it: it is the program itself, or it is refused."""
     if using and not os.access(using, os.X_OK):
         raise GuardError("the Node it was set up with is gone; run `legwork protect` on this server again")
+    if using and not _is_node_program(using):
+        raise GuardError("the Node it names is a script or a launcher, which Legwork doesn't start; run `legwork protect` on this server again")
     try:
-        return registry_store.find_node(using)
+        return registry_store.node_at(Path(using).resolve(), "") if using else registry_store.find_node()
     except registry_store.StoreError as exc:
         raise GuardError(str(exc)) from exc
 
@@ -832,7 +910,8 @@ def use(folder: Path, state: dict) -> None:
     """Make an install the one that starts, and drop the others. A build a
     running server was started from stays until the next update."""
     before = read_state(folder).get("build")
-    _write_state(folder, state)
+    state.pop("previous", None)
+    _write_state(folder, {**state, "previous": before} if before and before != state["build"] else state)
     (folder / "tried.json").unlink(missing_ok=True)
     for build in (folder / "builds").iterdir():
         if build.name not in (state["build"], before):
@@ -859,7 +938,7 @@ def remembered(folder: Path | None, now: dict) -> dict | None:
 
 def cleanup_targets() -> list[Path]:
     """What `legwork clean` removes of the servers `protect` installed: every
-    build but the one that starts, and what an interrupted install left. Never
+    build but the last two, and what an interrupted install left. Never
     `work`, with what a server saved, and not with --all either: the config
     still names the server, and nothing would bring its files back."""
     targets: list[Path] = []
@@ -867,8 +946,9 @@ def cleanup_targets() -> list[Path]:
         if folder.is_symlink() or not folder.is_dir():
             continue
         with _only_one(folder):  # not while one is being installed
-            build = read_state(folder).get("build")
-            targets += sorted(b for b in (folder / "builds").glob("*") if b.name != build and not b.is_symlink())
+            state = read_state(folder)
+            kept = (state.get("build"), state.get("previous"))  # a running server may have been started from that one
+            targets += sorted(b for b in (folder / "builds").glob("*") if b.name not in kept and not b.is_symlink())
             targets += sorted(c for c in folder.glob("cache-*") if not c.is_symlink())
     return targets
 
@@ -1037,15 +1117,23 @@ def goes_online(tools: list[dict]) -> list[str]:
     return [_shown(t["name"], 40) for t in tools if _ONLINE.search(f"{t['name'].replace('_', ' ')} {t.get('description') or ''}")]
 
 
-def folder_to_change(read: Iterable[Path]) -> str:
-    """The folder to name with --allow-write: one that was granted for
-    reading, or the one a granted file is in. A file alone can't be granted:
-    programs replace files and keep others beside them."""
+def folder_to_change(read: Iterable[Path], plan: Plan) -> str:
+    """The folder to name with --allow-write, ready to paste: one that was
+    granted for reading, or the one a granted file is in. A file alone can't
+    be granted: programs replace files and keep others beside them. Never the
+    server's own code. A folder's name can come from a stranger's project."""
+    own = plan.project or (_project_of(plan.code) if plan.code is not None else None)
     for path in read:
         folder = path if path.is_dir() else path.parent
+        if own is not None and (own.is_relative_to(folder) or folder.is_relative_to(own)):
+            continue
         with contextlib.suppress(sandbox_runner.SandboxGrantError):
             sandbox_runner.check_write_grants([str(folder)])
-            return _home_as_tilde(folder)
+            short = _home_as_tilde(folder)
+            if re.fullmatch(r"[\w./~-]+", short, re.ASCII):
+                return short
+            if _shown(str(folder), 1000) == str(folder):
+                return shlex.quote(str(folder))
     return "FOLDER"
 
 

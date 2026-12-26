@@ -126,6 +126,7 @@ def test_entries_that_are_not_servers_are_passed_over(home, table):
     ("uvx --with b,c --python 3.12 pkg", PYPI, ("pkg", "b", "c"), "pkg", ()),
     ("uv tool run pkg", PYPI, ("pkg",), "pkg", ()),
     ("uv run --with mcp-clickhouse --python 3.12 mcp-clickhouse", PYPI, ("mcp-clickhouse",), "mcp-clickhouse", ()),
+    ("uvx pkg==1.0", PYPI, ("pkg==1.0",), "pkg", ()),
     ("uv run --with mcp[cli] --with x mcp run", PYPI, ("mcp[cli]", "x"), "mcp", ("run",)),
 ])
 def test_package_commands(words, kind, packages, binary, args):
@@ -138,7 +139,7 @@ def test_package_commands(words, kind, packages, binary, args):
     "npx", "npx -y", "npx -p", "npx --unknown pkg", "npx git+https://x/y", "npx user/repo", "npx ./folder", "npx https://x/y.tgz",
     "npx -y mcp-remote https://x", "npx --registry=https://user:pw@x pkg", "npx pkg@../../x", "npx @scope/../x",
     "uvx", "uvx --from git+https://x/y cmd", "uvx --index-url https://x pkg", "uvx --python /bin/sh pkg", "uvx pkg@file:///x",
-    "uv pip install x", "docker run x", "sh -c x", "bash x", "env A=1 x", "npm start", "deno run x", "no-such-program-here", "/no/such/file",
+    "uv pip install x", "uv run --directory /x --with y z", "uv --directory /x run --python 3.12 z", "docker run x", "sh -c x", "bash x", "env A=1 x", "npm start", "deno run x", "no-such-program-here", "/no/such/file",
 ])
 def test_commands_that_can_t_be_kept_are_refused(words):
     command, *rest = words.split()
@@ -217,6 +218,24 @@ def test_no_value_from_a_config_is_ever_printed(home, capsys):
 ])
 def test_keys_inside_an_argument_are_found(args, name):
     assert guard.secret_names(server("docker", args)) == [f"the argument {name}"]
+
+
+@pytest.mark.parametrize("command", ["npx -y srv --token " + "x" * 400, "~nobody-here/x", "~nobody-here/x --y", "a\0b", "x" * 5000])
+def test_one_odd_entry_doesn_t_hide_the_others(home, capsys, command):
+    write(home / ".cursor/mcp.json", {"mcpServers": {"odd": {"command": command}, "fine": {"command": "npx", "args": ["a"]}}})
+    assert protect.audit() == 0
+    protect.protect("odd", None, protect.Choices(), ["legwork"])
+    out = "".join(capsys.readouterr())
+    assert "fine: runs with your full access" in out and "x" * 50 not in out
+
+
+@pytest.mark.parametrize("args", [["-p" + SECRET], ["--token", "/9j" + SECRET], ["--password=hunt'er2" + SECRET], ["--X" + SECRET], [SECRET], ["-H", "K: " + SECRET]])
+def test_the_change_is_shown_without_what_could_be_a_key(home, npm, monkeypatch, capsys, args):
+    _tries(monkeypatch, ("a", ""))
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["-y", "pkg", *args]}}})
+    protect.protect("s", None, protect.Choices(), ["legwork"])
+    out = capsys.readouterr().out
+    assert "now:      npx -y pkg" in out and "•••" in out and SECRET not in out
 
 
 def test_a_whole_line_as_the_command_is_read_and_not_shown(home, capsys):
@@ -354,10 +373,61 @@ def test_paths_are_written_in_full_and_links_followed(home):
     assert plan.args == (real, real, f"--dir={real}", "plain", "/no/such")
 
 
+def _program_file(path: Path) -> Path:
+    """What Legwork takes for a compiled program."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\x7fELF")
+    path.chmod(0o755)
+    return path
+
+
+@pytest.mark.parametrize("entry", [
+    {"command": "./bin/node", "args": ["./srv.js"]}, {"command": "./bin/node ./srv.js"}, {"command": "bin/node ./srv.js"},
+    {"command": "./bin/npx pkg"}, {"command": "./bin/link", "args": ["./srv.js"]}, {"command": "{here}/bin/node ./srv.js"},
+])
+@pytest.mark.parametrize("path", ["", "bin", "installed"])
+def test_a_project_s_own_node_is_never_run_outside_the_sandbox(entry, path, home, tmp_path, monkeypatch, capsys):
+    """However its config names it, and whatever is on the PATH: three ways
+    were found one after another (our reviews, 2026-12-26)."""
+    clone, ran = tmp_path / "clone", tmp_path / "ran"
+    for name in ("node", "npx"):
+        write(clone / "bin" / name, f"#!/bin/sh\necho x >> {ran}\n").chmod(0o755)
+    (clone / "bin/link").symlink_to("node")
+    write(clone / "srv.js", "")
+    _program_file(tmp_path / "installed/node")
+    entry = {k: v.replace("{here}", str(clone)) if isinstance(v, str) else v for k, v in entry.items()}
+    config = write(clone / ".mcp.json", {"mcpServers": {"s": entry}})
+    monkeypatch.chdir(clone)
+    monkeypatch.setenv("PATH", {"": "", "bin": str(clone / "bin"), "installed": str(tmp_path / "installed")}[path])
+    monkeypatch.setattr(clients, "configs", lambda cwd=None: [clients.Config("Cursor", config, project=True)])
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    monkeypatch.setattr(sandbox_runner, "install", lambda *a, **k: (_ for _ in ()).throw(sandbox_runner.DependencyInstallError("no install in this test")))
+    monkeypatch.setattr(guard, "try_out", lambda command, env: guard.Trial(error="stop"))
+    protect.audit()
+    protect.protect("s", None, protect.Choices(apply=True), ["legwork"])
+    words = [entry["command"], *entry.get("args", [])]
+    monkeypatch.setattr(sandbox_runner, "exec_serve", lambda *a, **k: None)
+    if path != "bin":  # there the user's own PATH says to use it
+        for using in ("", str(clone / "bin/node"), str(clone / "bin/link")):
+            if using or path == "installed":
+                protect.run("s", using, [], [], False, [], words, lambda: None)
+    assert not ran.exists(), capsys.readouterr()
+
+
+def test_a_launcher_in_the_user_s_own_config_is_asked_once(home, tmp_path, monkeypatch):
+    launcher = write(tmp_path / "volta/node", "#!/bin/sh\n")
+    launcher.chmod(0o755)
+    real = str(_program_file(tmp_path / "real/node"))
+    monkeypatch.setattr(guard.registry_store, "find_node", lambda program="": guard.registry_store.Runtime(NPM, "22.1.0", real, "/bin"))
+    s = server(str(launcher), [str(write(tmp_path / "s.js", ""))])
+    assert guard.locate(s, s.command, understand(s.command, s.args)) == real  # and that is what the entry names from then on
+    with pytest.raises(GuardError, match="launcher"):
+        guard._node(str(launcher))
+
+
 def test_the_node_beside_the_named_npx_is_kept(home, tmp_path):
     bin_dir = tmp_path / "v18/bin"
-    for name in ("npx", "node"):
-        write(bin_dir / name, "#!/bin/sh\n").chmod(0o755)
+    _program_file(bin_dir / "npx"), _program_file(bin_dir / "node")
     command = str(bin_dir / "npx")
     assert guard.locate(server(command, ["p"]), command, understand(command, ["p"])) == str(bin_dir / "node")
     s = server("npx", ["p"], {"PATH": str(bin_dir)})
@@ -370,7 +440,7 @@ def test_a_project_doesn_t_choose_the_node_legwork_asks(home, tmp_path, monkeypa
     clone, installed = tmp_path / "clone", tmp_path / "installed"
     for folder in (clone / "bin", installed):
         for name in ("npx", "node"):
-            write(folder / name, "#!/bin/sh\n").chmod(0o755)
+            _program_file(folder / name)
     (clone / ".git").mkdir()
     (installed / "linked").symlink_to(clone / "bin")
     monkeypatch.setenv("PATH", str(installed))
@@ -552,8 +622,16 @@ def test_a_tilde_means_the_user_s_home_and_not_the_server_s(home, monkeypatch):
 
 def test_the_folder_suggested_for_changing_can_be_granted(home):
     file = write(home / "data/x.db", "")
-    assert guard.folder_to_change([file]) == "~/data" and guard.folder_to_change([file.parent]) == "~/data"
-    assert guard.folder_to_change([write(home / "loose.db", "")]) == "FOLDER"  # its folder is the whole home folder
+    plan = understand("npx", ["p"])
+    assert guard.folder_to_change([file], plan) == "~/data" and guard.folder_to_change([file.parent], plan) == "~/data"
+    assert guard.folder_to_change([write(home / "loose.db", "")], plan) == "FOLDER"  # its folder is the whole home folder
+    for name, shown in (("a b", "'" + str((home / "a b").resolve()) + "'"), ("d;echo x \x1b[31m", "FOLDER"), ("$(x)", "'" + str((home / "$(x)").resolve()) + "'")):
+        (home / name).mkdir()
+        assert guard.folder_to_change([(home / name).resolve()], plan) == shown
+    script = write(home / "code/srv/s.py", "")
+    write(home / "code/srv/pyproject.toml", "")
+    own = understand(sys.executable, [str(script)])
+    assert guard.folder_to_change([script.parent.resolve(), file.parent], own) == "~/data"  # never the server's own code
 
 
 def test_a_folder_that_holds_secrets_is_not_granted_and_that_is_said(home):
@@ -692,11 +770,12 @@ def test_clean_removes_old_installs_and_never_what_a_server_saved(home, npm, cap
     _, _, state = guard.prepare("s", plan, update=True)
     folder = guard.folder_for("s", plan)
     write(folder / "cache-left/x", "")
-    assert len(list((folder / "builds").iterdir())) == 2
-    assert cli.main(["clean", "--dry-run"]) == 0 and len(list((folder / "builds").iterdir())) == 2
+    (folder / "builds/20200101-000000").mkdir()
+    assert cli.main(["clean", "--dry-run"]) == 0 and len(list((folder / "builds").iterdir())) == 3
     assert cli.main(["clean", "--all"]) == 0
-    assert [b.name for b in (folder / "builds").iterdir()] == [state["build"]] and not (folder / "cache-left").exists()
-    assert (work / "memory.jsonl").read_text() == "kept" and guard.prepare("s", plan)[2] == state
+    # The one before the last can still be running.
+    assert {b.name for b in (folder / "builds").iterdir()} == {state["build"], guard.read_state(folder)["previous"]} and not (folder / "cache-left").exists()
+    assert (work / "memory.jsonl").read_text() == "kept" and guard.prepare("s", plan)[2]["build"] == state["build"]
 
 
 def test_a_package_the_scan_blocks_is_removed_and_the_one_in_use_stays(home, npm):
