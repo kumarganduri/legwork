@@ -458,6 +458,50 @@ def test_extensions_are_listed(home):
     assert [(f.server.name, f.access) for f in found] == [("Ext A", protect.FULL_ACCESS), ("legwork", protect.LEGWORK), ("c", protect.FULL_ACCESS)]
 
 
+def test_an_old_legwork_gets_no_tick(home, capsys):
+    """The maintainer's own extension was 0.7.15, with both holes that 0.7.25
+    closed, and the audit gave it a tick (2026-12-26)."""
+    root = home / "Library/Application Support/Claude"
+    manifest = {"name": "legwork", "display_name": "Legwork", "version": "0.7.15", "repository": {"url": "https://github.com/kumarganduri/legwork"}}
+    write(root / "Claude Extensions/ours/manifest.json", manifest)
+    write(root / "Claude Extensions Settings/ours.json", {"isEnabled": True, "userConfig": {"folders": ["${HOME}/Downloads", str(home / "Documents")], "allow_net": True}})
+    uvx = lambda word, *rest: {"command": "uvx", "args": [word, *rest]}  # noqa: E731
+    write(home / ".cursor/mcp.json", {"mcpServers": {
+        "old": uvx("legwork-mcp==0.7.24", "hub"), "older": uvx("legwork-mcp@0.6.1", "run", "--", "npx", "p"), "sound": uvx("legwork-mcp==0.7.25", "hub"),
+        "next": uvx("legwork-mcp==0.10.0", "hub"), "latest": uvx("legwork-mcp@latest", "hub"), "none": uvx("legwork-mcp", "serve", "a/b", "--allow-read", "/x")}})
+    protect.audit()
+    out = capsys.readouterr().out
+    assert "! Legwork: Legwork itself" in out and "it is Legwork 0.7.15, which has known security holes, fixed in 0.7.25: install the new extension, https://" in out
+    assert "those tools may read ~/Downloads, ~/Documents and use the internet" in out
+    assert "! old: " in out and "! older: in Legwork's sandbox" in out and out.count("change the version in this entry") == 2
+    assert all(f"✓ {name}: " in out for name in ("sound", "next", "latest", "none")) and "3 entries start an old Legwork" in out
+    assert "✓ none: a tool that Legwork built, in its sandbox\n      it may read /x" in out
+    protect.audit(as_json=True)
+    assert {s["name"]: s["old_legwork"] for s in json.loads(capsys.readouterr().out)["servers"] if s["old_legwork"]} == {"old": "0.7.24", "older": "0.6.1", "Legwork": "0.7.15"}
+
+
+def test_another_extension_s_settings_are_not_read_beyond_on_and_off(home, capsys):
+    root = home / "Library/Application Support/Claude"
+    for name in ("a", "b"):
+        write(root / f"Claude Extensions/{name}/manifest.json", {"name": name})
+    write(root / "Claude Extensions Settings/a.json", {"isEnabled": False})
+    write(root / "Claude Extensions Settings/b.json", {"isEnabled": True, "userConfig": {"folders": [SECRET], "api_key": SECRET}})
+    assert SECRET not in repr(clients.extensions()) and all(not s.args for s in clients.extensions())
+    protect.audit()
+    out = capsys.readouterr().out
+    assert "a: switched off" in out and "✗ b: runs with your full access" in out and SECRET not in out and "1 of 2 servers can" in out
+
+
+def test_the_version_without_known_holes_is_this_one_or_before():
+    """A release that closes a hole moves it, and names no version to come."""
+    tomllib = pytest.importorskip("tomllib")
+
+    from legwork.registry import version_order
+
+    this = tomllib.loads((REPO / "pyproject.toml").read_text())["project"]["version"]
+    assert version_order(protect.SOUND_SINCE) <= version_order(this)
+
+
 def test_a_hostile_server_name_can_t_reach_the_terminal_or_a_pasted_command(home, capsys):
     name = "x\x1b[2J; echo hello #\u202e"
     write(home / ".cursor/mcp.json", {"mcpServers": {name: {"command": "npx", "args": ["a"]}, "a b": {"command": "npx", "args": ["a"]}}})

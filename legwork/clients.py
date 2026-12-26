@@ -77,6 +77,7 @@ class Server:
     folder: str = ""  # the project the entry is for, when it is not for all
     shared: bool = False  # the config came with the project: someone else may have written it
     extension: bool = False  # Claude Desktop's own kind of server, with no entry in a config
+    extension_off: bool = False
     asks_a_command: bool = False  # VS Code fills in a value of it by running one of its commands
 
     @property
@@ -88,6 +89,8 @@ class Server:
         """Switched off, by a word that its app documents. Another app's word
         does nothing, and a project could hide a server from the audit with it
         while the app starts it (our review, 2026-12-26)."""
+        if self.extension:
+            return self.extension_off
         if self.client == "opencode":  # each version reads its own place and word
             return self.entry.get("disabled") is True if self.keys[1:2] == ("servers",) and len(self.keys) > 2 else self.entry.get("enabled") is False
         word, off = _SWITCHES.get(self.client, ("", None))
@@ -343,10 +346,15 @@ def read_all(cwd: Path | None = None) -> tuple[list[Server], list[tuple[Config, 
     return servers, problems
 
 
+def is_legwork(manifest: dict) -> bool:
+    return manifest.get("name") == "legwork" and "kumarganduri/legwork" in str(manifest.get("repository"))
+
+
 def extensions() -> list[Server]:
     """Claude Desktop's extensions: local servers it installs and starts by
     itself. Each has a manifest that says how."""
     roots = [c.path.parent / "Claude Extensions" for c in configs() if c.client == CLAUDE_DESKTOP]
+    places = {"HOME": Path.home(), "DESKTOP": Path.home() / "Desktop", "DOCUMENTS": Path.home() / "Documents", "DOWNLOADS": Path.home() / "Downloads"}
     found = []
     for manifest in sorted(m for root in roots for m in root.glob("*/manifest.json")):
         try:
@@ -354,7 +362,24 @@ def extensions() -> list[Server]:
         except ConfigError:
             data = {}
         name = data.get("display_name") or data.get("name")
-        found.append(Server(CLAUDE_DESKTOP, manifest, (name if isinstance(name, str) else manifest.parent.name,), "", (), {}, {}, False, data, extension=True))
+        try:
+            kept = _load(manifest.parent.parent.parent / "Claude Extensions Settings" / f"{manifest.parent.name}.json")
+        except ConfigError:
+            kept = {}
+        # Another extension's settings can hold keys: only whether it is on.
+        # Legwork's own are the folders and the network its tools may use, as
+        # mcpb/src/launch.py gives them to the hub.
+        args: list[str] = []
+        if is_legwork(data):
+            chosen = kept.get("userConfig") if isinstance(kept.get("userConfig"), dict) else {}
+            for folder in chosen.get("folders") if isinstance(chosen.get("folders"), list) else []:
+                if isinstance(folder, str) and folder.strip():
+                    for place, path in places.items():
+                        folder = folder.replace("${" + place + "}", str(path))
+                    args += ["--allow-read", folder]
+            args += ["--allow-net"] if chosen.get("allow_net") is True else []
+        found.append(Server(CLAUDE_DESKTOP, manifest, (name if isinstance(name, str) else manifest.parent.name,), "", tuple(args), {}, {}, False, data,
+                            extension=True, extension_off=kept.get("isEnabled") is False))
     return found
 
 

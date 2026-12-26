@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from legwork import clients, guard, sandbox_runner
+from legwork import clients, guard, registry, sandbox_runner
 from legwork.guard import GuardError, Grants, _shown
 from legwork.local_store import command_name
 
@@ -46,6 +46,7 @@ class Finding:
             "name": _shown(self.server.name), "access": self.access,
             "package": f"{plan.kind}:{plan.package}" if plan and plan.packages else None,
             "version_fixed": plan.pinned if plan and plan.packages else None,
+            "old_legwork": (_old_version(self.server) or None) if self.access in (LEGWORK, SANDBOXED) else None,
             "unsure": self.unsure or (f"it has settings Legwork doesn't know: {_shown(', '.join(self.server.unknown_settings), 200)}"
                                       if self.access == REMOTE and self.server.shared and self.server.unknown_settings else None), "keys_in_plain_text": list(self.keys), "cannot_protect": self.unsupported or None,
             "may": {"read": [_tilde(p) for p in self.grants.read], "change": [_tilde(p) for p in self.grants.write],
@@ -59,6 +60,7 @@ def _tilde(path: Path | str) -> str:
 
 
 ISSUES = "https://github.com/kumarganduri/legwork/issues"
+EXTENSION = "https://github.com/kumarganduri/legwork/releases/latest/download/legwork.mcpb"
 
 # What an app opened from the Dock or a menu has.
 _SHORT_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -147,9 +149,8 @@ def look_at(server: clients.Server) -> Finding:
 
 def _look_at(server: clients.Server) -> Finding:
     keys = tuple(guard.secret_names(server))
-    if server.extension:
-        ours = server.entry.get("name") == "legwork" and "kumarganduri/legwork" in str(server.entry.get("repository"))
-        return Finding(server, LEGWORK) if ours else Finding(server, FULL_ACCESS, unsupported="it is an extension, which Claude Desktop starts itself")
+    if server.extension and not server.off:
+        return Finding(server, LEGWORK) if clients.is_legwork(server.entry) else Finding(server, FULL_ACCESS, unsupported="it is an extension, which Claude Desktop starts itself")
     if server.off:
         return Finding(server, OFF, keys=keys)
     if server.helper:
@@ -220,7 +221,8 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
             if others:
                 lines.append(f"gets from your own environment: {_shown(', '.join(others), 300)}")
     elif finding.access == LEGWORK:
-        lines.append(f"✓ {name}: Legwork itself, which runs the tools it installs in a sandbox")
+        lines.append(f"✓ {name}: a tool that Legwork built, in its sandbox" if legwork_role(server)[0] == "serve"
+                     else f"✓ {name}: Legwork itself, which runs the tools it installs in a sandbox")
         lines += _tools_may(server)
     elif finding.access == OFF:
         lines.append(f"– {name}: switched off in its config")
@@ -232,6 +234,11 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
         lines.append(f"– {name}: a server on the internet; nothing of it runs on this computer")
     if server.says_off:
         lines.append("marked as switched off, which this app may not know: counted as running")
+    old = _old_version(server) if finding.access in (LEGWORK, SANDBOXED) else ""
+    if old:
+        lines[0] = "!" + lines[0][1:]
+        lines.append(f"it is Legwork {old}, which has known security holes, fixed in {SOUND_SINCE}: "
+                     + (f"install the new extension, {EXTENSION}" if server.extension else "change the version in this entry"))
     if finding.keys:
         lines.append(f"holds a key in plain text: {', '.join(finding.keys)}")
     if finding.access == FULL_ACCESS:
@@ -256,7 +263,26 @@ def _tools_may(server: clients.Server) -> list[str]:
         elif len(option) > len("--allow-") and "--allow-net".startswith(option):
             network = True
     may = ([f"read {', '.join(_tilde(f) for f in folders)}"] if folders else []) + (["use the internet"] if network else [])
-    return [f"those tools may {' and '.join(may)}"] if may else []
+    whose = "it" if legwork_role(server)[0] == "serve" else "those tools"
+    return [f"{whose} may {' and '.join(may)}"] if may else []
+
+
+# The first version without a known way out of the sandbox: see the table in
+# THREAT_MODEL.md, and move this with every release that closes one.
+SOUND_SINCE = "0.7.25"
+
+
+def _old_version(server: clients.Server) -> str:
+    """The version of Legwork an entry names, when it is older than the last
+    one with a security fix. An entry that names none may start any."""
+    if server.extension:
+        named = str(server.entry.get("version") or "")
+    else:
+        words = [server.command, *server.args][: _starts_legwork(server)]
+        named = next((m[1] for w in words if (m := re.search(r"legwork-mcp(?:\[[^\]]*\])?(?:@|==)(\d[\w.]*)$", w))), "")
+    if not re.fullmatch(r"\d+(\.\d+){1,3}", named):
+        return ""
+    return named if registry.version_order(named) < registry.version_order(SOUND_SINCE) else ""
 
 
 def _command(verb: str, name: str) -> str:
@@ -316,6 +342,9 @@ def audit(as_json: bool = False, share: bool = False) -> int:
         print(f"\n{len(exposed)} of {_count(len(found), 'server')} can read your files, your keys and your browser data, and use the internet.")
     if with_keys:
         print(f"{_count(with_keys, 'server')} {'has' if with_keys == 1 else 'have'} a key in plain text in a config file.")
+    old = sum(1 for f in found if f.access in (LEGWORK, SANDBOXED) and _old_version(f.server))
+    if old:
+        print(f"{_count(old, 'entry').replace('entrys', 'entries')} {'starts' if old == 1 else 'start'} an old Legwork with known security holes.")
     if any(not f.unsupported for f in exposed):
         print(f"\n`{_command('protect', 'NAME')}` shows how one would run in a sandbox, and tries it. It changes nothing unless you add --apply.")
     print("Legwork read config files and nothing else: it started nothing and sent nothing. Plugins and connectors are not covered.")
