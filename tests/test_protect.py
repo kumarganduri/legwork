@@ -125,6 +125,8 @@ def test_entries_that_are_not_servers_are_passed_over(home, table):
     ("uvx --from pkg[cli]==1.2 cmd a", PYPI, ("pkg[cli]==1.2",), "cmd", ("a",)),
     ("uvx --with b,c --python 3.12 pkg", PYPI, ("pkg", "b", "c"), "pkg", ()),
     ("uv tool run pkg", PYPI, ("pkg",), "pkg", ()),
+    ("uv run --with mcp-clickhouse --python 3.12 mcp-clickhouse", PYPI, ("mcp-clickhouse",), "mcp-clickhouse", ()),
+    ("uv run --with mcp[cli] --with x mcp run", PYPI, ("mcp[cli]", "x"), "mcp", ("run",)),
 ])
 def test_package_commands(words, kind, packages, binary, args):
     command, *rest = words.split()
@@ -186,6 +188,7 @@ def test_uv_run_uses_the_project_s_own_environment(tmp_path):
     ({}, ("--key-file", "/a/b"), {}, ["the argument --key-file"]),
     ({}, (), {"Authorization": f"Bearer {SECRET}"}, ["Authorization"]),
     ({}, (), {"Authorization": "Bearer ${TOKEN}"}, []),
+    ({"OPENAPI_MCP_HEADERS": '{"Authorization": "Bearer ' + SECRET + '", "Version": "2022"}'}, (), {}, ["OPENAPI_MCP_HEADERS"]),
 ])
 def test_keys_are_found_by_name_and_never_shown(env, args, headers, names):
     if args == ("--key-file", "/a/b"):
@@ -216,11 +219,12 @@ def test_keys_inside_an_argument_are_found(args, name):
     assert guard.secret_names(server("docker", args)) == [f"the argument {name}"]
 
 
-def test_a_whole_line_as_the_command_is_not_shown(home, capsys):
-    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": f"npx -y srv --token {SECRET}"}}})
+def test_a_whole_line_as_the_command_is_read_and_not_shown(home, capsys):
+    plan = understand(f"npx -y srv@1.0.0 --token {SECRET}", ["more"])
+    assert plan.packages == ("srv@1.0.0",) and plan.args == ("--token", SECRET, "more")
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": f"npx -y srv --token {SECRET}"}, "t": {"command": f"no-such {SECRET}"}, "u": {"command": f"'{SECRET}"}}})
     protect.audit()
-    out = capsys.readouterr().out
-    assert SECRET not in out and "its program was not found" in out
+    assert SECRET not in capsys.readouterr().out
 
 
 def test_what_a_failing_server_says_is_shown_without_its_values():
@@ -308,6 +312,26 @@ def test_a_config_that_came_with_a_project_gets_nothing_outside_it(home):
     grants, notes = guard.suggest(s, understand(s.command, s.args, project))
     assert grants.read == (script.resolve(),) and not grants.network
     assert sum(n.startswith("NOT granted") for n in notes) >= 2
+
+
+def test_the_names_legwork_knows_are_in_the_form_it_looks_up():
+    from legwork.registry import normal_name
+
+    for name in (*guard._BROWSERS, *guard._WHOLE_COMPUTER, *guard._NEEDS_NETWORK, *guard._NOTES):
+        assert name.startswith("@") or name == normal_name(PYPI, name), name
+
+
+def test_a_project_outside_the_home_folder_is_one_too(tmp_path, monkeypatch):
+    """On Linux /tmp is private to the sandbox, so a project there must be
+    granted, and as a whole (found by CI on Fedora, 2026-12-26)."""
+    script = write(tmp_path / "app/src/server.py", "")
+    write(tmp_path / "app/pyproject.toml", "")
+    monkeypatch.setattr(guard, "_hidden", lambda path: path.is_relative_to(tmp_path.resolve()))
+    assert guard._project_of(script.resolve()) == (tmp_path / "app").resolve()
+    monkeypatch.setenv("HOME", str(tmp_path / "app"))  # Linux hides /home too, so the folder above a home is hidden
+    assert guard._project_of(script.resolve()) == script.resolve()
+    write(tmp_path / "pyproject.toml", "")  # the place that holds projects is not one
+    assert guard._project_of(write(tmp_path / "loose.py", "").resolve()) == (tmp_path / "loose.py").resolve()
 
 
 def test_a_loose_script_opens_only_itself(home):
@@ -490,6 +514,46 @@ def test_each_link_to_a_uv_python_can_be_read(home):
     (environment / "bin").mkdir(parents=True)
     (environment / "bin/python").symlink_to(pythons / "cpython-3.12-x/bin/python3.12")
     assert guard._pythons_of(environment) == [pythons]
+
+
+def test_a_server_that_names_an_address_gets_the_network(home):
+    """A database on this computer with no password: the tools list, and the
+    first query fails."""
+    for s in (server("npx", ["pkg", "postgresql://localhost/db"]), server("npx", ["pkg"], {"MONGO": "mongodb://127.0.0.1"})):
+        grants, notes = guard.suggest(s, understand("npx", s.args))
+        assert grants.network and any("names an address" in n and "localhost" not in n and "127" not in n for n in notes)
+        assert not guard.suggest(server("npx", s.args, s.env, folder=str(home)), understand("npx", s.args))[0].network
+    assert guard.suggest(server("uvx", ["mcp-server-fetch"]), understand("uvx", ["mcp-server-fetch"]))[0].network
+    assert not guard.suggest(server("npx", ["pkg", "C://"]), understand("npx", ["pkg", "C://"]))[0].network
+
+
+@pytest.mark.parametrize("command", ["npx @playwright/mcp@latest", "npx -y chrome-devtools-mcp", "npx @wonderwhy-er/desktop-commander@latest", "uvx --from browser-use[cli] browser-use --mcp"])
+def test_servers_that_can_t_work_in_a_sandbox_are_said_so(command, home, capsys):
+    command, *args = command.split()
+    found = protect.look_at(server(command, args))
+    assert found.access == protect.FULL_ACCESS and ("browser" in found.unsupported or "whole computer" in found.unsupported)
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": command, "args": args}}})
+    assert protect.protect("s", None, protect.Choices(apply=True), ["legwork"]) == 1
+
+
+def test_a_tilde_means_the_user_s_home_and_not_the_server_s(home, monkeypatch):
+    write(home / "data/x.db", "")
+    s = server("npx", ["pkg", "--db-path", "~/data/x.db", "~/data/new.db"], {"FILE": "~/data/x.db"})
+    plan = understand("npx", s.args)
+    assert plan.args == ("--db-path", str((home / "data/x.db").resolve()), str(home / "data/new.db"))
+    assert guard.suggest(s, plan)[0].read == ((home / "data/x.db").resolve(),)
+    seen = {}
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    monkeypatch.setattr(sandbox_runner, "exec_serve", lambda command, work, env, **more: seen.update(env))
+    monkeypatch.setenv("LEGWORK_PASS_FILE", "~/data/x.db")
+    guard.serve(guard.Launch(["x"], "/bin", ()), home / "w", guard.Grants(env=("FILE",)))
+    assert seen["FILE"] == str(home / "data/x.db")
+
+
+def test_the_folder_suggested_for_changing_can_be_granted(home):
+    file = write(home / "data/x.db", "")
+    assert guard.folder_to_change([file]) == "~/data" and guard.folder_to_change([file.parent]) == "~/data"
+    assert guard.folder_to_change([write(home / "loose.db", "")]) == "FOLDER"  # its folder is the whole home folder
 
 
 def test_a_folder_that_holds_secrets_is_not_granted_and_that_is_said(home):
@@ -770,7 +834,7 @@ def test_a_server_moved_into_the_sandbox_and_back(tmp_path, monkeypatch, capsys)
                 client.close()
 
         got = ask()
-        assert got["secret"] != "worked" and got["own_code"] != "worked" and got["network"] != "worked"
+        assert got["secret"] != "worked" and got["own_code"] != "worked" and got["network"] != "worked", got
         assert got["home"] == "worked" and not (Path.home() / "saved").exists()
         assert got["env"].endswith("," + SECRET) and "PYTHONPATH" not in got["env"].split(",")
         assert not (project / "app/planted.py").exists()

@@ -25,6 +25,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import tempfile
 import threading
@@ -64,6 +65,30 @@ def _label(name: str, other: str) -> str:
 
 def _shown(text: object, limit: int = 80) -> str:
     return receipts._printable(str(text))[:limit]
+
+
+# --- servers known to need something their config doesn't show -------------------------------
+#
+# From the published configs of 57 popular servers (2026-12-26). Each of these
+# lists its tools in the sandbox and then fails when one is used, so the trial
+# can't tell. A short list on purpose: packages many people use, by their
+# exact names, PyPI's with dashes (registry.normal_name).
+
+_BROWSERS = frozenset({"@playwright/mcp", "chrome-devtools-mcp", "@modelcontextprotocol/server-puppeteer", "browser-use"})
+_WHOLE_COMPUTER = frozenset({"@wonderwhy-er/desktop-commander"})
+# The internet, or a program listening on this computer.
+_NEEDS_NETWORK = frozenset({
+    "mcp-server-fetch", "duckduckgo-mcp-server", "awslabs-aws-documentation-mcp-server", "@upstash/context7-mcp", "@sentry/mcp-server",
+    "@azure/mcp", "@azure-devops/mcp", "awslabs-aws-api-mcp-server", "mcp-server-kubernetes", "mcp-for-blender", "next-devtools-mcp", "@browsermcp/mcp",
+})
+_LOGIN = "it uses a login kept in {}, which no sandboxed server can read; its calls will fail unless the entry itself holds a key or token"
+_NOTES = {
+    "@azure/mcp": _LOGIN.format("~/.azure"), "@azure-devops/mcp": _LOGIN.format("your home folder"),
+    "awslabs-aws-api-mcp-server": _LOGIN.format("~/.aws"), "mcp-server-kubernetes": _LOGIN.format("~/.kube"),
+    "@sentry/mcp-server": _LOGIN.format("your home folder"),
+    "nx-mcp": "it works on the folder it is started in, and here that is an empty one; add your project's folder to its arguments",
+    "serena-agent": "it works on the folder it is started in, and here that is an empty one; use --project FOLDER in its arguments",
+}
 
 
 # --- reading a command ---------------------------------------------------------------------
@@ -153,6 +178,8 @@ def _whole(args: Iterable[str], cwd: Path) -> tuple[str, ...]:
     for arg in args:
         option, equals, value = arg.partition("=") if arg.startswith("-") else ("", "", arg)
         relative = value in (".", "..") or value.startswith(("./", "../"))
+        if value.startswith("~/"):  # the server's own ~ is another folder now
+            value = str(Path(value).expanduser())
         if relative or value.startswith("/"):
             path = cwd / value
             with contextlib.suppress(OSError):  # a name too long to be a path
@@ -173,7 +200,8 @@ def _npx(args: list[str], cwd: Path, using: str) -> Plan:
     else:
         packages = [_npm_spec(rest.pop(0))]
     if package_name(NPM, packages[0]) == "mcp-remote":
-        raise GuardError("it is a bridge to a server on the internet and signs in through your browser, which the sandbox doesn't allow")
+        raise GuardError("it is a bridge to a server on the internet and signs in through your browser, which the sandbox doesn't allow. "
+                         "If your app can add a remote server by its address, use that instead")
     return Plan(NPM, tuple(packages), binary, args=_whole(rest, cwd), using=using)
 
 
@@ -201,10 +229,16 @@ def _uv(args: list[str], cwd: Path) -> Plan:
         return _uvx(rest[2:], cwd)
     if rest[:1] != ["run"]:
         raise GuardError("Legwork doesn't know this uv command")
-    more, rest = _options(rest[1:], ("-q", "--quiet", "--no-sync", "--frozen", "--locked"),
-                          {"--directory": "folder", "--project": "folder"}, "uv run")
+    more, rest = _options(rest[1:], ("-q", "--quiet", "--no-sync", "--frozen", "--locked", "--no-project", "--isolated"),
+                          {"--directory": "folder", "--project": "folder", "--with": "with", "--python": "python", "-p": "python"}, "uv run")
     if not rest:
         raise GuardError("the command starts nothing")
+    if more["with"] and not options["folder"] and not more["folder"]:
+        # `uv run --with X X-command` in no project is what uvx does.
+        wanted = [p for value in more["with"] for p in value.split(",")]
+        main = next((p for p in wanted if registry.normal_name(PYPI, package_name(PYPI, p)) == registry.normal_name(PYPI, rest[0])), wanted[0])
+        python = ["--python", more["python"][-1]] if more["python"] else []
+        return _uvx([*python, "--from", main, *(part for p in wanted if p != main for part in ("--with", p)), *rest], cwd)
     folder = cwd / Path((options["folder"] + more["folder"] or ["."])[-1]).expanduser()
     programs = folder / ".venv" / "bin"
     # uv would make the environment on the way; that installs, so it is not
@@ -262,7 +296,14 @@ def understand(command: str, args: Iterable[str], cwd: Path | None = None, using
     """What a server's command starts. `using` is the Node or the program
     `locate` found for it. Raises GuardError when Legwork can't keep its
     meaning in the sandbox."""
-    args, name, cwd = list(args), Path(command).name, cwd or Path.cwd()
+    args, cwd = list(args), cwd or Path.cwd()
+    if " " in command.strip() and not Path(command).expanduser().exists():  # the whole line in one field
+        try:
+            command, *more = shlex.split(command)
+        except ValueError:
+            raise GuardError("its command is a line Legwork can't read") from None
+        args = more + args
+    name = Path(command).name
     if name in ("npx", "bunx"):
         return _npx(args, cwd, using)
     if name in ("npm", "pnpm") and args[:1] and args[0] in ("exec", "x", "dlx"):
@@ -278,6 +319,17 @@ def understand(command: str, args: Iterable[str], cwd: Path | None = None, using
     if name in ("npm", "pnpm", "yarn", "bun", "deno", "pipx"):
         raise GuardError(f"Legwork doesn't know how to start a server through {name}; use npx, uvx, node or python")
     return _program(command, args, cwd, using)
+
+
+def fits(plan: Plan) -> Plan:
+    """`plan`, unless the server is known not to work in a sandbox. Better
+    said here than found out later: its tools list fine and then fail."""
+    names = {registry.normal_name(plan.kind, package_name(plan.kind, p)) for p in plan.packages}
+    if names & _BROWSERS:
+        raise GuardError("it opens a web browser, which doesn't work inside Legwork's sandbox")
+    if names & _WHOLE_COMPUTER:
+        raise GuardError("it is made to control your whole computer, which is what a sandbox stops")
+    return plan
 
 
 def locate(server: clients.Server, command: str, plan: Plan) -> str:
@@ -377,9 +429,10 @@ def _hidden(path: Path) -> bool:
 def _project_of(code: Path) -> Path:
     """What a server's own file needs: its project's folder, or only the file
     when nothing marks a project (it may be loose in Downloads)."""
-    home = Path.home().resolve()
     for folder in code.parents:
-        if folder == home or not folder.is_relative_to(home):
+        # Not a home folder, /tmp or anything above one: those are places
+        # that hold projects.
+        if folder == Path.home().resolve() or not _hidden(folder) or not _hidden(folder.parent):
             break
         if any((folder / mark).exists() for mark in ("package.json", "pyproject.toml", "setup.py", ".git")):
             return folder
@@ -411,7 +464,7 @@ def suggest(server: clients.Server, plan: Plan) -> tuple[Grants, list[str]]:
         wanted.append((plan.project, "is the server's project"))
     own = server.project
     for value in server.settings.values():
-        path = Path(value)
+        path = Path(value).expanduser() if value.startswith("~/") else Path(value)
         if path.is_absolute() and path.exists() and _hidden(path):
             wanted.append((path.resolve(), "is in the server's settings"))
     read: list[Path] = []
@@ -426,18 +479,24 @@ def suggest(server: clients.Server, plan: Plan) -> tuple[Grants, list[str]]:
             notes.append(f"it may read {_home_as_tilde(path)}, which {why}")
         except sandbox_runner.SandboxGrantError as exc:
             notes.append(f"NOT granted: {_home_as_tilde(path)} {why}, but {str(exc).split(': ', 1)[-1]}")
+    package = registry.normal_name(plan.kind, plan.package) if plan.packages else ""
+    if package in _NOTES:
+        notes.append(_NOTES[package])
     names = tuple(n for n in server.settings if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n) and not _RESERVED.fullmatch(n))
     # By name too: "${input:api-key}" is filled in by the app, and is a key.
     keys = bool(secret_names(server)) or any(_SECRET_NAME.search(name) for name in server.settings)
     if names:
         notes.append(f"it gets its own settings, by name: {', '.join(names)}")
+    address = next((m[1] for value in [*server.settings.values(), *plan.args] if (m := _ADDRESS.search(value))), "")
+    why = ("it holds a key" if keys else f"it names an address ({address}://…)" if address
+           else "it needs the internet or a program on this computer" if package in _NEEDS_NETWORK else "")
     if "PATH" in server.settings:
         notes.append("its PATH setting is used to find its program, and is not passed on")
-    if keys and server.shared:
-        notes.append("NOT granted: it holds a key, so it probably needs the internet, and this config came with the project; if you agree, add --allow-net")
-    elif keys:
-        notes.append("it may use the internet, since it holds a key; leave that out with --no-net")
-    return Grants(tuple(read), (), keys and not server.shared, names), notes
+    if why and server.shared:
+        notes.append(f"NOT granted: {why}, so it probably needs the internet, and this config came with the project; if you agree, add --allow-net")
+    elif why:
+        notes.append(f"it may use the internet, since {why}; leave that out with --no-net")
+    return Grants(tuple(read), (), bool(why) and not server.shared, names), notes
 
 
 def _home_as_tilde(path: Path) -> str:
@@ -446,6 +505,8 @@ def _home_as_tilde(path: Path) -> str:
 
 _SECRET_NAME = re.compile(r"(?:^|[_-])(?:api[_-]?key|key|token|secret|password|passwd|pat|credentials?|auth(?:orization)?|bearer|cookie)(?:$|[_-])|apikey|accesstoken", re.IGNORECASE)
 _SECRET_IN_ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@", re.IGNORECASE)
+_ADDRESS = re.compile(r"\b([a-z][a-z0-9+.-]{1,20})://[^\s/]", re.IGNORECASE)
+_JSON_FIELD = re.compile(r'"([A-Za-z][\w-]*)"\s*:\s*"([^"]+)"')
 _FILLED_IN_LATER = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_]\w*|\{env:[^}]*\}|<[^>]*>")
 
 
@@ -454,6 +515,8 @@ def _is_secret(name: str, value: str) -> bool:
 
     if len(_FILLED_IN_LATER.sub("", value).removeprefix("Bearer").strip()) < 6:
         return False  # empty, or a reference to a value kept somewhere else
+    if any(_SECRET_NAME.search(field) and len(inner) >= 6 for field, inner in _JSON_FIELD.findall(value)):
+        return True  # headers as JSON: {"Authorization": "Bearer ..."}
     return bool(_SECRET_NAME.search(name) or _SECRET_IN_ADDRESS.search(value)
                 or any(pattern.search(value) for pattern in _SECRET_PATTERNS.values()))
 
@@ -849,7 +912,8 @@ def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = No
     """Become the server, in the sandbox. Does not return."""
     sandbox_runner._check_backend_available()
     work.mkdir(parents=True, exist_ok=True)
-    env = {name: value for name in grants.env if (value := given(name)) is not None}
+    env = {name: str(Path(value).expanduser()) if value.startswith("~/") else value
+           for name in grants.env if (value := given(name)) is not None}
     # Its code is read-only, so Python would try and fail to cache it each time.
     env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
     if package in _SAVES_IN_ITS_PACKAGE:
@@ -971,6 +1035,18 @@ _CHANGES = re.compile(r"(^|[_-])(write|edit|create|move|delete|remove|rename|sav
 def goes_online(tools: list[dict]) -> list[str]:
     """Tools whose own words say they use the internet."""
     return [_shown(t["name"], 40) for t in tools if _ONLINE.search(f"{t['name'].replace('_', ' ')} {t.get('description') or ''}")]
+
+
+def folder_to_change(read: Iterable[Path]) -> str:
+    """The folder to name with --allow-write: one that was granted for
+    reading, or the one a granted file is in. A file alone can't be granted:
+    programs replace files and keep others beside them."""
+    for path in read:
+        folder = path if path.is_dir() else path.parent
+        with contextlib.suppress(sandbox_runner.SandboxGrantError):
+            sandbox_runner.check_write_grants([str(folder)])
+            return _home_as_tilde(folder)
+    return "FOLDER"
 
 
 def changes_files(tools: list[dict]) -> list[str]:
