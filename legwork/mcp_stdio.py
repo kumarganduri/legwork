@@ -19,6 +19,12 @@ from pathlib import Path
 
 PROTOCOL_VERSION = "2025-06-18"
 
+# From 2026-07-28 there is no initialize step: each request says which version
+# it speaks, in `_meta` (https://modelcontextprotocol.io/specification/2026-07-28/changelog).
+MODERN_VERSION = "2026-07-28"
+META = "io.modelcontextprotocol/"
+UNSUPPORTED_VERSION = -32022
+
 
 class MCPClientError(Exception):
     """The server exited, didn't answer in time, or answered with an error."""
@@ -40,6 +46,7 @@ class StdioMCPClient:
         self._lines: queue.Queue[str | None] = queue.Queue()
         self._stderr: collections.deque[str] = collections.deque(maxlen=200)
         self._next_id = 0
+        self._meta: dict | None = None  # sent with each request once the server turns out to be a modern one
         self._lock = threading.Lock()
         threading.Thread(target=self._pump_stdout, daemon=True).start()
         threading.Thread(target=self._pump_stderr, daemon=True).start()
@@ -68,6 +75,8 @@ class StdioMCPClient:
             self._next_id += 1
             want = self._next_id
             message = {"jsonrpc": "2.0", "id": want, "method": method}
+            if self._meta is not None:
+                params = {**(params or {}), "_meta": self._meta}
             if params is not None:
                 message["params"] = params
             self._send(message)
@@ -105,8 +114,37 @@ class StdioMCPClient:
             timeout=timeout,
         )
         if "error" in reply:
-            raise MCPClientError(f"initialize failed: {reply['error']}")
+            # The handshake first, since nearly every server has it and some
+            # say nothing at all to a method they don't know. One without it
+            # must answer it with an error, and then may speak the new way.
+            modern = self._discover(client_name, timeout)
+            if modern is None:
+                raise MCPClientError(f"initialize failed: {reply['error']}")
+            return modern
         self.notify("notifications/initialized")
+        return reply
+
+    def _discover(self, client_name: str, timeout: float) -> dict | None:
+        """Ask a server that refused `initialize` for the versions it speaks,
+        and speak the one Legwork knows. None when it is not a modern server."""
+        self._meta = {META + "protocolVersion": MODERN_VERSION, META + "clientInfo": {"name": client_name, "version": "0"},
+                      META + "clientCapabilities": {}}
+        try:
+            reply = self.request("server/discover", {}, timeout=timeout)
+        except MCPClientError:
+            self._meta = None
+            return None
+        result, error = reply.get("result"), reply.get("error")
+        if isinstance(result, dict) and isinstance(result.get("supportedVersions"), list):
+            versions = result["supportedVersions"]
+        elif isinstance(error, dict) and error.get("code") == UNSUPPORTED_VERSION:
+            versions = (error.get("data") or {}).get("supported") if isinstance(error.get("data"), dict) else None
+        else:
+            self._meta = None
+            return None
+        if not isinstance(versions, list) or MODERN_VERSION not in versions or result is None:
+            shown = ", ".join(str(v)[:20] for v in versions[:5]) if isinstance(versions, list) else "none"
+            raise MCPClientError(f"it speaks MCP versions Legwork doesn't: {shown}")
         return reply
 
     def list_tools(self, timeout: float = 60) -> list[dict]:
@@ -128,7 +166,11 @@ class StdioMCPClient:
         reply = self.request("tools/call", {"name": name, "arguments": arguments}, timeout=timeout)
         if "error" in reply:
             raise MCPClientError(f"{name} failed: {reply['error'].get('message', reply['error'])}")
-        return reply["result"]
+        result = reply["result"]
+        kind = result.pop("resultType", "complete") if isinstance(result, dict) else "complete"
+        if kind != "complete":  # "input_required": a question for the user, which Legwork can't pass on
+            raise MCPClientError(f"{name} asked for more input, which Legwork doesn't support")
+        return result
 
     def alive(self) -> bool:
         return self.proc.poll() is None
