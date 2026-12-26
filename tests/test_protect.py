@@ -1086,6 +1086,19 @@ def test_apply_uses_the_install_that_was_tried(home, npm, monkeypatch, capsys):
     assert len(npm["runs"]) == 4
 
 
+def test_a_server_that_fails_on_a_file_it_may_only_read_is_told_what_to_add(home, npm, monkeypatch, capsys):
+    """The SQLite server opens its database for writing when it starts."""
+    monkeypatch.setattr(guard, "try_out", lambda command, env: guard.Trial(error="attempt to write a readonly database"))
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    write(home / "data/x.db", "")
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg", "--db-path", str(home / "data/x.db")]},
+                                                      "t": {"command": "npx", "args": ["pkg", "--db-path", str(home / "data/new.db")]}}})
+    protect.protect("s", None, protect.Choices(), ["legwork"])
+    assert "It may only read ~/data/x.db. If it has to change something there, add --allow-write ~/data\n" in capsys.readouterr().out
+    protect.protect("t", None, protect.Choices(), ["legwork"])
+    assert "~/data/new.db is on its command line and isn't there" in capsys.readouterr().out
+
+
 def test_a_config_legwork_can_t_change_is_said_to_be_unchanged(home, npm, monkeypatch, capsys):
     _tries(monkeypatch, ("a", ""))
     path = write(home / ".cursor/mcp.json", '{"mcpServers": {"s": {"command": "npx", "args": ["pkg", "--token", "' + SECRET + '"], "env": {"K": "v"}} /* mine */ }}')

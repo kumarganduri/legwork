@@ -438,6 +438,8 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     if trial.error or not trial.tools:
         print(f"  ✗ it does not work in the sandbox: {guard.registry_store.clip(guard.hide_values(server, plan, trial.error)[-700:], 700) or 'it lists no tools'}")
         _print_blocked(trial.blocked)
+        if grants.read and not grants.write:
+            print(f"    It may only read {', '.join(map(_tilde, grants.read))}. If it has to change something there, add --allow-write {guard.folder_to_change(grants.read, plan)}")
         print("    Your config was not changed. If it needs more, add --allow-read FOLDER, --allow-write FOLDER or --allow-net"
               + (", or --install-scripts if a part of it is missing." if plan.packages else "."))
         if plan.packages and not server.shared:
