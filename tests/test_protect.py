@@ -1174,6 +1174,16 @@ def test_a_server_that_changes_its_own_package_is_told_so(home, npm, monkeypatch
     assert "changes files of its own package" in out and "--allow-write" not in out
 
 
+def test_a_settled_python_is_chosen_over_the_newest(monkeypatch):
+    from legwork import retry_loop
+
+    have = [("/a/python3.14", (3, 14)), ("/a/python3.12", (3, 12)), ("/b/python3.12", (3, 12)), ("/a/python3.10", (3, 10))]
+    monkeypatch.setattr(retry_loop, "usable_pythons", lambda: iter(have))
+    assert guard._python("") == "/a/python3.12" and guard._python("3.14") == "/a/python3.14" and guard._python("3.10") == "/a/python3.10"
+    monkeypatch.setattr(retry_loop, "usable_pythons", lambda: iter([have[0], have[3]]))
+    assert guard._python("") == "/a/python3.14"  # else the one Legwork would choose for any tool
+
+
 def test_a_python_that_uv_has_is_used(home, monkeypatch):
     from legwork import retry_loop
 

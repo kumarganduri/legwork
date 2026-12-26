@@ -709,12 +709,20 @@ def _node(using: str = "") -> registry_store.Runtime:
         raise GuardError(str(exc)) from exc
 
 
+_SETTLED_PYTHONS = ("3.13", "3.12", "3.11")
+
+
 def _python(wanted: str) -> str:
     from legwork import retry_loop
 
+    found: dict[str, str] = {}
     for program, version in retry_loop.usable_pythons():
-        if not wanted or ".".join(map(str, version)) == wanted:
-            return program
+        found.setdefault(".".join(map(str, version)), program)
+    # Without a version named, a settled one: packages take a while to work on
+    # the newest, and one popular server failed on 3.14 alone (2026-12-26).
+    for version in [wanted] if wanted else [*(v for v in _SETTLED_PYTHONS if v in found), *found][:1]:
+        if version in found:
+            return found[version]
     # One that uv has installed, as it would use itself. Under the home folder,
     # so the sandbox is given that Python's folder to read.
     for folder in sorted(_uv_pythons().glob(f"cpython-{wanted or '3'}.*"), reverse=True):
