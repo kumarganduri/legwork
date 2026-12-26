@@ -161,6 +161,11 @@ def check_ref_name(name: str) -> str:
     return name
 
 
+# git reads the settings of the repository it is started in, and some name a
+# program to run. Legwork can be started in any project's folder.
+_NEUTRAL_FOLDER = "/"
+
+
 def resolve_ref(ref: RepoRef, name: str) -> str:
     """The commit SHA a full SHA or tag/branch name points at, without cloning."""
     name = check_ref_name(name)
@@ -169,7 +174,7 @@ def resolve_ref(ref: RepoRef, name: str) -> str:
     try:
         result = subprocess.run(
             ["git", "ls-remote", ref.clone_url, f"refs/tags/{name}", f"refs/tags/{name}^{{}}", f"refs/heads/{name}"],
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False,
+            cwd=_NEUTRAL_FOLDER, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30, check=False,
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
         )
     except subprocess.TimeoutExpired as exc:
@@ -189,7 +194,8 @@ def clone_repo(ref: RepoRef, dest: Path, commit: str | None = None) -> Path:
     dest.mkdir(parents=True, exist_ok=True)
     try:
         result = subprocess.run(
-            ["git", "clone", "--depth", "1", ref.clone_url, str(dest)],
+            ["git", "clone", "--depth", "1", ref.clone_url, str(dest.absolute())],
+            cwd=_NEUTRAL_FOLDER,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -242,6 +248,7 @@ def remote_head_sha(url: str) -> str:
     try:
         result = subprocess.run(
             ["git", "ls-remote", url, "HEAD"],
+            cwd=_NEUTRAL_FOLDER,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
