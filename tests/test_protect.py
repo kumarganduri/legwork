@@ -1098,7 +1098,7 @@ def test_what_would_fail_in_use_is_said_before_and_after(home, npm, monkeypatch,
     for choices in (protect.Choices(), protect.Choices(apply=True)):
         assert protect.protect("s", None, choices, ["legwork"]) == 0
         out = capsys.readouterr().out
-        assert "no internet: fetch says it goes online" in out and "--allow-net" in out
+        assert "no internet: fetch speaks of the web, and will fail if it goes online" in out and "--allow-net" in out
         assert "it may only read: write_file will fail" in out and "--allow-write ~/notes" in out
     assert protect.protect("s", None, protect.Choices(network=True, write=(str(folder),)), ["legwork"]) == 0
     out = capsys.readouterr().out
@@ -1122,6 +1122,31 @@ def test_apply_uses_the_install_that_was_tried(home, npm, monkeypatch, capsys):
     protect.protect("s", None, protect.Choices(update=True), ["legwork"])
     protect.protect("s", None, protect.Choices(update=True, apply=True), ["legwork"])
     assert len(npm["runs"]) == 4
+
+
+def test_a_server_that_changes_its_own_package_is_told_so(home, npm, monkeypatch, capsys):
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    monkeypatch.setattr(guard, "try_out", lambda command, env: guard.Trial(
+        error=f"OSError: [Errno 30] Read-only file system: '{guard.folder_for('s', understand('npx', ['pkg']))}/builds/1/node_modules/pkg/bin/tool'"))
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg"]}}})
+    assert protect.protect("s", None, protect.Choices(), ["legwork"]) == 1
+    out = capsys.readouterr().out
+    assert "changes files of its own package" in out and "--allow-write" not in out
+
+
+def test_a_python_that_uv_has_is_used(home, monkeypatch):
+    from legwork import retry_loop
+
+    monkeypatch.setattr(retry_loop, "usable_pythons", lambda: iter([("/usr/bin/python3", (3, 14))]))
+    monkeypatch.setenv("UV_PYTHON_INSTALL_DIR", str(home / "pythons"))
+    with pytest.raises(GuardError, match="uv python install 3.12"):
+        guard._python("3.12")
+    folder = home / "pythons/cpython-3.12.9-macos-aarch64-none"
+    write(folder / "bin/python3.12", "").chmod(0o755)
+    with pytest.raises(GuardError):
+        guard._python("3.12")  # a folder that only looks like one
+    (folder / "lib/python3.12").mkdir(parents=True)
+    assert guard._python("3.12") == str((folder / "bin/python3.12").resolve()) and guard._python("3.14") == "/usr/bin/python3"
 
 
 def test_a_server_that_fails_on_a_file_it_may_only_read_is_told_what_to_add(home, npm, monkeypatch, capsys):
