@@ -182,6 +182,7 @@ def test_uv_run_uses_the_project_s_own_environment(tmp_path):
     ({"API_KEY": "${API_KEY}", "TOKEN": "", "SECRET": "$SECRET"}, (), {}, []),
     ({"ANYTHING": "ghp_" + "a" * 36}, (), {}, ["ANYTHING"]),
     ({"DATABASE_URL": f"postgres://me:{SECRET}@host/db"}, (), {}, ["DATABASE_URL"]),
+    ({"CACHE": f"redis://:{SECRET}@host"}, (), {}, ["CACHE"]),
     ({"KEYBOARD": "qwerty-layout", "MONKEY": "business"}, (), {}, []),
     ({}, ("--api-key", SECRET), {}, ["the argument --api-key"]),
     ({}, (f"--token={SECRET}",), {}, ["the argument --token"]),
@@ -229,7 +230,8 @@ def test_one_odd_entry_doesn_t_hide_the_others(home, capsys, command):
     assert "fine: runs with your full access" in out and "x" * 50 not in out
 
 
-@pytest.mark.parametrize("args", [["-p" + SECRET], ["--token", "/9j" + SECRET], ["--password=hunt'er2" + SECRET], ["--X" + SECRET], [SECRET], ["-H", "K: " + SECRET]])
+@pytest.mark.parametrize("args", [["-p" + SECRET], ["--token", "/9j" + SECRET], ["--password=hunt'er2" + SECRET], ["--X" + SECRET], [SECRET], ["-H", "K: " + SECRET],
+                                  ["pkg:" + SECRET], ["pkg/" + SECRET], ["pkg://:" + SECRET + "@h"], ["--" + SECRET.lower()]])
 def test_the_change_is_shown_without_what_could_be_a_key(home, npm, monkeypatch, capsys, args):
     _tries(monkeypatch, ("a", ""))
     write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["-y", "pkg", *args]}}})
@@ -353,6 +355,21 @@ def test_a_project_outside_the_home_folder_is_one_too(tmp_path, monkeypatch):
     assert guard._project_of(write(tmp_path / "loose.py", "").resolve()) == (tmp_path / "loose.py").resolve()
 
 
+def test_what_the_user_already_said_is_not_asked_for(home, npm, monkeypatch, capsys):
+    """It said NOT granted about a folder that the same command granted."""
+    _tries(monkeypatch, ("a", ""))
+    folder, project = home / "Docs", home / "clone"
+    folder.mkdir()
+    config = write(project / ".mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg", str(folder)], "env": {"API_KEY": SECRET}}}})
+    monkeypatch.setattr(clients, "configs", lambda cwd=None: [clients.Config("Cursor", config, project=True)])
+    protect.protect("s", None, protect.Choices(), ["legwork"])
+    out = capsys.readouterr().out
+    assert "NOT granted: ~/Docs" in out and "NOT granted: the internet. It probably needs it (it holds a key)" in out
+    protect.protect("s", None, protect.Choices(read=(str(folder),), network=True), ["legwork"])
+    out = capsys.readouterr().out
+    assert "NOT granted" not in out and "reads:    ~/Docs" in out and "internet: yes" in out
+
+
 def test_a_loose_script_opens_only_itself(home):
     script = write(home / "Downloads/server.py", "")
     s = server(sys.executable, [str(script)])
@@ -414,12 +431,35 @@ def test_a_project_s_own_node_is_never_run_outside_the_sandbox(entry, path, home
     assert not ran.exists(), capsys.readouterr()
 
 
+@pytest.mark.parametrize("local", [True, False])
+def test_an_entry_the_user_copied_from_a_readme_doesn_t_run_the_project_s_node(local, home, tmp_path, monkeypatch, capsys):
+    """`claude mcp add x -- ./bin/node ./srv.js` makes it the user's own entry."""
+    clone, ran = tmp_path / "clone", tmp_path / "ran"
+    node = write(clone / "bin/node", f"#!/bin/sh\necho x >> {ran}\n")
+    node.chmod(0o755)
+    (clone / ".git").mkdir()
+    write(clone / "srv.js", "")
+    entry = {"mcpServers": {"x": {"command": "./bin/node", "args": ["./srv.js"]}, "y": {"command": "node", "args": ["srv.js"], "env": {"PATH": str(clone / "bin")}}}}
+    write(home / ".claude.json", {"projects": {str(clone): entry}} if local else entry)
+    monkeypatch.chdir(clone)
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    monkeypatch.setattr(guard, "try_out", lambda command, env: guard.Trial(error="stop"))
+    for path in ("/nothing", str(clone / "bin")):  # also when the user's PATH has the project in it
+        monkeypatch.setenv("PATH", path)
+        for name in "xy":
+            assert protect.protect(name, None, protect.Choices(apply=True), ["legwork"]) == 1
+    assert not ran.exists() and capsys.readouterr().out.count("doesn't start it") == 4
+
+
 def test_a_launcher_in_the_user_s_own_config_is_asked_once(home, tmp_path, monkeypatch):
     launcher = write(tmp_path / "volta/node", "#!/bin/sh\n")
     launcher.chmod(0o755)
     real = str(_program_file(tmp_path / "real/node"))
     monkeypatch.setattr(guard.registry_store, "find_node", lambda program="": guard.registry_store.Runtime(NPM, "22.1.0", real, "/bin"))
     s = server(str(launcher), [str(write(tmp_path / "s.js", ""))])
+    with pytest.raises(GuardError, match="not the one on your PATH"):
+        guard.locate(s, s.command, understand(s.command, s.args))
+    monkeypatch.setenv("PATH", str(launcher.parent))
     assert guard.locate(s, s.command, understand(s.command, s.args)) == real  # and that is what the entry names from then on
     with pytest.raises(GuardError, match="launcher"):
         guard._node(str(launcher))

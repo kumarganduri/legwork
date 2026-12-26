@@ -157,7 +157,7 @@ def _look_at(server: clients.Server) -> Finding:
         return Finding(server, LEGWORK, keys=keys)
     try:
         command, *args = _filled(server, [server.command, *server.args])
-        return Finding(server, FULL_ACCESS, guard.fits(guard.understand(command, args, _cwd(server))), keys=keys)
+        return Finding(server, FULL_ACCESS, guard.fits(guard.understand(command, args, _cwd(server), path=guard.its_path(server))), keys=keys)
     except GuardError as exc:
         container = Path(server.command).name in ("docker", "podman", "nerdctl", "container") and not _in_project(server, server.command)
         return Finding(server, CONTAINER if container else FULL_ACCESS, unsupported=str(exc), keys=keys)
@@ -376,9 +376,9 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         filled = guard.split(_filled(server, words))
         keep = inside is not None and not server.shared
         known = _run_flags(server)[2] if keep else ""
-        plan = guard.understand(filled[0], filled[1:], _cwd(server), known if os.access(known, os.X_OK) else "")
+        plan = guard.understand(filled[0], filled[1:], _cwd(server), known if os.access(known, os.X_OK) else "", guard.its_path(server))
         using = guard.locate(server, filled[0], plan)
-        plan = guard.understand(filled[0], filled[1:], _cwd(server), using)
+        plan = guard.understand(filled[0], filled[1:], _cwd(server), using, guard.its_path(server))
         run_name = guard.shell_name(server)
         if keep:
             grants, named, _ = _run_flags(server)
@@ -387,7 +387,8 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         else:
             # A project's entry can arrive with grants in it. They are not
             # the user's, so they count for nothing.
-            grants, notes = guard.suggest(server, plan)
+            agreed = guard.check(choices.read, choices.write, False, ())
+            grants, notes = guard.suggest(server, plan, (*agreed.read, *agreed.write), choices.network)
             if inside:
                 notes.append("it is in the sandbox already, by a config that came with the project; name again what you want to allow")
         extra = guard.check(choices.read, choices.write, False, ())
