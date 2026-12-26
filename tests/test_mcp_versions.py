@@ -126,3 +126,20 @@ def test_an_old_server_s_own_refusal_is_the_one_reported():
             client.initialize(timeout=10)
     finally:
         client.close()
+
+
+def test_the_hub_speaks_of_the_registry_only_when_it_has_one(tmp_path, monkeypatch):
+    """0.8.0 ships with registry servers off. The hub still told every AI to
+    search the MCP registry (found 2026-12-26)."""
+    import json
+
+    monkeypatch.setenv("LEGWORK_HOME", str(tmp_path))
+    said = {}
+    for name, url in (("off", "off"), ("on", str(tmp_path))):
+        monkeypatch.setenv("LEGWORK_INDEX_URL", url)
+        h = hub.Hub((), False, write=lambda m: None)
+        said[name] = json.dumps([ask(h, m)["result"] for m in ("server/discover", "tools/list")], ensure_ascii=False)
+    assert "registry" in said["on"] and "registry" not in said["off"].lower()
+    assert "in the MCP registry" in said["on"]
+    # Nothing but those words differs: the same tools with the same parameters.
+    assert said["off"].count('"name"') == said["on"].count('"name"') and "find_tools" in said["off"]

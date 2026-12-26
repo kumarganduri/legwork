@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 import sys
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -53,6 +54,8 @@ def _tilde(path: Path | str) -> str:
     text, home = str(path), str(Path.home())
     return _shown("~" + text[len(home):] if text == home or text.startswith(home + "/") else text, 300)
 
+
+ISSUES = "https://github.com/kumarganduri/legwork/issues"
 
 # What an app opened from the Dock or a menu has.
 _SHORT_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -206,10 +209,26 @@ def _command(verb: str, name: str) -> str:
     return f"{_legwork()} {verb} {shlex.quote(shown) if shown == name else 'NAME'}"
 
 
-def audit(as_json: bool = False) -> int:
+def _share(found: list[Finding], unread: int) -> int:
+    """One line to post: counts, and nothing that says what the user runs."""
+    if not found:
+        print("No MCP servers found, so there is nothing to share.")
+        return 1 if unread else 0
+    exposed = sum(1 for f in found if f.access == FULL_ACCESS)
+    loose = sum(1 for f in found if f.access == FULL_ACCESS and f.plan and f.plan.packages and not f.plan.pinned)
+    keys = sum(1 for f in found if f.keys)
+    print(f"My MCP servers: {exposed} of {len(found)} run with full access to my computer, {loose} {'has' if loose == 1 else 'have'} no fixed version, "
+          f"{keys} {'has' if keys == 1 else 'have'} a key in plain text."
+          + (f" ({_count(unread, 'config')} couldn't be read.)" if unread else "") + " Yours: uvx legwork-mcp@latest audit")
+    return 0
+
+
+def audit(as_json: bool = False, share: bool = False) -> int:
     servers, problems = clients.read_all()
     found = [look_at(s) for s in [*servers, *clients.extensions()]]
     unread = [{"app": c.client, "config": _tilde(c.path), "reason": reason} for c, reason in problems]
+    if share:
+        return _share(found, len(unread))
     if as_json:
         print(json.dumps({"schema": 1, "servers": [f.to_dict() for f in found], "not_read": unread}, indent=2))
         return 1 if problems and not found else 0
@@ -408,6 +427,10 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         _print_blocked(trial.blocked)
         print("    Your config was not changed. If it needs more, add --allow-read FOLDER, --allow-write FOLDER or --allow-net"
               + (", or --install-scripts if a part of it is missing." if plan.packages else "."))
+        if plan.packages and not server.shared:
+            # Only the package's name, and only if the user opens it.
+            title = urllib.parse.quote(f"protect: {plan.package} doesn't start", safe="")
+            print(f"    If it should work, tell us (the link holds the package's name and nothing else):\n    {ISSUES}/new?title={title}")
         guard.drop(folder, state)
         return 1
     hashes = guard.tool_hashes(trial.tools)

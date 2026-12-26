@@ -603,7 +603,9 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--commit", type=_full_sha, metavar="SHA", help="scan this commit (full SHA) instead of the default branch as it is now")
     scan.add_argument("--json", action="store_true", help="print the receipt as JSON")
     audit = sub.add_parser("audit", help="what every MCP server set up in your AI apps can reach; starts and sends nothing")
-    audit.add_argument("--json", action="store_true", help="print it as JSON")
+    how = audit.add_mutually_exclusive_group()
+    how.add_argument("--json", action="store_true", help="print it as JSON")
+    how.add_argument("--share", action="store_true", help="print one line to post: counts only, no names")
     protect = sub.add_parser(
         "protect", allow_abbrev=False, help="move an MCP server you already use into the sandbox",
         description="Installs, scans and tries the server in the sandbox, and shows the change. Your config changes only with --apply.",
@@ -636,7 +638,7 @@ def main(argv: list[str] | None = None) -> int:
         from legwork import protect as existing
 
         if args.command == "audit":
-            return existing.audit(args.json)
+            return existing.audit(args.json, args.share)
         if args.command == "unprotect":
             return existing.unprotect(args.name, args.app, args.apply)
         if args.command == "run":
