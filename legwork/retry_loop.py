@@ -142,10 +142,18 @@ def _no_progress(_message: str) -> None:
     pass
 
 
+# These run outside the sandbox, and `python -c` imports from the current
+# folder first: an ensurepip.py in a cloned repo ran when Legwork looked for a
+# Python there (found by our review, 2026-12-26). -I leaves out the current
+# folder and PYTHON* settings; / is somewhere nobody else can write.
+_ASK_PYTHON = ("-I", "-c")
+
+
 def _python_version(path: str) -> tuple[int, int] | None:
     try:
         out = subprocess.run(
-            [path, "-c", "import sys; print(sys.version_info[0], sys.version_info[1])"],
+            [path, *_ASK_PYTHON, "import sys; print(sys.version_info[0], sys.version_info[1])"],
+            cwd="/",
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -162,7 +170,7 @@ def _has_venv(path: str) -> bool:
     python3-venv is installed; skip such an interpreter rather than fail
     every build on it."""
     try:
-        return subprocess.run([path, "-c", "import ensurepip, venv"], stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False).returncode == 0
+        return subprocess.run([path, *_ASK_PYTHON, "import ensurepip, venv"], cwd="/", stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=False).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 

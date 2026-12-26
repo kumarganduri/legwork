@@ -453,3 +453,35 @@ def test_intel_macs_install_cryptography_from_a_wheel(tmp_path, system, machine,
     assert result.success is True
     assert env["PATH"].split(":")[0].endswith(".venv/bin")
     assert (env.get("PIP_ONLY_BINARY") == "cryptography") is wheels_only
+
+
+def test_a_file_in_the_current_folder_is_not_run(tmp_path, monkeypatch):
+    """Legwork can be started in a cloned repo: an AI app starts the hub in the
+    project's folder. `python -c "import ensurepip"` took the repo's own
+    ensurepip.py and ran it outside the sandbox (our review, 2026-12-26)."""
+    import sys
+
+    from legwork import repo_fetcher, retry_loop
+
+    marker = tmp_path / "ran"
+    for name in ("ensurepip", "venv", "platform", "os", "site", "sitecustomize", "encodings"):
+        (tmp_path / f"{name}.py").write_text(f"open({str(marker)!r}, 'a').write({name!r})\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    assert retry_loop._python_version(sys.executable) == sys.version_info[:2]
+    retry_loop._has_venv(sys.executable)
+    retry_loop._find_system_python()
+    assert not marker.exists()
+
+    # And git must not take its settings from the repository it is started in.
+    import subprocess
+
+    script = tmp_path / "helper"
+    script.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    script.chmod(0o755)
+    subprocess.run(["git", "init", "-q", "."], check=True)
+    subprocess.run(["git", "config", "core.sshCommand", str(script)], check=True)
+    for ask in (lambda: repo_fetcher.remote_head_sha("ssh://git@localhost:1/x"),):
+        with pytest.raises(repo_fetcher.RepoAccessError):
+            ask()
+    assert not marker.exists()
