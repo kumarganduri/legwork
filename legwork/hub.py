@@ -31,6 +31,7 @@ to stdout.
 
 from __future__ import annotations
 
+import collections
 import fcntl
 import json
 import os
@@ -56,11 +57,13 @@ from legwork import (
     sandbox_runner,
     seccomp_notify,
 )
-from legwork.mcp_stdio import MCPClientError, StdioMCPClient
+from legwork.mcp_stdio import META, MODERN_VERSION, UNSUPPORTED_VERSION, MCPClientError, StdioMCPClient
 from legwork.registry import RegistryRef
 from legwork.repo_fetcher import InvalidRepoURLError, parse_repo_url
 
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
+_SUBSCRIPTION = META + "subscriptionId"
+MAX_LISTENERS = 16
 # How long install_tool / install_status wait for a running install before
 # answering "still installing". Long enough that a cached install usually
 # finishes within one call (Claude Desktop polled four times in 13s at 20s
@@ -195,6 +198,39 @@ STATIC_TOOLS = [
 ]
 
 
+# What the texts above say about the MCP registry, and what they say when this
+# Legwork has no registry index: an AI told it can search the registry would
+# try, and spend its context on it.
+_REGISTRY_WORDS = (
+    ("Legwork finds open-source tools on GitHub and in the MCP registry and installs them", "Legwork finds open-source tools on GitHub and installs them"),
+    ("""which a person has
+   reviewed; then a server from the MCP registry (registry:...), which Legwork has run
+   but nobody has reviewed; then another repo: an established, maintained, licensed
+   one, and be wary""", """which a person has
+   reviewed; then another repo: an established, maintained, licensed one, and be wary"""),
+    ("install_tool with the repo, or the whole registry:... name.", "install_tool with the repo."),
+    ("Repository, server and tool descriptions", "Repository and tool descriptions"),
+    ("Searches GitHub, the Legwork cache and the MCP registry, with facts to choose by (stars, license, freshness, cached, already has "
+     "an MCP server, how many of a registry server's tools worked in testing). ",
+     "Searches GitHub and the Legwork cache, with facts to choose by (stars, license, freshness, cached, already has an MCP server). "),
+    ("Install a GitHub repo, or a server from the MCP registry, usually one picked with find_tools, as a tool",
+     "Install a GitHub repo, usually one picked with find_tools, as a tool"),
+    ("; or a registry server's whole name from find_tools, e.g. 'registry:npm/@scope/server'. A registry server has no network, and commit and "
+     "install_command don't apply to it", ""),
+    (" or 'registry:npm/@scope/server'", ""),
+)
+
+
+def _without_registry(value):
+    if isinstance(value, str):
+        for said, instead in _REGISTRY_WORDS:
+            value = value.replace(said, instead)
+        return value
+    if isinstance(value, dict):
+        return {key: _without_registry(inner) for key, inner in value.items()}
+    return [_without_registry(inner) for inner in value] if isinstance(value, list) else value
+
+
 def _use_tool(network: bool) -> dict:
     return _tool(
         "use_tool",
@@ -300,6 +336,10 @@ class Hub:
         self.outputs_dir = outputs_dir  # where files tools make are copied; None: not copied
         self.limit_net = allow_net
         self._write = write or _write_stdout
+        self._modern = False  # the client speaks MCP 2026-07-28: no handshake, and it asks for what it wants to hear
+        self._listeners: list = []  # ids of its open subscriptions/listen requests
+        self._cancelled: collections.deque = collections.deque(maxlen=64)  # a cancel can be handled before its listen
+        self._listeners_lock = threading.Lock()
         self._serve_command = serve_command or _default_serve_command
         self.installed: dict[str, Installed] = {}
         self.jobs: dict[str, Job] = {}
@@ -555,7 +595,7 @@ class Hub:
         more = f"; and {len(blocked) - 8} more" if len(blocked) > 8 else ""
         result.setdefault("content", []).append({"type": "text", "text": (
             f"[Legwork: during this call the sandbox blocked {item.slug}: {listed}{more}. Nothing was let through. "
-            f"Recorded in `legwork log {item.slug}`.]"
+            f"Recorded in `{local_store.command_name()} log {item.slug}`.]"
         )})
 
     def _record_denials(self, slug: str, tool: str, root: int, since: float, until: float) -> None:
@@ -816,7 +856,7 @@ class Hub:
         """What a registry server was installed from, for the ready message."""
         version = item.install.version
         lines = [f"Version {version} from Legwork's registry index, installed from the files it names, with install scripts off "
-                 f"(`legwork show {item.slug}` lists them). Legwork has run it; nobody has reviewed it."]
+                 f"(`{local_store.command_name()} show {item.slug}` lists them). Legwork has run it; nobody has reviewed it."]
         update = self._update(_registry_ref(item.slug), item)
         if update:
             lines.append(f"Version {update} is in the index now. To update, call install_tool with the same name.")
@@ -881,7 +921,7 @@ class Hub:
         if item.removed is not None:
             ref = _registry_ref(item.slug)
             return (f"{registry_store.removed_error(ref, item.removed)} Its files were deleted. "
-                    f"To clear this note, run `legwork clean {item.slug}`.")
+                    f"To clear this note, run `{local_store.command_name()} clean {item.slug}`.")
         grants = ", ".join(str(p) for p in item.allow_read) or "none of your folders"
         prefix = self._prefix(item.slug)
         tools = "\n".join(f"  - {t['name']}: {_first_sentence(t.get('description') or '')}" for t in item.tools) or "  (none listed)"
@@ -997,8 +1037,50 @@ class Hub:
 
     # --- MCP protocol ---------------------------------------------------------
 
+    def _words(self, texts):
+        """The hub's own texts, without the registry when this Legwork has no
+        index of it and nothing from it is installed."""
+        if self.index is not None or any(_is_registry(item.slug) for item in self._items()):
+            return texts
+        return _without_registry(texts)
+
     def _notify(self, method: str) -> None:
-        self._write({"jsonrpc": "2.0", "method": method})
+        """Tell the client its tool list changed: a client that shook hands
+        always, a modern one (2026-07-28) only where it asked to hear."""
+        if not self._modern:
+            self._write({"jsonrpc": "2.0", "method": method})
+        with self._listeners_lock:
+            for listener in self._listeners:
+                self._write({"jsonrpc": "2.0", "method": method, "params": {"_meta": {_SUBSCRIPTION: listener}}})
+
+    def _modern_request(self, method: str, msg_id, params: dict, version: object) -> dict | None:
+        """One request of MCP 2026-07-28: it names its own version, there is no
+        handshake, and the result says that it is complete."""
+        if version != MODERN_VERSION:
+            return {"jsonrpc": "2.0", "id": msg_id, "error": {
+                "code": UNSUPPORTED_VERSION, "message": "Unsupported protocol version",
+                "data": {"supported": [MODERN_VERSION, *SUPPORTED_PROTOCOLS], "requested": str(version)[:40]}}}
+        self._modern = True
+        if method == "subscriptions/listen":
+            asked = params.get("notifications")
+            tools = isinstance(asked, dict) and asked.get("toolsListChanged") is True
+            with self._listeners_lock:  # acknowledged before anything else is sent for it
+                self._write({"jsonrpc": "2.0", "method": "notifications/subscriptions/acknowledged", "params": {
+                    "_meta": {_SUBSCRIPTION: msg_id}, "notifications": {"toolsListChanged": True} if tools else {}}})
+                if tools and msg_id not in self._listeners and msg_id not in self._cancelled:
+                    self._listeners = [*self._listeners, msg_id][-MAX_LISTENERS:]
+            return None  # answered when the client cancels it or the hub ends
+        if method == "server/discover":
+            result = {"supportedVersions": [MODERN_VERSION, *SUPPORTED_PROTOCOLS], "capabilities": {"tools": {"listChanged": True}},
+                      "instructions": self._words(INSTRUCTIONS)}
+        elif method in ("tools/list", "tools/call"):
+            result = self._dispatch(method, params)
+        else:
+            raise _MethodNotFound
+        if method != "tools/call":
+            result = {**result, "ttlMs": 0, "cacheScope": "private"}  # installs change the list
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {
+            **result, "resultType": "complete", "_meta": {META + "serverInfo": {"name": "legwork", "version": _version()}}}}
 
     def handle(self, message) -> dict | None:
         # A batch array or a bare value got no reply at all (fresh QA, 2026-10-03).
@@ -1006,10 +1088,17 @@ class Hub:
             return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request: expected one JSON-RPC object"}}
         method, msg_id, params = message.get("method"), message.get("id"), message.get("params") or {}
         if msg_id is None:
+            if method == "notifications/cancelled" and isinstance(params, dict):
+                with self._listeners_lock:
+                    self._listeners = [i for i in self._listeners if i != params.get("requestId")]
+                    self._cancelled.append(params.get("requestId"))
             return None  # a notification: nothing to answer
         if not isinstance(method, str) or not isinstance(params, dict):
             return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "invalid params: expected a method name and an object of params"}}
+        meta = params.get("_meta")
         try:
+            if isinstance(meta, dict) and META + "protocolVersion" in meta:
+                return self._modern_request(method, msg_id, params, meta[META + "protocolVersion"])
             result = self._dispatch(method, params)
         except _MethodNotFound:
             return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": f"unknown method {method}"}}
@@ -1017,17 +1106,20 @@ class Hub:
 
     def _dispatch(self, method: str, params: dict) -> dict:
         if method == "initialize":
+            self._modern = False
+            with self._listeners_lock:
+                self._listeners = []
             asked = params.get("protocolVersion")
             return {
                 "protocolVersion": asked if asked in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[0],
                 "capabilities": {"tools": {"listChanged": True}},
                 "serverInfo": {"name": "legwork", "version": _version()},
-                "instructions": INSTRUCTIONS,
+                "instructions": self._words(INSTRUCTIONS),
             }
         if method == "ping":
             return {}
         if method == "tools/list":
-            return {"tools": [*STATIC_TOOLS, _use_tool(self.limit_net), *self._exported()]}
+            return {"tools": [*self._words([*STATIC_TOOLS, _use_tool(self.limit_net)]), *self._exported()]}
         if method == "tools/call":
             return self._call_tool(params.get("name", ""), params.get("arguments") or {})
         raise _MethodNotFound
@@ -1255,7 +1347,7 @@ def _build_line(slug: str) -> str:
     return (
         f"Built from {slug}@{record.commit_sha[:12]} with {who} (sha256 {record.wrapper_sha256[:12]}); "
         f"install: {_first_sentence(record.install_command.splitlines()[0] if record.install_command else '', 100)}; "
-        f"{len(record.packages)} packages installed (`legwork show {slug}` lists them).\n"
+        f"{len(record.packages)} packages installed (`{local_store.command_name()} show {slug}` lists them).\n"
         + (f"During install it reached: {', '.join(h.removesuffix(':443') for h in record.install_hosts[:8])}"
            + (f" and {len(record.install_hosts) - 8} more" if len(record.install_hosts) > 8 else "")
            + (" (recorded by Legwork outside the sandbox).\n" if record.install_hosts_complete else

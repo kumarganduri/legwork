@@ -1,12 +1,13 @@
 [project]
 name = "legwork-mcp"
-version = "0.7.25"
-description = "Your AI finds the open-source tool it needs on GitHub; Legwork installs it in a sandbox as an MCP tool."
+version = "0.8.0"
+description = "See what your MCP servers can reach, and run them in a sandbox. Your AI can also find open-source tools on GitHub and install them there."
 dynamic = ["readme"]
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = []
+# tomllib is in Python from 3.11 on. Without it an audit on 3.10 can't read Codex's config.
+dependencies = ['tomli>=2.0.1; python_version < "3.11"']
 keywords = ["mcp", "model-context-protocol", "llm", "agents", "sandbox", "codegen"]
 classifiers = [
     "Development Status :: 3 - Alpha",

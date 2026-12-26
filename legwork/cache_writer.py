@@ -44,7 +44,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from legwork import cache_reader, codegen, repo_fetcher, sandbox_runner
-from legwork.local_store import BuildRecord, NoBuildError
+from legwork.local_store import BuildRecord, NoBuildError, command_name
 from legwork.repo_fetcher import RepoRef
 
 WRAPPER_LANGUAGE = "python"
@@ -269,7 +269,7 @@ def check_staleness(ref: RepoRef, build_sha: str, entry_dir: Path) -> tuple[list
         warnings.append(
             StaleCacheEntryWarning(
                 f"This build may be stale — repo has new commits. It's from {build_sha[:12]}; "
-                f"{ref.slug} is now at {current[:12]}. Rebuild with `legwork {ref.slug}` to contribute a current wrapper."
+                f"{ref.slug} is now at {current[:12]}. Rebuild with `{command_name()} {ref.slug}` to contribute a current wrapper."
             )
         )
     return warnings, build_behind
@@ -358,7 +358,7 @@ def write_entry(ref: RepoRef, record: BuildRecord, cache_dir: Path = DEFAULT_CAC
     Staleness comes back as warnings on the entry."""
     clone = Path(record.attempt_dir).parent / "repo"
     if not clone.is_dir():
-        raise NoBuildError(f"The source clone for {ref.slug} is gone ({clone}) — rebuild with `legwork {ref.slug}`.")
+        raise NoBuildError(f"The source clone for {ref.slug} is gone ({clone}) — rebuild with `{command_name()} {ref.slug}`.")
     wrapper_code = Path(record.wrapper_path).read_text()
 
     check_verbatim_copy(wrapper_code, clone)

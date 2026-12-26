@@ -194,6 +194,14 @@ def test_linux_grants_are_read_only_binds_and_network_is_opt_in():
     assert args.index("--ro-bind", args.index("--bind")) < args.index("--remount-ro")
 
 
+def test_a_folder_granted_for_both_can_be_changed_on_linux():
+    """The later mount wins: read-only came last and undid the write grant."""
+    folder = Path("/data/project")
+    args = _bwrap_args(Path("/w"), False, extra_writable=(folder,), read_only=(folder,))
+    at = [i for i, a in enumerate(args) if a == str(folder)]
+    assert args[at[-1] - 2] == "--bind" and "--ro-bind" in args[: at[-1] - 2]
+
+
 def test_macos_grants_are_read_only_in_the_profile(tmp_path):
     profile = sandbox_runner._generate_profile(tmp_path, allow_network=False, read_only=(tmp_path / "Downloads",))
     assert profile.params["GRANT_0"] == str((tmp_path / "Downloads").resolve())
