@@ -527,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] == "serve-registry":
         return cmd_serve_registry(argv[1:])
     commands = ("build", "serve", "contribute", "clean", "find", "hub", "doctor", "show", "log", "scan",
-                "audit", "check", "clone", "try", "lock", "dev", "protect", "unprotect", "run")
+                "audit", "check", "clone", "try", "lock", "dev", "acts", "allow", "protect", "unprotect", "run")
     if argv and argv[0] not in (*commands, "-h", "--help", "-V", "--version"):
         if not argv[0].startswith("-") and "/" not in argv[0]:
             # "legwork doctr" said "Invalid repo URL: 'doctr'" (fresh QA, 2026-10-03)
@@ -574,6 +574,13 @@ def main(argv: list[str] | None = None) -> int:
     clone_parser.add_argument("repo", help="owner/repo or a github.com address")
     clone_parser.add_argument("folder", nargs="?", help="where to put it (default: a folder with the repo's name)")
     clone_parser.add_argument("--anyway", action="store_true", help="clone it with a warning sign too")
+    acts_parser = sub.add_parser("acts", help="what your MCP servers have done with their keys, and what was stopped")
+    acts_parser.add_argument("server", nargs="?", help="only this one")
+    acts_parser.add_argument("--json", action="store_true", help="print it as JSON")
+    allow_parser = sub.add_parser("allow", help="let a server do something that Legwork stopped")
+    allow_parser.add_argument("server", help="as `legwork acts` shows it")
+    allow_parser.add_argument("act", help="as `legwork acts` shows it, in quotes")
+    allow_parser.add_argument("--not", dest="off", action="store_true", help="stop it from now on")
     lock_parser = sub.add_parser("lock", usage="%(prog)s [FOLDER] [--runs N] [--seconds N] [--reach ADDRESS] [--key NAME=ADDRESS] [--accept] [-- COMMAND]", help="write down what a project does, in legwork.lock",
                                  description="Runs a copy of the project in the sandbox and writes down which programs it starts and which addresses it reaches. Opening a secret can't be written down.")
     lock_parser.add_argument("folder", nargs="?", default=".", help="the project (default: this folder)")
@@ -609,6 +616,7 @@ def main(argv: list[str] | None = None) -> int:
     network.add_argument("--no-net", action="store_const", const=False, dest="network", help="don't, even if it holds a key")
     protect.add_argument("--chips", action="store_true", help="give it chips for its keys: it works, and never sees the keys themselves")
     protect.add_argument("--chip", action="append", metavar="NAME=ADDRESS", default=[], help="a chip for this key, which may go only to ADDRESS (repeatable)")
+    protect.add_argument("--strict", action="store_true", help="with chips: also stop every new act that writes, until you allow it")
     protect.add_argument("--install-scripts", action="store_const", const=True, help="run its packages' install scripts, in the sandbox")
     unprotect = sub.add_parser("unprotect", help="undo `legwork protect`")
     unprotect.add_argument("name", help="the server's name, as `legwork audit` shows it")
@@ -622,6 +630,7 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--allow-net", action="store_true", help="let it use the internet (off by default)")
     run_parser.add_argument("--env", action="append", metavar="NAME", default=[], help="pass it this environment variable (repeatable)")
     run_parser.add_argument("--chip", action="append", metavar="NAME[=ADDRESS]", default=[], help="give it a chip for this key and never the key itself; the key goes only to ADDRESS (repeatable)")
+    run_parser.add_argument("--strict", action="store_true", help="with a chip: also stop every new act that writes, until you allow it")
     build = sub.add_parser("build", help="build an MCP wrapper for a GitHub repo (also: legwork <repo>)")
     build.add_argument("repo", help="github.com URL or owner/repo")
     build.add_argument("--no-cache", action="store_true", help="always write a fresh wrapper, even if the repo is in the Legwork cache")
@@ -674,6 +683,10 @@ def main(argv: list[str] | None = None) -> int:
         from legwork import check
 
         return check.check(args.project, args.json, args.new_since)
+    if args.command in ("acts", "allow"):
+        from legwork import protect as existing
+
+        return existing.acts_of(args.server, args.json) if args.command == "acts" else existing.allow(args.server, args.act, not args.off)
     if args.command in ("lock", "dev"):
         from legwork import tryout
 
@@ -696,10 +709,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "unprotect":
             return existing.unprotect(args.name, args.app, args.apply)
         if args.command == "run":
-            return existing.run(args.name, args.using, args.allow_read, args.allow_write, args.allow_net, args.env, server_command, _notify_fd, args.chip)
+            return existing.run(args.name, args.using, args.allow_read, args.allow_write, args.allow_net, args.env, server_command, _notify_fd, args.chip, args.strict)
         if bool(args.name) == args.all:
             protect.error("name one server, or use --all")
-        choices = existing.Choices(tuple(args.allow_read), tuple(args.allow_write), args.network, args.install_scripts, args.update, args.apply, args.chips, tuple(args.chip))
+        choices = existing.Choices(tuple(args.allow_read), tuple(args.allow_write), args.network, args.install_scripts, args.update, args.apply, args.chips, tuple(args.chip), args.strict)
         if args.all:
             return existing.protect_all(args.app, choices, _self_command())
         return existing.protect(args.name, args.app, choices, _self_command())

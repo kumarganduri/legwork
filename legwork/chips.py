@@ -34,7 +34,7 @@ import binascii
 import contextlib
 import io
 import itertools
-import os
+import json
 import re
 import secrets
 import select
@@ -42,9 +42,9 @@ import socket
 import socketserver
 import ssl
 import string
-import subprocess
 import tempfile
 import threading
+import time
 import urllib.parse
 import zipfile
 import zlib
@@ -52,12 +52,13 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from legwork import netlog
+from legwork import acts, certificates, netlog
 
 MAX_HEAD = 64 * 1024
 MAX_KEPT = 8 * 1024 * 1024  # of a request that goes nowhere, to see what was in it
 IDLE_SECONDS = 300
 HEAD_SECONDS = 20
+AFTER_SECONDS = 3600  # how long a server that read something private is watched where it writes in public
 _HEX = set("0123456789abcdef")
 
 # Where a key of this form is used. Longest first: sk-ant- before sk-.
@@ -216,31 +217,11 @@ class Authority:
     this run. The keys stay in a folder outside the sandbox."""
 
     def __init__(self, folder: Path) -> None:
-        self._folder, self._lock, self._made = folder, threading.Lock(), {}
+        self._folder, self._lock = folder, threading.Lock()
+        self._made: dict[str, ssl.SSLContext] = {}
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self._ca = folder / "ca.pem"
-        config = folder / "ca.cnf"
-        config.write_text("[req]\ndistinguished_name=n\nx509_extensions=x\nprompt=no\n[n]\nCN=Legwork, for one run\n"
-                          "[x]\nbasicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign\nsubjectKeyIdentifier=hash\n")
-        self._key(folder / "ca.key")
-        self._openssl("req", "-x509", "-new", "-sha256", "-key", str(folder / "ca.key"), "-config", str(config), "-days", "7", "-out", str(self._ca))
-
-    def _openssl(self, *args: str) -> None:
-        program = next((p for p in ("/usr/bin/openssl", "/bin/openssl", "/usr/local/bin/openssl") if os.access(p, os.X_OK)), None)
-        if program is None:
-            raise ChipError("openssl isn't installed, and chips for keys need it")
-        try:
-            subprocess.run([program, *args], cwd="/", stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise ChipError("openssl couldn't make a certificate") from exc
-
-    def _key(self, path: Path) -> None:
-        self._openssl("ecparam", "-genkey", "-name", "prime256v1", "-noout", "-out", str(path))
-        path.chmod(0o600)
-
-    @property
-    def certificate(self) -> str:
-        return self._ca.read_text()
+        self._key = certificates.Key()  # in memory only
+        self.certificate = certificates.certificate(self._key, self._key)
 
     def context(self, host: str) -> ssl.SSLContext:
         if not _HOST.fullmatch(host):
@@ -249,16 +230,12 @@ class Authority:
             if host not in self._made and len(self._made) >= 500:
                 raise ChipError("too many addresses")
             if host not in self._made:
-                base = self._folder / f"h{len(self._made)}"
-                key, asked, made, about = (base.with_suffix(s) for s in (".key", ".csr", ".pem", ".cnf"))
-                about.write_text(f"[req]\ndistinguished_name=n\nprompt=no\n[n]\nCN=Legwork\n[x]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
-                                 f"extendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\nsubjectAltName=critical,{'IP' if re.fullmatch(r'[0-9.]+', host) else 'DNS'}:{host}\n")
-                self._key(key)
-                self._openssl("req", "-new", "-sha256", "-key", str(key), "-config", str(about), "-out", str(asked))
-                self._openssl("x509", "-req", "-sha256", "-in", str(asked), "-CA", str(self._ca), "-CAkey", str(self._folder / "ca.key"), "-set_serial", str(secrets.randbits(120)),
-                              "-days", "7", "-extfile", str(about), "-extensions", "x", "-out", str(made))
+                key, file = certificates.Key(), self._folder / f"h{len(self._made)}.pem"
+                file.touch(mode=0o600)
+                file.write_text(key.pem() + certificates.certificate(key, self._key, host))
                 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-                context.load_cert_chain(made, key)
+                context.load_cert_chain(file)
+                file.unlink()
                 context.set_alpn_protocols(["http/1.1"])
                 self._made[host] = context
             return self._made[host]
@@ -643,6 +620,18 @@ class _Handler(socketserver.BaseRequestHandler):
         exchange.saw(host, port, done, "swapped")
         exchange.saw(host, port, found - done, "kept")
         guarded = secure and any((host, port) in c.hosts for c in exchange.chips)
+        # The start of the body is held until it is known what the request
+        # does (acts.py): that can stand in it.
+        coming, held = body(reader, head), bytearray()
+        if waits:
+            client.sendall(b"HTTP/1.1 100 Continue\r\n\r\n")
+        for piece in coming:
+            held += piece
+            if len(held) >= acts.LOOKED_AT:
+                break
+        act = acts.act_of(host, head.method, head.target, bytes(held)) if exchange.book else None
+        if act and (said := exchange.judge(act, head.target, bytes(held), guarded, done)):
+            return self._say(client, 403, json.dumps(said).encode())
         upgrade = "upgrade" in ",".join(head.all("connection")).lower() and [u.lower() for u in head.all("upgrade")] == ["websocket"]  # another could pack the answers
         # Whole and unpacked, so that a piece of the key in the answer is seen.
         drop = {"proxy-connection", "proxy-authorization", "accept-encoding", "expect", "te", "trailer", "keep-alive", *(("range", "if-range", "sec-websocket-extensions", "http2-settings") if guarded else ()), *(() if upgrade else ("connection", "upgrade"))}
@@ -654,22 +643,20 @@ class _Handler(socketserver.BaseRequestHandler):
             return self._say(client, 502)
         stats = exchange.note(host, port, connected=True)
         with upstream:
-            if waits:
-                client.sendall(b"HTTP/1.1 100 Continue\r\n\r\n")
             data = head.data()
             upstream.sendall(data)
             stats.bytes_out += len(data)
             chunked, kept = bool(head.all("transfer-encoding")), bytearray()
-            for piece in body(reader, head):
+            for piece in itertools.chain([bytes(held)] if held else [], coming):
                 kept += piece[: MAX_KEPT - len(kept)]
                 upstream.sendall(b"%x\r\n%s\r\n" % (len(piece), piece) if chunked else piece)
                 stats.bytes_out += len(piece)
             if chunked:
                 upstream.sendall(b"0\r\n\r\n")
             exchange.saw(host, port, carried(bytes(kept), exchange.marks), "kept")
-            self._answer(client, reader, upstream, stats, head.method, upgrade, _Guard(exchange.chips, host, port) if guarded else None)
+            self._answer(client, reader, upstream, stats, head.method, upgrade, _Guard(exchange.chips, host, port) if guarded else None, act if guarded and done else None)
 
-    def _answer(self, client, reader: Reader, upstream, stats, method: str, upgrade: bool, guard: _Guard | None) -> None:
+    def _answer(self, client, reader: Reader, upstream, stats, method: str, upgrade: bool, guard: _Guard | None, act: acts.Act | None = None) -> None:
         """The answer, in our own framing: a key that is cut in two by the
         service's own is one again."""
         came = Reader(upstream)
@@ -726,6 +713,7 @@ class _Handler(socketserver.BaseRequestHandler):
             # A short one is looked at whole, for an error that says so. A
             # longer one goes on as it comes, and is cut.
             whole = b"".join(pieces)
+            self._came(act, status, whole)
             if guard.sees(whole):
                 stopped(SHOWED_IT)
                 return self._say(client, 502)
@@ -735,19 +723,32 @@ class _Handler(socketserver.BaseRequestHandler):
         self.begun = True
         if empty:
             return
+        seen = bytearray()
         for piece in pieces:
             stats.bytes_in += len(piece)
+            if guard:
+                seen += piece[: acts.LOOKED_AT - len(seen)]
             if guard and guard.sees(piece):
                 # Without the last part, so that nobody takes it for whole.
                 return stopped(SHOWED_IT)
             client.sendall(b"%x\r\n%s\r\n" % (len(piece), piece))
         client.sendall(b"0\r\n\r\n")
+        self._came(act, status, bytes(seen))
+
+    def _came(self, act: acts.Act | None, status: int, text: bytes) -> None:
+        """Private text has come: its fingerprints are kept."""
+        book = self.server.exchange.book
+        if book and act and text and status < 300 and act.kind == acts.READ and act.method in ("GET", "QUERY", "HEAD"):
+            book.came(acts.source_of(act), acts.fingerprints(text, book.salt))
+            if act.host == "api.github.com":
+                self.server.exchange.read_in(act.place)
 
     @staticmethod
-    def _say(client, code: int) -> None:
+    def _say(client, code: int, words: bytes = b"") -> None:
         text = {200: "OK", 400: "Bad Request", 403: "Refused by Legwork", 502: "Bad Gateway"}[code]
         with contextlib.suppress(OSError):
-            client.sendall(f"HTTP/1.1 {code} {text}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode())
+            kind = "Content-Type: application/json\r\n" if words else ""
+            client.sendall(f"HTTP/1.1 {code} {text}\r\n{kind}Content-Length: {len(words)}\r\nConnection: close\r\n\r\n".encode() + words)
 
 
 SHOWED_IT = "its answer held a piece of your key, so it was cut off, and the key is off until the next start"
@@ -838,13 +839,17 @@ class Exchange:
     """The proxy for one run: with Exchange(chips, allowed, ...) as it: ..."""
 
     def __init__(self, chips: Iterable[Chip], allowed: Callable[[str, int], bool], bait: Iterable[Mark] = (), answer: int = 403,
-                 connect: Callable[[str, int, bool], socket.socket] = _connect) -> None:
+                 connect: Callable[[str, int, bool], socket.socket] = _connect, server: str = "", book: acts.Book | None = None, strict: bool = False) -> None:
         self.chips, self.allowed, self.answer, self.connect = list(chips), allowed, answer, connect
         self.marks = [*(Mark(c.name, c.chip.encode(), True) for c in self.chips), *bait]
         self.places = threading.BoundedSemaphore(200)
         self.sent: list[Sent] = []
         self.off: set[str] = set()  # keys that an answer showed a piece of
         self.closed: set[tuple[str, int]] = set()  # and where it came from
+        self.server, self.book, self.strict = server, book, strict
+        self.stopped: list[str] = []  # acts and flows that were stopped, or only seen, in words
+        self._public: dict[str, bool | None] = {}
+        self._private_read: dict[str, float] = {}
         self._hosts: dict[tuple[str, int], netlog.HostStats] = {}
         self._lock = threading.Lock()
         # The run's own key lies in the home folder, which no sandbox can read;
@@ -885,6 +890,79 @@ class Exchange:
     def hosts(self) -> list[dict]:
         with self._lock:
             return [vars(s).copy() for s in sorted(self._hosts.values(), key=lambda s: (s.host, s.port))]
+
+    def judge(self, act: acts.Act, target: str, text: bytes, guarded: bool, done: set[str]) -> dict | None:
+        """None for a request that may go, or what is said in its place."""
+        book = self.book
+        assert book is not None
+        if guarded and done and not book.judge(self.server, act, self.strict):
+            self._tell(f"{self.server} wanted to do something new that {act.kind} something: {act}{f' in {act.place}' if act.place else ''}. Stopped")
+            return acts.told(self.server, act)
+        # To a service that is asked with a key of the user's, such as a
+        # model, text goes on purpose.
+        if act.kind == acts.READ and guarded:
+            return None
+        here = acts.source_of(act)
+        for source, much in sorted(acts.leaving(book, act, text, target).items(), key=lambda one: -one[1]):
+            if source.startswith("api.github.com ") and here.startswith("api.github.com "):
+                was, now = self.is_public(source.split(" ", 1)[1]), self.is_public(act.place)
+                if was or (was is False and now is False):
+                    continue  # it was public already, or stays private
+                if was is False and now:
+                    self._tell(f"{self.server} wanted to put text from {source.split(' ', 1)[1]}, which is private, into {act.place}, which is public. Stopped")
+                    return acts.told_of_flow(self.server, source.split(" ", 1)[1], act.place)
+            self._tell(f"{self.server} sent text that came from {source} to {here}")
+        return self._after_private(act, here)
+
+    def _after_private(self, act: acts.Act, here: str) -> dict | None:
+        """An AI can put what it read in other words, and then no copy is
+        found. What is known: this server read something private not long ago,
+        and now writes where all can read. That is told; with `strict` it is
+        stopped, until the user allows it."""
+        if act.kind == acts.READ or not here.startswith("api.github.com ") or not self._private_read:
+            return None
+        others = sorted(p for p, at in self._private_read.items() if p != act.place and time.monotonic() - at < AFTER_SECONDS)
+        if not others or not self.is_public(act.place):
+            return None
+        name = acts.Act(act.host, act.method, f"{act.address} in public after reading in private", acts.DESTROY, act.place)
+        assert self.book is not None
+        may = self.book.judge(self.server, name, False)
+        self._tell(f"{self.server} read {others[0]}, which is private, and then {'did' if may or not self.strict else 'wanted to do'} {act} in {act.place}, which is public" + ("" if may or not self.strict else ". Stopped"))
+        return acts.told(self.server, name) if self.strict and not may else None
+
+    def read_in(self, place: str) -> None:
+        if place and self.is_public(place) is False:
+            self._private_read[place] = time.monotonic()
+
+    def _tell(self, words: str) -> None:
+        with self._lock:
+            if words not in self.stopped:
+                self.stopped.append(words)
+
+    def is_public(self, place: str) -> bool | None:
+        """Whether a repository of GitHub's is public, asked with the user's
+        own key. None when that can't be known."""
+        if place not in self._public:
+            self._public[place] = self._ask_github(place)
+        return self._public[place]
+
+    def _ask_github(self, place: str) -> bool | None:
+        host = "api.github.com"
+        key = next((c.key for c in self.chips if (host, 443) in c.hosts and c.name not in self.off), None)
+        if key is None or not re.fullmatch(r"[\w.-]+/[\w.-]+", place):
+            return None
+        try:
+            with self.connect(host, 443, True) as service:
+                service.settimeout(15)
+                service.sendall(f"GET /repos/{place} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {key}\r\nUser-Agent: legwork\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n".encode())
+                came = Reader(service)
+                status, headers = _read_answer(came.head() or b"")
+                said = Head("", "", [(n, v) for n, v in headers if n.lower() in ("content-length", "transfer-encoding")])
+                text = b"".join(itertools.islice(body(came, said, True), 200)) if status == 200 else b""
+            private = json.loads(text)["private"]
+            return not private if isinstance(private, bool) else None
+        except (OSError, ValueError, KeyError, TypeError, Unclear):
+            return None
 
     def thefts(self) -> list[Sent]:
         """A chip or bait on its way to an address it is not for."""

@@ -79,6 +79,12 @@ _BUILDS = re.compile(r"(?:package(?:-lock)?\.json|npm-shrinkwrap\.json|yarn\.loc
                      r"Dockerfile|docker-compose\.ya?ml|binding\.gyp|build\.rs|Cargo\.toml|.+\.(?:config|rc)\.[cm]?[jt]s|\..+rc\.[cm]?js|.+\.(?:sh|command))")
 
 
+def _xcode() -> list[Path]:
+    """The Xcode that is selected, where it has another name: Xcode_16.4.app."""
+    tools, _ = sandbox_runner._developer_tools()
+    return list(dict.fromkeys(up for t in tools for up in Path(t).parents if up.suffix == ".app" and up.parent == Path("/Applications")))
+
+
 def _any_letters(name: str) -> str:
     return "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else re.escape(c) for c in name)
 
@@ -165,7 +171,7 @@ def mac_profile(box: Path, mark: str, baits: list[bait.Bait], readable: tuple[Pa
         # What is in the users' folders and on other disks isn't shown.
         '(allow file-read-metadata (require-not (require-any (subpath "/Users") (subpath "/Volumes"))))',
         '(allow file-read* (literal "/") (literal "/private") (literal "/var") (literal "/tmp") (literal "/etc") (literal "/dev") (literal "/opt") (literal "/opt/homebrew"))',
-        "(allow file-read* " + " ".join(f"(subpath {_quoted(p)})" for p in _SYSTEM) + ")",
+        "(allow file-read* " + " ".join(f"(subpath {_quoted(p)})" for p in (*_SYSTEM, *_xcode())) + ")",
         *(f"(allow file-read* (subpath {_quoted(p)}))" for p in readable),
         *(f"(allow file-read-metadata (literal {_quoted(up)}))" for p in (*readable, project) for up in p.parents),
         f"(allow file-read* file-write* (subpath {_quoted(box)}))",

@@ -335,7 +335,11 @@ def _print_alarms() -> None:
     """Keys that servers sent to an address they are not for (chips.py)."""
     from legwork import netlog
 
-    alarms = netlog.read_records(guard.alarms_path())[-200:]
+    every = netlog.read_records(guard.alarms_path())[-200:]
+    if done := list(dict.fromkeys(str(a["act"]) for a in every if a.get("act"))):
+        print("\n! What servers did, or wanted to do, with your keys. Look at why:")
+        print("\n".join(f"  {_shown(one, 300)}" for one in done[-10:]) + "\n  All they do: legwork acts")
+    alarms = [a for a in every if a.get("key")]
     if not alarms:
         return
     print("\n! Servers that sent a key where it doesn't belong. They had chips, so your keys are safe. Look at why, or remove them:")
@@ -452,12 +456,13 @@ class Choices:
     apply: bool = False
     chips: bool = False
     chip: tuple[str, ...] = ()  # NAME=ADDRESS
+    strict: bool = False
 
 
 def _run_flags(server: clients.Server) -> tuple[Grants, str, str]:
     """The grants, the name and the program an entry `protect` wrote has."""
     words = _filled(server, [server.command, *server.args])[legwork_role(server)[1] + 1:]
-    options, _ = guard._options(words, ("--allow-net",), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using", "--chip": "chip"}, "legwork run")
+    options, _ = guard._options(words, ("--allow-net", "--strict"), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using", "--chip": "chip"}, "legwork run")
     before = words[: words.index("--")]
     return guard.check(options["read"], options["write"], "--allow-net" in before, options["env"]), (options["name"] or [""])[-1], (options["using"] or [""])[-1]
 
@@ -465,8 +470,13 @@ def _run_flags(server: clients.Server) -> tuple[Grants, str, str]:
 def _run_chips(server: clients.Server) -> list[str]:
     """The keys that an entry `protect` wrote gives as chips."""
     words = _filled(server, [server.command, *server.args])[legwork_role(server)[1] + 1:]
-    options, _ = guard._options(words, ("--allow-net",), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using", "--chip": "chip"}, "legwork run")
+    options, _ = guard._options(words, ("--allow-net", "--strict"), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using", "--chip": "chip"}, "legwork run")
     return list(options["chip"] or [])
+
+
+def _own_words(server: clients.Server) -> list[str]:
+    words = _filled(server, [server.command, *server.args])
+    return words[: words.index("--")] if "--" in words else words
 
 
 def _where(server: clients.Server, one: str) -> str:
@@ -635,7 +645,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     # start that build and not the current one.
     fresh = bool(state) and state["build"] != before.get("build")
     _progress("starting it in the sandbox")
-    command = [*self_command, "run", "--name", run_name, *(["--using", using] if using else []), *grants.flags(), *(word for one in chipped for word in ("--chip", one)), "--"]
+    command = [*self_command, "run", "--name", run_name, *(["--using", using] if using else []), *grants.flags(), *(word for one in chipped for word in ("--chip", one)), *(["--strict"] if chipped and (choices.strict or (keep and "--strict" in _own_words(server))) else []), "--"]
     # As the app will: a short PATH, and the entry's settings under names
     # that act on nothing outside the sandbox.
     env = {**_plain_env(), "PATH": _SHORT_PATH, **{clients.PASS_PREFIX + name: value for name, value in server.settings.items()}}
@@ -808,7 +818,7 @@ def unprotect(name: str, app: str | None, apply: bool) -> int:
 
 
 def run(name: str | None, using: str, read: list[str], write: list[str], network: bool, env: list[str], command: list[str],
-        notify_fd: Callable[[], int | None], chipped: list[str] = []) -> int:  # noqa: B006
+        notify_fd: Callable[[], int | None], chipped: list[str] = [], strict: bool = False) -> int:  # noqa: B006
     """Start a server in the sandbox: what an AI app launches. Standard output
     is the server's from here on, so everything of Legwork's goes to stderr."""
     try:
@@ -828,7 +838,57 @@ def run(name: str | None, using: str, read: list[str], write: list[str], network
             launch, work, _ = guard.prepare(run_name, plan, progress=lambda m: _err(m))
         for missing in (n for n in grants.env if guard.given(n) is None):
             _err(f"--env {missing}: not set, so the server starts without it")
-        return guard.serve(launch, work, grants, None if chipped else notify_fd(), plan.package, chipped)
+        return guard.serve(launch, work, grants, None if chipped else notify_fd(), plan.package, chipped, strict)
     except (GuardError, sandbox_runner.SandboxGrantError, sandbox_runner.SandboxUnavailableError) as exc:
         _err(str(exc))
         return 1
+
+
+# --- what servers do with their keys ----------------------------------------------------------
+
+
+def acts_of(server: str | None = None, as_json: bool = False) -> int:
+    from legwork import acts
+
+    found = acts.Book(guard.legwork_home()).acts(server)
+    if as_json:
+        print(json.dumps({"schema": 1, "acts": found}, indent=2))
+        return 0
+    if not found:
+        print("No server has used a key through Legwork yet. Give one a chip: legwork protect NAME --chips")
+        return 0
+    last = None
+    for one in found:
+        if one["server"] != last:
+            last = one["server"]
+            print(f"\n{_shown(last, 80)}")
+        mark = "✗" if not one["allowed"] else "!" if one["kind"] == acts.DESTROY else "·"
+        print(f"  {mark} {one['kind']:9}{_shown(one['act'], 160)}  ({_shown(one['host'], 80)}, {one['times']} times)" + ("" if one["allowed"] else "  stopped"))
+    print("\nTo allow one that was stopped: legwork allow SERVER 'ACT'. To stop one from now on: legwork allow --not SERVER 'ACT'")
+    return 0
+
+
+def allow(server: str, act: str, on: bool = True) -> int:
+    """A person allows an act. An AI that was told to do a bad thing can use
+    a terminal as well, so this asks at the keyboard, for a word that is on
+    the screen and nowhere else."""
+    import secrets
+
+    from legwork import acts
+
+    book = acts.Book(guard.legwork_home())
+    if not any(one["act"] == act for one in book.acts(server)):
+        print(f"{_shown(server, 80)} has not tried {_shown(act, 160)}. What it did and tried: legwork acts")
+        return 1
+    if on:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print("Only a person can allow this, in a terminal of their own.")
+            return 1
+        word = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz") for _ in range(4))
+        print(f"This lets {_shown(server, 80)} do it from now on, whenever it is told to:\n  {_shown(act, 160)}")
+        if input(f"If that is what you want, type {word}: ").strip() != word:
+            print("Nothing was changed.")
+            return 1
+    book.allow(server, act, on)
+    print("Allowed." if on else "Stopped from now on.")
+    return 0

@@ -1047,7 +1047,7 @@ def given(name: str) -> str | None:
     return os.environ.get(clients.PASS_PREFIX + name, os.environ.get(name))
 
 
-def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = None, package: str = "", chipped: Iterable[str] = ()) -> int:
+def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = None, package: str = "", chipped: Iterable[str] = (), strict: bool = False) -> int:
     """Become the server, in the sandbox. Does not return, but for a server
     whose keys are chips: Legwork stays beside that one until it ends."""
     sandbox_runner._check_backend_available()
@@ -1065,7 +1065,7 @@ def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = No
         if path.resolve() != path:
             raise sandbox_runner.SandboxGrantError(f"{path} has just become a link; refusing")
     if chipped := list(chipped):
-        return _serve_with_chips(launch, work, grants, env, chipped, package)
+        return _serve_with_chips(launch, work, grants, env, chipped, package, strict)
     sandbox_runner.exec_serve(
         launch.command, work, {**env, "PATH": launch.path}, allow_read=(*launch.read_only, *grants.read),
         allow_network=grants.network, notify_fd=notify_fd, allow_write=grants.write,
@@ -1076,8 +1076,8 @@ def alarms_path() -> Path:
     return legwork_home() / "alarms.jsonl"
 
 
-def _serve_with_chips(launch: Launch, work: Path, grants: Grants, env: dict[str, str], chipped: list[str], package: str) -> int:
-    from legwork import chips, netlog
+def _serve_with_chips(launch: Launch, work: Path, grants: Grants, env: dict[str, str], chipped: list[str], package: str, strict: bool = False) -> int:
+    from legwork import acts, chips, netlog
 
     homes: dict[str, set[tuple[str, int]]] = {}
     for one in chipped:
@@ -1111,14 +1111,23 @@ def _serve_with_chips(launch: Launch, work: Path, grants: Grants, env: dict[str,
                     netlog.record(alarms_path(), {"server": package or launch.command[0].rsplit("/", 1)[-1], "key": one.name, "sent_to": one.host})
                 except OSError:
                     pass
+        for words in exchange.stopped[len(told):]:
+            told.append(words)
+            print(f"legwork: {words}.", file=sys.stderr, flush=True)
+            try:
+                netlog.record(alarms_path(), {"server": server, "act": words})
+            except OSError:
+                pass
         for name in exchange.off - told_off:
             told_off.add(name)
             print(f"legwork: an answer to {package or 'this server'} held a piece of {name}, so it was cut off, and the key is off until the server starts again.", file=sys.stderr, flush=True)
 
     told_off: set[str] = set()
+    told: list[str] = []
+    server = package or launch.command[0].rsplit("/", 1)[-1]
     # A key can stand in the arguments as well.
     command = [functools.reduce(lambda word, one: word.replace(one.key, one.chip), made, word) for word in launch.command]
-    with chips.Exchange(made, lambda host, port: grants.network) as exchange:
+    with chips.Exchange(made, lambda host, port: grants.network, server=server, book=acts.Book(legwork_home()), strict=strict) as exchange:
         env = {**chips.given(env, made, ()), **{c.name: c.chip for c in made}, **exchange.trust(), "PATH": launch.path}
         running = sandbox_runner.start_behind_proxy(command, work, exchange.port, env, (*launch.read_only, *grants.read, exchange.public), grants.write)
         for how in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
