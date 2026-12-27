@@ -574,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
     clone_parser.add_argument("repo", help="owner/repo or a github.com address")
     clone_parser.add_argument("folder", nargs="?", help="where to put it (default: a folder with the repo's name)")
     clone_parser.add_argument("--anyway", action="store_true", help="clone it with a warning sign too")
-    lock_parser = sub.add_parser("lock", usage="%(prog)s [FOLDER] [--runs N] [--seconds N] [--reach ADDRESS] [--key NAME=ADDRESS] [--accept] [-- COMMAND]", help="write down what a project does, in legwork.lock (Mac)",
+    lock_parser = sub.add_parser("lock", usage="%(prog)s [FOLDER] [--runs N] [--seconds N] [--reach ADDRESS] [--key NAME=ADDRESS] [--accept] [-- COMMAND]", help="write down what a project does, in legwork.lock",
                                  description="Runs a copy of the project in the sandbox and writes down which programs it starts and which addresses it reaches. Opening a secret can't be written down.")
     lock_parser.add_argument("folder", nargs="?", default=".", help="the project (default: this folder)")
     lock_parser.add_argument("--runs", type=int, default=2, choices=range(1, 11), metavar="N", help="how many recordings (default: 2)")
@@ -582,12 +582,12 @@ def main(argv: list[str] | None = None) -> int:
     lock_parser.add_argument("--reach", action="append", default=[], metavar="ADDRESS", help="an address the project may reach (repeatable)")
     lock_parser.add_argument("--key", action="append", default=[], metavar="NAME=ADDRESS", help="where a key of its .env may go; for the known ones this isn't needed (repeatable)")
     lock_parser.add_argument("--accept", action="store_true", help="add what is new to the lock")
-    dev_parser = sub.add_parser("dev", usage="%(prog)s [FOLDER] [--install] [--trust] [-- COMMAND]", help="work on a project, held to its legwork.lock (Mac)",
+    dev_parser = sub.add_parser("dev", usage="%(prog)s [FOLDER] [--install] [--trust] [-- COMMAND]", help="work on a project, held to its legwork.lock",
                                 description="Starts the project where it is, in the sandbox: it can do what its lock says and nothing else, and sees a made-up home folder.")
     dev_parser.add_argument("folder", nargs="?", default=".", help="the project (default: this folder)")
     dev_parser.add_argument("--install", action="store_true", help="install its packages, held to the lock as well")
     dev_parser.add_argument("--trust", action="store_true", help="accept a lock that came with the project, as it is")
-    try_parser = sub.add_parser("try", usage="%(prog)s PROJECT [--seconds N] [--json] [-- COMMAND]", help="run a stranger's project in the sandbox with fake secrets, and see what it does (Mac)",
+    try_parser = sub.add_parser("try", usage="%(prog)s PROJECT [--seconds N] [--json] [-- COMMAND]", help="run a stranger's project in the sandbox with fake secrets, and see what it does",
                                 description="Installs and starts a copy of the project in the sandbox. It sees a made-up home folder, and none of your files.")
     try_parser.add_argument("project", help="a folder, owner/repo or a github.com address")
     try_parser.add_argument("--seconds", type=float, default=60, help="how long the project may run (default: 60)")

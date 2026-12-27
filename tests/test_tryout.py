@@ -223,7 +223,7 @@ def recorded(tmp_path, monkeypatch):
     project.mkdir()
     (project / "package.json").write_text('{"scripts": {"start": "x"}}')
     monkeypatch.setenv("LEGWORK_HOME", str(tmp_path / "legwork"))
-    monkeypatch.setattr(tryout, "_on_a_mac", lambda: None)
+    monkeypatch.setattr(tryout, "_can_it_work", lambda: None)
     does = {"starts": {"node"}}
 
     class Ran:
@@ -280,7 +280,7 @@ def test_the_home_folder_is_no_project(tmp_path, monkeypatch, capsys):
 
     from legwork import behavior
 
-    monkeypatch.setattr(tryout, "_on_a_mac", lambda: None)
+    monkeypatch.setattr(tryout, "_can_it_work", lambda: None)
     monkeypatch.setattr(tryout, "_read_lock", lambda p: behavior.Lock())
     assert tryout.dev(str(Path.home()), ["x"], trust=True) == 2 and "legwork dev:" in capsys.readouterr().out
 

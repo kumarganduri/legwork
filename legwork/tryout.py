@@ -30,7 +30,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from legwork import bait, behavior, chips, guard, local_store, netlog, project_files, registry_store, repo_fetcher, sandbox_runner
+from legwork import bait, behavior, chips, guard, linux_box, local_store, netlog, project_files, registry_store, repo_fetcher, sandbox_runner
 
 INSTALL_SECONDS = 600
 RUN_SECONDS = 60
@@ -469,16 +469,29 @@ class Run:
         self.mark = f"legwork-{secrets.token_hex(8)}"
         self.result = Result(title, places=[(b.about, "~/" + b.path.relative_to(self.home).as_posix()) for b in self.baits])
         self.show = show
-        self._times = {b.path: self._marks(b.path) for b in self.baits}
-        self.inside = _Inside(self.mark)
-        self.watch = Watch(self.mark, self.baits, self.box, self.project if in_place else None)
+        self.in_place, self._times = in_place, {b.path: self._marks(b.path) for b in self.baits}
+        self.linux = platform.system() == "Linux"
+        if self.linux:
+            self._began, self._stage, self._later = time.monotonic(), "", _acts_later(self.project) if in_place else set()
+            self._opened = linux_box.Opened(b.path for b in self.baits)
+            self.way = Path(tempfile.mkdtemp(prefix="way-")).resolve()
+        else:
+            self.inside = _Inside(self.mark)
+            self.watch = Watch(self.mark, self.baits, self.box, self.project if in_place else None)
+
+    def _note(self, kind: str, program: str, about: str) -> None:
+        """One thing the Linux side saw."""
+        if kind == "net" and "looked up" not in about:
+            about = about.replace("tried to reach ", "tried to reach the internet, at ")
+        self.result.events.append(Event(round(time.monotonic() - self._began, 1), self._stage, guard._shown(program, 40), kind, about))
 
     def start(self, stage: str, command: list[str], seconds: float, path: str, readable: tuple[Path, ...], hosts: frozenset[tuple[str, int]] = frozenset(), programs: set[str] | None = None,
               keys: tuple[chips.Chip, ...] = (), settings: dict[str, str] | None = None) -> int | None:
         """Runs one command to its end, or to the end of its time (None).
         `hosts`: what it may reach. `programs`: what it may start, or None
         for any, while it is recorded."""
-        self.watch.stage = stage
+        if not self.linux:
+            self.watch.stage = stage
         # Packages come through as they are. Anything else is read on its way,
         # so that a secret in it is seen, and a key takes its chip's place.
         packages = bool(hosts) and {h for h, _ in hosts} <= set(_REGISTRIES)
@@ -486,6 +499,10 @@ class Run:
             keys, lambda host, port: (host, port) in hosts, [chips.Mark(b.about, b.mark) for b in self.baits if b.mark], answer=200 if programs is None else 403)
         with way as recorder:
             trust = {} if packages else recorder.trust()
+            if self.linux:
+                code, left = self._on_linux(stage, command, seconds, path, readable if packages else (*readable, recorder.public), recorder, programs, trust if not packages else recorder.environment(), settings)
+                self._keep(stage, code, left, recorder, packages)
+                return code
             profile = mac_profile(self.box, self.mark, self.baits, readable if packages else (*readable, recorder.public), recorder.port, _free_ports(), self.project, programs, sealed=settings is not None, shut=self.shut if settings is not None else ())
             tools, sdk = sandbox_runner._developer_tools()
             path = ":".join(":".join([*tools, part]) if part == "/usr/bin" else part for part in path.split(":"))
@@ -510,14 +527,55 @@ class Run:
                 left = self.inside.stop()
                 running.kill()
                 running.wait()
-            if code is not None:
-                self.result.left_running += left
-            self.result.hosts += [{**h, "stage": stage} for h in recorder.hosts()]
-            if not packages:
-                self.result.sent += [(stage, one) for one in recorder.thefts()]
-        ended = "was stopped after its time" if code is None else "ended well" if code == 0 else f"ended with an error ({code})"
-        self.result.stages.append((stage, ended))
+            self._keep(stage, code, left, recorder, packages)
         return code
+
+    def _keep(self, stage: str, code: int | None, left: int, recorder, packages: bool) -> None:
+        if code is not None:
+            self.result.left_running += left
+        self.result.hosts += [{**h, "stage": stage} for h in recorder.hosts()]
+        if not packages:
+            self.result.sent += [(stage, one) for one in recorder.thefts()]
+        self.result.stages.append((stage, "was stopped after its time" if code is None else "ended well" if code == 0 else f"ended with an error ({code})"))
+
+    def _on_linux(self, stage: str, command: list[str], seconds: float, path: str, readable: tuple[Path, ...], recorder, programs: set[str] | None, more: dict[str, str], settings: dict[str, str] | None) -> tuple[int | None, int]:
+        self._stage = stage
+        env = {"PATH": path, "HOME": str(self.home), "TMPDIR": str(self.box / "tmp"), "LANG": "C.UTF-8", "SHELL": "/bin/sh", "USER": "me", "LOGNAME": "me", "TERM": "xterm-256color", "npm_config_git": "/usr/bin/git",
+               "npm_config_cache": str(self.box / "tmp/npm"), "npm_config_update_notifier": "false", "npm_config_fund": "false", "npm_config_audit": "false", **more, **(settings or {})}
+        baits = {}
+        for one in self.baits:
+            said = one.path.stat()
+            baits[said.st_dev, said.st_ino] = one.about
+        node = tuple(p for p in {Path(d).resolve().parent for d in path.split(":") if os.path.isfile(f"{d}/node")} if not p.is_relative_to("/usr") and (p / "bin").is_dir())
+        sealed = tuple([*(f for f in _key_files(self.project)), *self.shut]) if settings is not None else ()
+        watch = linux_box.Watch(self._note, baits, programs, lambda program: behavior.place(program, self.project, self.box))
+        running = linux_box.Running(command, box=self.box, way=self.way, project=self.project, env=env, port=recorder.port, readable=tuple(dict.fromkeys([*readable, *node])),
+                                    shut=tuple(sorted(self._later)), sealed=sealed, programs=programs, watch=watch, ports=_free_ports(), quiet=QUIET_SECONDS, files=programs is None)
+        threading.Thread(target=self._echo, args=(running.process.stdout,), daemon=True).start()
+        code = None
+        try:
+            code = running.wait(seconds)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            running.stop()
+            self.result.lines += watch.count
+            self._put_aside()
+        return code, running.left
+
+    def _put_aside(self) -> None:
+        """Files by which a project would act outside the box later can't be
+        shut here before they exist. One that this run made goes to a folder
+        of ours, and that is said."""
+        if not self.in_place:
+            return
+        for one in sorted(_acts_later(self.project) - self._later):
+            if not os.path.lexists(one):
+                continue  # inside one that has gone already
+            aside = local_store.legwork_home() / "aside" / f"{int(time.time())}-{secrets.token_hex(3)}"
+            aside.mkdir(parents=True)
+            shutil.move(str(one), str(aside / one.name))
+            self._note("write", "a program", f"{one.relative_to(self.project)}. What it wrote is in {guard._home_as_tilde(aside)}, and not in the project")
 
     def _echo(self, stream) -> None:
         for number, line in enumerate(iter(lambda: stream.readline(4000), b"")):
@@ -531,6 +589,17 @@ class Run:
         return said.st_atime_ns, said.st_ctime_ns, said.st_ino
 
     def finish(self, keep: bool = False) -> Result:
+        if self.linux:
+            try:
+                seen = {e.about for e in self.result.events if e.kind == "bait"}
+                taken = self._opened.take()
+                self.result.unseen += [b.about for b in self.baits if b.path in taken and b.about not in seen]
+            finally:
+                self._opened.close()
+                shutil.rmtree(self.way, ignore_errors=True)
+                if not keep:
+                    shutil.rmtree(self.box, ignore_errors=True)
+            return self.result
         try:
             self.inside.stop()
             self.result.stopped = self.inside.stopped
@@ -553,7 +622,7 @@ class Run:
         return self.result
 
 
-_FAILURES = (TryError, chips.ChipError, behavior.LockError, project_files.CheckError, registry_store.StoreError, repo_fetcher.InvalidRepoURLError, repo_fetcher.RepoAccessError, sandbox_runner.SandboxUnavailableError)
+_FAILURES = (TryError, linux_box.BoxError, chips.ChipError, behavior.LockError, project_files.CheckError, registry_store.StoreError, repo_fetcher.InvalidRepoURLError, repo_fetcher.RepoAccessError, sandbox_runner.SandboxUnavailableError)
 
 
 # --- the command ---------------------------------------------------------------------
@@ -563,7 +632,7 @@ def try_project(target: str, command: list[str], seconds: float = RUN_SECONDS, a
     """0: nothing that a project has no business doing was seen. 1: something
     was. 2: it couldn't be tried."""
     try:
-        _on_a_mac()
+        _can_it_work()
         page = Path(replay_to).expanduser() if replay_to else None
         if page and page.exists():
             raise TryError(f"{guard._shown(page)} is already there. Name a new file for the replay")
@@ -654,10 +723,10 @@ def _tools(words: list[str]) -> tuple[str, tuple[Path, ...]]:
 LOCK = "legwork.lock"
 
 
-def _on_a_mac() -> None:
-    if platform.system() != "Darwin":
-        raise TryError("this works on a Mac only, for now")
+def _can_it_work() -> None:
     sandbox_runner._check_backend_available()
+    if platform.system() == "Linux" and (why := linux_box.available()):
+        raise TryError(why)
 
 
 def _read_lock(project: Path) -> behavior.Lock | None:
@@ -675,6 +744,28 @@ def _holds_keys(name: str) -> bool:
     low = name.lower()
     return bool(re.fullmatch(r"\.env.*|.+\.env|\.dev\.vars.*|\.secrets?.*|.+\.(?:pem|key|p12|pfx|keystore)|\.netrc|\.pypirc|credentials(?:\.json)?|secrets?\.(?:json|ya?ml|toml|env|txt)|id_(?:rsa|dsa|ecdsa|ed25519)|service[-_]?account.*\.json", low)) \
         and not re.search(r"\.(?:example|sample|template|dist|defaults?|schema)$", low)
+
+
+def _key_files(project: Path) -> list[Path]:
+    found = []
+    for at, folders, files in os.walk(project):
+        folders[:] = [f for f in folders if f != "node_modules"]
+        found += [Path(at) / f for f in files if _holds_keys(f) and not (Path(at) / f).is_symlink()]
+    return found
+
+
+def _acts_later(project: Path) -> set[Path]:
+    """The files and folders of _ACTS_LATER that are there, at any depth."""
+    low, found = {n.lower() for n in _ACTS_LATER}, set()
+    for at, folders, files in os.walk(project):
+        for name in [*folders, *files]:
+            if name.lower() in low:
+                path = Path(at) / name
+                found.add(path)
+                if path.is_symlink() and (real := Path(os.path.realpath(path))).is_relative_to(project) and real.exists():
+                    found.add(real)
+        folders[:] = [f for f in folders if f != "node_modules" and f.lower() not in low]
+    return {p for p in found if not p.is_symlink()}
 
 
 def _npm_keys(project: Path) -> tuple[Path, ...]:
@@ -769,7 +860,7 @@ def lock_project(folder: str, command: list[str], runs: int = 2, seconds: float 
     new. 1: something new that nobody accepted, or something that no lock can
     hold. 2: it couldn't be done."""
     try:
-        _on_a_mac()
+        _can_it_work()
         project = Path(folder).expanduser().resolve()
         if not project.is_dir():
             raise TryError(f"{guard._shown(folder)} isn't a folder")
@@ -780,7 +871,7 @@ def lock_project(folder: str, command: list[str], runs: int = 2, seconds: float 
             print(f"Recording {number + 1} of {runs}, in a sandbox with a made-up home folder", flush=True)
             result, run = _recorded(project, command, seconds, frozenset(map(_address, reach)))
             if not result.lines:
-                raise TryError("macOS reported nothing about the run, so there is nothing to write down. Try again")
+                raise TryError("the system reported nothing about the run, so there is nothing to write down. Try again")
             one, wrong, asked = behavior.record(result, run.project, run.box)
             found.append(one)
             never += wrong
@@ -851,7 +942,7 @@ def dev(folder: str, command: list[str], install: bool = False, trust: bool = Fa
     """Works on a project where it is, held to its lock: 0 when it did nothing
     new, 1 when something was refused, 2 when it couldn't start."""
     try:
-        _on_a_mac()
+        _can_it_work()
         project = Path(folder).expanduser().resolve()
         lock = _read_lock(project) if project.is_dir() else None
         if lock is None:
@@ -955,7 +1046,7 @@ def describe(result: Result) -> str:
     if result.left_running:
         lines.append(f"  • left {result.left_running} program{'s' if result.left_running > 1 else ''} running after it ended. Legwork stopped {'them' if result.left_running > 1 else 'it'}")
     if not result.lines:
-        lines += ["", "macOS reported nothing at all about this run, not even what started, so the list above can't be trusted."]
+        lines += ["", "The system reported nothing at all about this run, not even what started, so the list above can't be trusted."]
     lines += ["", "This is what was seen in one short run, not proof that a project is safe: a bad one can wait for days, or for a click. "
               "Legwork's copy is deleted. Opening the project in your own editor is outside the sandbox."]
     return "\n".join(lines)
