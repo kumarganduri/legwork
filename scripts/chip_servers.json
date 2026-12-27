@@ -1,9 +1,9 @@
 {
-  "about": "The configs of popular_servers.json (branch try/popular-servers) that hold a secret, all of them, as try_chips.py runs them. KEY(prefix,length,letters) is filled with made-up letters. `chip`: the address the user has to name, where Legwork doesn't know the key by its form. `never`: why there can be no chip; it counts as one that doesn't work. `changed`: what differs from the published config.",
+  "about": "The configs of popular_servers.json (branch try/popular-servers) that hold a secret, all of them, as try_chips.py runs them. KEY(prefix,length,letters) is filled with made-up letters. `chip`: the address the user has to name, where Legwork doesn't know the key by its form. `never`: why there can be no chip; it counts as one that doesn't work. `changed`: what differs from the published config. `calls`: for a server that doesn't say which arguments its tools need.",
   "servers": [
     {"name": "context7", "command": "npx", "args": ["-y", "@upstash/context7-mcp"], "env": {"CONTEXT7_API_KEY": "KEY(ctx7sk-,36,hex)"}, "chip": ["CONTEXT7_API_KEY=context7.com"], "changed": "the key is a setting and not an argument"},
     {"name": "dbhub (user:password DSN)", "never": "a database password"},
-    {"name": "gitlab", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-gitlab"], "env": {"GITLAB_PERSONAL_ACCESS_TOKEN": "KEY(glpat-,20,all)", "GITLAB_API_URL": "https://gitlab.com/api/v4"}},
+    {"name": "gitlab", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-gitlab"], "env": {"GITLAB_PERSONAL_ACCESS_TOKEN": "KEY(glpat-,20,all)", "GITLAB_API_URL": "https://gitlab.com/api/v4"}, "calls": {"search_repositories": {"search": "example"}}},
     {"name": "mongodb (Atlas API)", "command": "npx", "args": ["-y", "mongodb-mcp-server@latest", "--readOnly"], "env": {"MDB_MCP_API_CLIENT_ID": "KEY(mdb_sa_id_,24,hex)", "MDB_MCP_API_CLIENT_SECRET": "KEY(mdb_sa_sk_,40,all)"}, "chip": ["MDB_MCP_API_CLIENT_SECRET=cloud.mongodb.com"], "key": "MDB_MCP_API_CLIENT_SECRET"},
     {"name": "notion", "command": "npx", "args": ["-y", "@notionhq/notion-mcp-server"], "env": {"NOTION_TOKEN": "KEY(ntn_,46,all)"}},
     {"name": "notion (OPENAPI_MCP_HEADERS)", "never": "the key is a part of a longer text; the server takes NOTION_TOKEN as well"},

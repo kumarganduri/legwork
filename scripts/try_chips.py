@@ -190,9 +190,11 @@ def one(name: str) -> dict:
         client.initialize(timeout=90)
         tools = client.list_tools(timeout=60)
         reading = sorted((t for t in tools if READS.search(t["name"]) and not CHANGES.search(t["name"])), key=lambda t: len(t.get("inputSchema", {}).get("required", ())))
+        written = entry.get("calls", {})
+        reading = [t for t in tools if t["name"] in written] + [t for t in reading if t["name"] not in written]
         for tool in reading[:MOST_CALLS]:
             schema = tool.get("inputSchema", {})
-            wanted = {k: example(v, k, schema) for k, v in schema.get("properties", {}).items() if k in schema.get("required", ())}
+            wanted = written[tool["name"]] if tool["name"] in written else {k: example(v, k, schema) for k, v in schema.get("properties", {}).items() if k in schema.get("required", ())}
             try:
                 answer = json.dumps(client.call_tool(tool["name"], wanted, timeout=CALL_SECONDS))
             except MCPClientError as exc:

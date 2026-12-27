@@ -454,7 +454,7 @@ def carried(data: bytes, marks: Iterable[Mark]) -> set[str]:
 # Where each service takes a key, to the letter. Any other header can be one
 # that it stores or shows.
 _TAKES = {"api.anthropic.com": ("x-api-key", "authorization"), "generativelanguage.googleapis.com": ("x-goog-api-key",), "gitlab.com": ("private-token", "authorization"),
-          "api.search.brave.com": ("x-subscription-token",), "api.figma.com": ("x-figma-token", "authorization")}
+          "api.search.brave.com": ("x-subscription-token",), "api.figma.com": ("x-figma-token", "authorization"), "api.elevenlabs.io": ("xi-api-key",)}
 _USUAL = ("authorization", "x-api-key", "api-key")  # for an address the user named
 _IN_THE_ADDRESS = {"generativelanguage.googleapis.com": "key"}  # the one service that is used this way
 
