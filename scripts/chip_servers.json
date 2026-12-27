@@ -1,0 +1,28 @@
+{
+  "about": "The configs of popular_servers.json (branch try/popular-servers) that hold a secret, all of them, as try_chips.py runs them. KEY(prefix,length,letters) is filled with made-up letters. `chip`: the address the user has to name, where Legwork doesn't know the key by its form. `never`: why there can be no chip; it counts as one that doesn't work. `changed`: what differs from the published config.",
+  "servers": [
+    {"name": "context7", "command": "npx", "args": ["-y", "@upstash/context7-mcp"], "env": {"CONTEXT7_API_KEY": "KEY(ctx7sk-,36,hex)"}, "chip": ["CONTEXT7_API_KEY=context7.com"], "changed": "the key is a setting and not an argument"},
+    {"name": "dbhub (user:password DSN)", "never": "a database password"},
+    {"name": "gitlab", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-gitlab"], "env": {"GITLAB_PERSONAL_ACCESS_TOKEN": "KEY(glpat-,20,all)", "GITLAB_API_URL": "https://gitlab.com/api/v4"}},
+    {"name": "mongodb (Atlas API)", "command": "npx", "args": ["-y", "mongodb-mcp-server@latest", "--readOnly"], "env": {"MDB_MCP_API_CLIENT_ID": "KEY(mdb_sa_id_,24,hex)", "MDB_MCP_API_CLIENT_SECRET": "KEY(mdb_sa_sk_,40,all)"}, "chip": ["MDB_MCP_API_CLIENT_SECRET=cloud.mongodb.com"], "key": "MDB_MCP_API_CLIENT_SECRET"},
+    {"name": "notion", "command": "npx", "args": ["-y", "@notionhq/notion-mcp-server"], "env": {"NOTION_TOKEN": "KEY(ntn_,46,all)"}},
+    {"name": "notion (OPENAPI_MCP_HEADERS)", "never": "the key is a part of a longer text; the server takes NOTION_TOKEN as well"},
+    {"name": "sentry (token)", "command": "npx", "args": ["-y", "@sentry/mcp-server@latest"], "env": {"SENTRY_AUTH_TOKEN": "KEY(sntryu_,64,hex)"}, "chip": ["SENTRY_AUTH_TOKEN=sentry.io"]},
+    {"name": "slack (reference)", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-slack"], "env": {"SLACK_BOT_TOKEN": "KEY(xoxb-,40,all)", "SLACK_TEAM_ID": "T01234567"}},
+    {"name": "slack (korotovsky)", "command": "npx", "args": ["-y", "slack-mcp-server@latest", "--transport", "stdio"], "env": {"SLACK_MCP_XOXP_TOKEN": "KEY(xoxp-,60,all)"}},
+    {"name": "firecrawl", "command": "npx", "args": ["-y", "firecrawl-mcp@latest"], "env": {"FIRECRAWL_API_KEY": "KEY(fc-,32,hex)"}},
+    {"name": "figma (Framelink)", "command": "npx", "args": ["-y", "figma-developer-mcp", "--stdio"], "env": {"FIGMA_API_KEY": "KEY(figd_,40,all)"}, "changed": "the key is a setting and not an argument"},
+    {"name": "github (reference npx)", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "KEY(ghp_,36,all)"}},
+    {"name": "brave-search", "command": "npx", "args": ["-y", "@brave/brave-search-mcp-server", "--transport", "stdio"], "env": {"BRAVE_API_KEY": "KEY(BSA,28,all)"}, "chip": ["BRAVE_API_KEY=api.search.brave.com"]},
+    {"name": "tavily", "command": "npx", "args": ["-y", "tavily-mcp@latest"], "env": {"TAVILY_API_KEY": "KEY(tvly-,32,all)"}},
+    {"name": "google-calendar", "never": "the secret is in a file, and signs the user in"},
+    {"name": "linear (jerhadf)", "command": "npx", "args": ["-y", "linear-mcp-server"], "env": {"LINEAR_API_KEY": "KEY(lin_api_,40,all)"}},
+    {"name": "task-master", "command": "npx", "args": ["-y", "task-master-ai"], "env": {"ANTHROPIC_API_KEY": "KEY(sk-ant-api03-,93,all)"}},
+    {"name": "atlassian", "command": "uvx", "args": ["mcp-atlassian"], "env": {"JIRA_URL": "https://your-company.atlassian.net", "JIRA_USERNAME": "your.email@company.com", "JIRA_API_TOKEN": "KEY(ATATT3x,180,all)"}, "chip": ["JIRA_API_TOKEN=your-company.atlassian.net"], "key": "JIRA_API_TOKEN"},
+    {"name": "postgres-mcp", "never": "a database password"},
+    {"name": "grafana", "command": "uvx", "args": ["mcp-grafana"], "env": {"GRAFANA_URL": "https://example.grafana.net", "GRAFANA_SERVICE_ACCOUNT_TOKEN": "KEY(glsa_,40,all)"}, "chip": ["GRAFANA_SERVICE_ACCOUNT_TOKEN=example.grafana.net"], "changed": "a Grafana on the internet and not on this computer, which a chip can't reach"},
+    {"name": "clickhouse", "never": "a database password"},
+    {"name": "obsidian", "never": "the service is on this computer, and a chip works for the internet only"},
+    {"name": "elevenlabs", "command": "uvx", "args": ["elevenlabs-mcp"], "env": {"ELEVENLABS_API_KEY": "KEY(sk_,48,hex)"}, "chip": ["ELEVENLABS_API_KEY=api.elevenlabs.io"]}
+  ]
+}

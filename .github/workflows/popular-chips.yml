@@ -1,0 +1,49 @@
+name: popular-chips
+
+# Which popular MCP servers still work when they get a chip and not a key
+# (scripts/try_chips.py). Runs other people's packages, in Legwork's sandbox,
+# on throwaway machines with a read-only token, no secrets and made-up keys.
+on:
+  push:
+    branches: [try/popular-chips]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: popular-chips
+  cancel-in-progress: true
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install bubblewrap and allow it (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          python3 -c "from legwork.sandbox_runner import BWRAP_APPARMOR_PROFILE as p; print(p, end='')" > /tmp/bwrap.aa
+          sudo cp /tmp/bwrap.aa /etc/apparmor.d/bwrap
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: uv sync -q
+      - name: Try each server
+        run: |
+          uv run python scripts/try_chips.py --out results
+          cat results/results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chips-${{ matrix.os }}
+          path: results
