@@ -1,0 +1,35 @@
+# How often does an honest update do something its lock doesn't say?
+# scripts/measure_lock.py. Runs strangers' packages, in the sandbox, on
+# throwaway machines that hold no key.
+name: lock updates
+on:
+  push:
+    branches: [measure/lock-updates]
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/4", "2/4", "3/4", "4/4"]
+    runs-on: macos-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync -q
+      - run: uv run python scripts/measure_lock.py --part "$PART" --minutes 50
+        env:
+          PART: ${{ matrix.part }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lock-updates-${{ strategy.job-index }}
+          path: lock-updates.json
+          retention-days: 30
