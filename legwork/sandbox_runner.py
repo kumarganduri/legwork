@@ -567,6 +567,14 @@ def _generate_profile(
         "(allow process-fork)",
         "(allow process-exec)",
         "(allow sysctl-read)",
+        # Not the other programs of the user. By number, macOS gives out a
+        # program's whole environment, with the API keys in it, for any that
+        # isn't Apple's own; and an install has the internet to send them by
+        # (found by our review, 2026-12-27). It takes both rules: with either
+        # one alone the answer still came (measured on macOS 26.6).
+        "(deny process-info*)",
+        "(allow process-info* (target same-sandbox))",
+        '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
         # System services: only what Python, pip, npm, git and curl were
         # measured to need (user lookups, DNS and network config, TLS
         # certificate checks, logging, preferences). A bare (allow
@@ -590,6 +598,10 @@ def _generate_profile(
         '(allow file-read* (subpath (param "WORKDIR")))',
         '(allow file-write* (subpath (param "WORKDIR")))',
     ]
+    # Not the terminals: they are files outside $HOME that the user can read,
+    # so a line typed in any open window could be read here (2026-12-27).
+    # Its own input and output are open already, and need no rule.
+    lines.append('(deny file-read* file-write* (regex #"^/dev/(tty|pty|cu)"))')
     # A workdir under $HOME (e.g. saved wrappers in ~/.legwork): Python
     # resolves its own binary's real path at startup, which stats every
     # parent directory, and fails with "realpath: Operation not permitted"
@@ -619,12 +631,6 @@ def _generate_profile(
         metadata |= set(_ancestors_under_home(interpreter, home_path))
     for ancestor in sorted(metadata):
         lines.append(f"(allow file-read-metadata (literal {param('ANCESTOR', ancestor)}))")
-    # /usr/bin/python3, git, make, cc are xcrun stubs. With full Xcode
-    # selected, their first run caches the tool lookup in xcrun_db in the
-    # per-user temp folder; without that write every call fails ("couldn't
-    # create cache file", exit 72) — found on the first CI run, 2026-09-26.
-    # Only files named xcrun_db* there; the rest of that folder stays shut.
-    lines.append('(allow file-write* (regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db"))')
     # `> /dev/null` is in nearly every install script and xcrun stub; without
     # this it fails with "Operation not permitted" (second CI run). Data
     # writes to exactly these two devices, nothing else under /dev.
@@ -680,6 +686,23 @@ exec /usr/bin/mktemp -p "$TMPDIR" "$@"
 """
 
 
+@functools.lru_cache(maxsize=1)
+def _developer_tools() -> tuple[tuple[str, ...], str]:
+    """Where Apple's developer tools are, as the stubs in /usr/bin would find
+    them, and the headers that go with them. Empty without any: asking a stub
+    would open a window that offers to install them."""
+    try:
+        said = subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=10, cwd="/", env={"PATH": MINIMAL_PATH}, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return (), ""
+    root = Path(said.strip())
+    if not root.is_absolute() or ":" in str(root) or not (root / "usr/bin").is_dir():
+        return (), ""
+    folders = [f for f in (root / "usr/bin", root / "Toolchains/XcodeDefault.xctoolchain/usr/bin") if f.is_dir()]
+    sdks = [d for d in (root / "Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk", root / "SDKs/MacOSX.sdk") if d.is_dir()]
+    return tuple(map(str, folders)), str(sdks[0]) if sdks else ""
+
+
 def _build_env(workdir: Path, extra_env: dict[str, str] | None) -> dict[str, str]:
     """A minimal environment, NOT inherited from the parent process — see
     the module docstring's "Environment isolation" section for why."""
@@ -693,6 +716,16 @@ def _build_env(workdir: Path, extra_env: dict[str, str] | None) -> dict[str, str
         shim_dir = real_workdir / ".legwork-bin"
         _write_owned_file(shim_dir, "mktemp", _MKTEMP_SHIM, 0o755)
         env["PATH"] = f"{shim_dir}:{env['PATH']}"
+        # /usr/bin/python3, git, make and cc are xcrun stubs, which look up the
+        # real tool and keep the answer in the user's own temp folder. The
+        # user's git and make read it there too, outside the sandbox, so it is
+        # not writable here (it was until 2026-12-27). Without it a stub takes
+        # 1.6 seconds each time, so the real tools come right before them.
+        tools, sdk = _developer_tools()
+        env["PATH"] = ":".join(":".join([*tools, part]) if part == "/usr/bin" else part for part in env["PATH"].split(":"))
+        env["xcrun_nocache"] = "YES"
+        if sdk:
+            env.setdefault("SDKROOT", sdk)
     return env
 
 

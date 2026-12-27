@@ -170,13 +170,15 @@ def test_path_defaults_to_minimal_not_inherited(tmp_path):
     """Don't monkeypatch THIS process's real PATH — that would also break
     the backend check (shutil.which('sandbox-exec')), which runs in-process,
     not in the sandbox. Instead confirm the child sees exactly the module's
-    declared minimal PATH (behind Legwork's own shim folder), not whatever
+    declared minimal PATH (behind Legwork's own shim folder, and with
+    Apple's real tools before their stubs), not whatever
     the parent happens to have."""
     from legwork.sandbox_runner import MINIMAL_PATH
 
     result = invoke([SYSTEM_PYTHON, "-c", "import os; print(os.environ['PATH'])"], tmp_path)
     shim = f"{tmp_path.resolve() / '.legwork-bin'}:" if platform.system() == "Darwin" else ""
-    assert result.stdout.strip() == f"{shim}{MINIMAL_PATH}"
+    tools = "".join(f"{t}:" for t in sandbox_runner._developer_tools()[0]) if platform.system() == "Darwin" else ""
+    assert result.stdout.strip() == f"{shim}{MINIMAL_PATH}".replace("/usr/bin:", f"{tools}/usr/bin:", 1)
 
 
 # --- exit codes --------------------------------------------------------------
@@ -282,22 +284,97 @@ def test_mktemp_shim_keeps_explicit_templates(tmp_path, args, where):
 
 
 @macos_only
-def test_only_the_xcrun_cache_is_writable_in_the_user_temp_folder(tmp_path):
-    """xcrun stubs (/usr/bin/python3, git) need to write xcrun_db in the
-    per-user temp folder on machines with full Xcode; nothing else there."""
+def test_nothing_is_writable_in_the_user_temp_folder(tmp_path):
+    """xcrun's cache was, until 2026-12-27: the user's own git and make read
+    it too, outside the sandbox."""
     import subprocess
 
     user_tmp = Path(subprocess.run(["getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True, text=True, check=True).stdout.strip())
-    allowed, denied = user_tmp / "xcrun_db-legwork-test", user_tmp / "legwork-sandbox-test"
+    for name in ("xcrun_db-legwork-test", "legwork-sandbox-test"):
+        try:
+            with pytest.raises(DependencyInstallError, match="not permitted"):
+                install([SYSTEM_PYTHON, "-c", f"open({str(user_tmp / name)!r}, 'w').write('x')"], tmp_path)
+            assert not (user_tmp / name).exists()
+        finally:
+            (user_tmp / name).unlink(missing_ok=True)
+
+
+@macos_only
+def test_apple_s_developer_tools_work_without_their_cache(tmp_path):
+    (tmp_path / "Makefile").write_text("all:\n\t@echo made\n")
+    (tmp_path / "h.c").write_text('#include <stdio.h>\nint main(void) { puts("compiled"); return 0; }\n')
+    said = install(["/bin/sh", "-c", "/usr/bin/git --version && /usr/bin/make && /usr/bin/cc -o h h.c && ./h && /usr/bin/python3 -c 'print(1 + 1)'"], tmp_path).stdout
+    assert "git version" in said and "made" in said and "compiled" in said and said.strip().endswith("2")
+
+
+# Asks macOS for a program's arguments and environment by its number
+# (KERN_PROCARGS2), and for the list of all programs (KERN_PROC_ALL).
+_ASKS_ABOUT_ANOTHER = """
+import ctypes, sys
+lib = ctypes.CDLL(None, use_errno=True)
+def ask(*name):
+    size = ctypes.c_size_t(1 << 20)
+    data = ctypes.create_string_buffer(size.value)
+    answer = lib.sysctl((ctypes.c_int * len(name))(*name), len(name), data, ctypes.byref(size), None, ctypes.c_size_t(0))
+    return data.raw[:size.value] if answer == 0 else b""
+print("secret:", b"MADE_UP" in ask(1, 49, int(sys.argv[1])), "itself:", len(ask(1, 49, __import__("os").getpid())) >= 0)
+"""
+
+
+@macos_only
+@pytest.mark.parametrize("phase", [install, invoke])
+def test_another_program_s_environment_cannot_be_read(phase, tmp_path):
+    """API keys given to a Node or Python program could be, in every version
+    before this one, and an install could send them away (2026-12-27)."""
+    import subprocess
+    import sys
+
+    other = subprocess.Popen([sys.executable, "-c", "import time; print('up', flush=True); time.sleep(60)"], env={"KEY": "MADE_UP"}, stdout=subprocess.PIPE)
     try:
-        install([SYSTEM_PYTHON, "-c", f"open({str(allowed)!r}, 'w').write('x')"], tmp_path)
-        assert allowed.exists()
-        with pytest.raises(DependencyInstallError, match="not permitted"):
-            install([SYSTEM_PYTHON, "-c", f"open({str(denied)!r}, 'w').write('x')"], tmp_path)
-        assert not denied.exists()
+        other.stdout.readline()
+        # Outside the sandbox it is there to be read, or this shows nothing.
+        # Python from Apple hides its own, so there is nothing to protect.
+        outside = subprocess.run([sys.executable, "-c", _ASKS_ABOUT_ANOTHER, str(other.pid)], capture_output=True, text=True, check=True).stdout
+        inside = phase([SYSTEM_PYTHON, "-c", _ASKS_ABOUT_ANOTHER, str(other.pid)], tmp_path).stdout
+        assert "secret: False" in inside, outside
     finally:
-        allowed.unlink(missing_ok=True)
-        denied.unlink(missing_ok=True)
+        other.kill()
+        other.wait()
+        other.stdout.close()
+
+
+@macos_only
+@pytest.mark.parametrize("phase", [install, invoke])
+def test_a_line_typed_in_a_terminal_cannot_be_read(phase, tmp_path):
+    import os
+    import pty
+
+    keyboard, terminal = pty.openpty()
+    try:
+        os.write(keyboard, b"typed-in-another-window\n")
+        said = phase(["/bin/sh", "-c", f"head -1 {os.ttyname(terminal)} 2>&1; ls /dev/ttys* >/dev/null 2>&1; true"], tmp_path).stdout
+        assert "typed-in-another-window" not in said and "not permitted" in said
+    finally:
+        os.close(keyboard)
+        os.close(terminal)
+
+
+@macos_only
+def test_the_real_tools_come_before_the_stubs_and_after_all_else(tmp_path):
+    tools, sdk = sandbox_runner._developer_tools()
+    if not tools:
+        pytest.skip("no developer tools on this computer")
+    path = sandbox_runner._build_env(tmp_path, {"PATH": f"/venv/bin:{sandbox_runner.MINIMAL_PATH}"})["PATH"].split(":")
+    assert path.index("/venv/bin") < path.index(tools[0]) == path.index("/usr/bin") - len(tools)
+    found = invoke(["/bin/sh", "-c", "command -v cc; command -v git"], tmp_path).stdout.split()
+    assert all(f.startswith(str(Path(tools[0]).parent.parent)) for f in found)
+
+
+@macos_only
+def test_programs_can_still_ask_about_themselves(tmp_path):
+    said = invoke([SYSTEM_PYTHON, "-c", "import os, subprocess, resource; print(os.cpu_count() > 0, os.getppid() > 0, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss > 0, "
+                                        "subprocess.run(['/bin/echo', 'child'], capture_output=True, text=True).stdout.strip())"], tmp_path).stdout
+    assert said.strip() == "True True True child"
 
 
 def test_output_can_be_discarded_to_dev_null(tmp_path):
