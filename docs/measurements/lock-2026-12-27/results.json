@@ -1,0 +1,3894 @@
+[
+{
+"errors": 0,
+"package": "@adobe/css-tools",
+"updates": [
+{
+"failed": [],
+"from": "4.4.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.4.3"
+},
+{
+"failed": [],
+"from": "4.4.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.4.4"
+},
+{
+"failed": [],
+"from": "4.4.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.5.0"
+},
+{
+"failed": [],
+"from": "4.5.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "5.0.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "@csstools/css-color-parser",
+"updates": [
+{
+"failed": [],
+"from": "4.2.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.2.5"
+},
+{
+"failed": [],
+"from": "4.2.5",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.2.6"
+},
+{
+"failed": [],
+"from": "4.2.6",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.2.7"
+},
+{
+"failed": [],
+"from": "4.2.7",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.2.8"
+}
+]
+},
+{
+"errors": 0,
+"package": "@humanfs/types",
+"updates": [
+{
+"failed": [],
+"from": "0.11.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.12.0"
+},
+{
+"failed": [],
+"from": "0.12.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.13.0"
+},
+{
+"failed": [],
+"from": "0.13.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.15.0"
+},
+{
+"failed": [],
+"from": "0.15.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.16.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "@parcel/watcher",
+"updates": [
+{
+"failed": [],
+"from": "2.5.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.5.1"
+},
+{
+"failed": [],
+"from": "2.5.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.5.4"
+},
+{
+"failed": [],
+"from": "2.5.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.5.6"
+},
+{
+"failed": [],
+"from": "2.5.6",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.6.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "@react-native/js-polyfills",
+"updates": [
+{
+"failed": [],
+"from": "0.88.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.88.1"
+},
+{
+"failed": [],
+"from": "0.88.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.88.2"
+},
+{
+"failed": [],
+"from": "0.88.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.89.0"
+},
+{
+"failed": [],
+"from": "0.89.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.89.1"
+}
+]
+},
+{
+"errors": 0,
+"package": "@swc-node/register",
+"updates": [
+{
+"failed": [],
+"from": "1.10.9",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.10.10"
+},
+{
+"failed": [],
+"from": "1.10.10",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.11.1"
+},
+{
+"failed": [],
+"from": "1.11.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.12.0"
+},
+{
+"failed": [],
+"from": "1.12.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.12.1"
+}
+]
+},
+{
+"errors": 0,
+"package": "@typescript-eslint/eslint-plugin",
+"updates": [
+{
+"failed": [],
+"from": "8.73.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.74.0"
+},
+{
+"failed": [],
+"from": "8.74.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.75.0"
+},
+{
+"failed": [],
+"from": "8.75.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.76.0"
+},
+{
+"failed": [],
+"from": "8.76.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.77.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "argon2",
+"updates": [
+{
+"failed": [],
+"from": "0.41.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.43.1"
+},
+{
+"failed": [],
+"from": "0.43.1",
+"gone": 0,
+"never": 0,
+"new": [
+[
+"the packages' install scripts",
+"starts",
+"<project>/node_modules/cross-env/dist/bin/cross-env.js"
+]
+],
+"refused": 0,
+"to": "0.44.0"
+},
+{
+"failed": [],
+"from": "0.44.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.45.2"
+},
+{
+"failed": [],
+"from": "0.45.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.45.3"
+}
+]
+},
+{
+"errors": 0,
+"package": "buildkite-test-collector",
+"updates": [
+{
+"failed": [],
+"from": "1.15.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.16.0"
+},
+{
+"failed": [],
+"from": "1.16.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.16.1"
+},
+{
+"failed": [],
+"from": "1.16.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.16.2"
+},
+{
+"failed": [],
+"from": "1.16.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.17.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "core-js",
+"updates": [
+{
+"failed": [],
+"from": "3.48.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.49.0"
+},
+{
+"failed": [],
+"from": "3.49.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.50.0"
+},
+{
+"failed": [],
+"from": "3.50.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.51.0"
+},
+{
+"failed": [],
+"from": "3.51.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.52.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "deasync",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "0.1.29",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "0.1.30"
+},
+{
+"failed": [],
+"from": "0.1.30",
+"gone": 3,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.1.31"
+},
+{
+"failed": [],
+"from": "0.1.31",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.1.32"
+},
+{
+"failed": [],
+"from": "0.1.32",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.1.33"
+}
+]
+},
+{
+"errors": 0,
+"package": "ffmpeg-static",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "5.0.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "5.0.2"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "5.0.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "5.1.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "5.1.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "5.2.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "5.2.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "5.3.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "hast-util-to-html",
+"updates": [
+{
+"failed": [],
+"from": "9.0.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "9.0.4"
+},
+{
+"failed": [],
+"from": "9.0.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "9.0.5"
+},
+{
+"failed": [],
+"from": "9.0.5",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "9.0.6"
+},
+{
+"failed": [],
+"from": "9.0.6",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "9.0.7"
+}
+]
+},
+{
+"errors": 0,
+"package": "leveldown",
+"updates": []
+},
+{
+"errors": 0,
+"package": "msgpackr-extract",
+"updates": [
+{
+"failed": [],
+"from": "3.0.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.0.3"
+},
+{
+"failed": [],
+"from": "3.0.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.0.4"
+},
+{
+"failed": [],
+"from": "3.0.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.0.6"
+},
+{
+"failed": [],
+"from": "3.0.6",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.0.7"
+}
+]
+},
+{
+"errors": 0,
+"package": "node-exports-info",
+"updates": [
+{
+"failed": [],
+"from": "1.6.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.6.1"
+},
+{
+"failed": [],
+"from": "1.6.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.6.2"
+},
+{
+"failed": [],
+"from": "1.6.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.0.0"
+},
+{
+"failed": [],
+"from": "2.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.0.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "oci-database",
+"updates": [
+{
+"failed": [],
+"from": "2.147.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.148.0"
+},
+{
+"failed": [],
+"from": "2.148.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.149.0"
+},
+{
+"failed": [],
+"from": "2.149.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.150.0"
+},
+{
+"failed": [],
+"from": "2.150.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.150.1"
+}
+]
+},
+{
+"errors": 0,
+"package": "puppeteer",
+"updates": [
+{
+"failed": [],
+"from": "25.19.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "26.0.0"
+},
+{
+"failed": [],
+"from": "26.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "26.1.0"
+},
+{
+"failed": [],
+"from": "26.1.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "26.2.0"
+},
+{
+"failed": [],
+"from": "26.2.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "26.3.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "react-router",
+"updates": [
+{
+"failed": [],
+"from": "7.18.7",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.5.3"
+},
+{
+"failed": [],
+"from": "8.5.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.5.4"
+},
+{
+"failed": [],
+"from": "8.5.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.18.8"
+},
+{
+"failed": [],
+"from": "7.18.8",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.5.5"
+}
+]
+},
+{
+"errors": 0,
+"package": "sodium-native",
+"updates": [
+{
+"failed": [],
+"from": "5.1.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "5.2.0"
+},
+{
+"failed": [],
+"from": "5.2.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "5.2.1"
+},
+{
+"failed": [],
+"from": "5.2.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "5.2.2"
+},
+{
+"failed": [],
+"from": "5.2.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "5.3.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "test-renderer",
+"updates": [
+{
+"failed": [],
+"from": "1.3.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.3.1"
+},
+{
+"failed": [],
+"from": "1.3.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.3.2"
+},
+{
+"failed": [],
+"from": "1.3.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.3.3"
+},
+{
+"failed": [],
+"from": "1.3.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.3.4"
+}
+]
+},
+{
+"errors": 0,
+"package": "utf-8-validate",
+"updates": [
+{
+"failed": [],
+"from": "6.0.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "6.0.5"
+},
+{
+"failed": [],
+"from": "6.0.5",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "6.0.6"
+},
+{
+"failed": [],
+"from": "6.0.6",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "6.1.0"
+},
+{
+"failed": [],
+"from": "6.1.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "6.2.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "zeromq",
+"updates": [
+{
+"failed": [],
+"from": "6.4.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "6.5.0"
+},
+{
+"failed": [],
+"from": "6.5.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "6.6.0"
+},
+{
+"failed": [],
+"from": "6.6.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "6.7.0"
+},
+{
+"failed": [],
+"from": "6.7.0",
+"gone": 1,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "6.8.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "@angular/cli",
+"updates": [
+{
+"failed": [],
+"from": "21.2.32",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "22.3.1"
+},
+{
+"failed": [],
+"from": "22.3.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "21.2.33"
+},
+{
+"failed": [],
+"from": "21.2.33",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "22.3.2"
+},
+{
+"failed": [],
+"from": "22.3.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "21.2.34"
+}
+]
+},
+{
+"errors": 0,
+"package": "(not named)",
+"updates": [
+{
+"failed": [
+"node load.mjs"
+],
+"never": 6,
+"new": [],
+"refused": 6
+},
+{
+"failed": [
+"node load.mjs"
+],
+"never": 6,
+"new": [
+[
+"",
+"",
+"(not shown)"
+]
+],
+"refused": 6
+},
+{
+"failed": [
+"node load.mjs"
+],
+"never": 6,
+"new": [],
+"refused": 6
+},
+{
+"failed": [
+"node load.mjs"
+],
+"never": 6,
+"new": [],
+"refused": 6
+}
+]
+},
+{
+"errors": 0,
+"package": "@mui/types",
+"updates": [
+{
+"failed": [],
+"from": "9.1.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "9.3.0"
+},
+{
+"failed": [],
+"from": "9.3.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "9.4.0"
+},
+{
+"failed": [],
+"from": "9.4.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "9.5.0"
+},
+{
+"failed": [],
+"from": "9.5.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "9.6.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "@prisma/client",
+"updates": [
+{
+"failed": [],
+"from": "7.8.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.9.0"
+},
+{
+"failed": [],
+"from": "7.9.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.9.1"
+},
+{
+"failed": [],
+"from": "7.9.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.10.0"
+},
+{
+"failed": [],
+"from": "7.10.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.10.1"
+}
+]
+},
+{
+"errors": 0,
+"package": "@react-navigation/native-stack",
+"updates": [
+{
+"failed": [],
+"from": "7.21.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.21.1"
+},
+{
+"failed": [],
+"from": "7.21.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.21.2"
+},
+{
+"failed": [],
+"from": "7.21.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.21.3"
+},
+{
+"failed": [],
+"from": "7.21.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.22.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "@swc/core",
+"updates": [
+{
+"failed": [],
+"from": "1.16.21",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.16.22"
+},
+{
+"failed": [],
+"from": "1.16.22",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.16.30"
+},
+{
+"failed": [],
+"from": "1.16.30",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.16.31"
+},
+{
+"failed": [],
+"from": "1.16.31",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.16.32"
+}
+]
+},
+{
+"errors": 0,
+"package": "@typescript-eslint/types",
+"updates": [
+{
+"failed": [],
+"from": "8.73.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.74.0"
+},
+{
+"failed": [],
+"from": "8.74.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.75.0"
+},
+{
+"failed": [],
+"from": "8.75.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.76.0"
+},
+{
+"failed": [],
+"from": "8.76.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.77.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "bcrypt",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "5.0.0",
+"gone": 1,
+"never": 0,
+"new": [
+[
+"the packages' install scripts",
+"starts",
+"<project>/node_modules/@mapbox/node-pre-gyp/bin/node-pre-gyp"
+]
+],
+"refused": 2,
+"to": "5.0.1"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "5.0.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "5.1.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "5.1.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "5.1.1"
+},
+{
+"failed": [],
+"from": "5.1.1",
+"gone": 3,
+"never": 0,
+"new": [
+[
+"the packages' install scripts",
+"starts",
+"<project>/node_modules/node-gyp-build/bin.js"
+],
+[
+"the packages' install scripts",
+"starts",
+"<project>/node_modules/node-gyp-build/build-test.js"
+]
+],
+"refused": 0,
+"to": "6.0.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "canvas",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "3.2.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "3.2.2"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "3.2.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "3.2.3"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "3.2.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "3.2.4"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "3.2.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "3.2.5"
+}
+]
+},
+{
+"errors": 0,
+"package": "cpu-features",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "0.0.6",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "0.0.7"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "0.0.7",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "0.0.8"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "0.0.8",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "0.0.9"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "0.0.9",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "0.0.10"
+}
+]
+},
+{
+"errors": 0,
+"package": "electron",
+"updates": [
+{
+"failed": [],
+"from": "44.13.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "45.8.1"
+},
+{
+"failed": [],
+"from": "45.8.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "43.10.1"
+},
+{
+"failed": [],
+"from": "43.10.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "45.8.2"
+},
+{
+"failed": [],
+"from": "45.8.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "44.13.3"
+}
+]
+},
+{
+"errors": 0,
+"package": "fsevents",
+"updates": [
+{
+"failed": [],
+"from": "2.2.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.3.0"
+},
+{
+"failed": [],
+"from": "2.3.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.3.1"
+},
+{
+"failed": [],
+"from": "2.3.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.3.2"
+},
+{
+"failed": [],
+"from": "2.3.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.3.3"
+}
+]
+},
+{
+"errors": 0,
+"package": "keytar",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "7.5.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "7.6.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "7.6.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "7.7.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "7.7.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "7.8.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "7.8.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "7.9.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "livekit-server-sdk",
+"updates": [
+{
+"failed": [],
+"from": "2.19.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.20.0"
+},
+{
+"failed": [],
+"from": "2.20.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.20.1"
+},
+{
+"failed": [],
+"from": "2.20.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.20.2"
+},
+{
+"failed": [],
+"from": "2.20.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.21.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "msw",
+"updates": [
+{
+"failed": [],
+"from": "3.0.9",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.0.10"
+},
+{
+"failed": [],
+"from": "3.0.10",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.0.11"
+},
+{
+"failed": [],
+"from": "3.0.11",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.0.12"
+},
+{
+"failed": [],
+"from": "3.0.12",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.0.13"
+}
+]
+},
+{
+"errors": 0,
+"package": "node-pty",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "0.9.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "0.10.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "0.10.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "0.10.1"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "0.10.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "1.0.0"
+},
+{
+"failed": [],
+"from": "1.0.0",
+"gone": 3,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.1.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "postcss-cli",
+"updates": [
+{
+"failed": [
+"node load.mjs"
+],
+"from": "10.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "10.1.0"
+},
+{
+"failed": [
+"node load.mjs"
+],
+"from": "10.1.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.0.0"
+},
+{
+"failed": [
+"node load.mjs"
+],
+"from": "11.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.0.1"
+},
+{
+"failed": [
+"node load.mjs"
+],
+"from": "11.0.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "12.0.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "re2",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.27.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "1.27.1"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.27.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "1.27.2"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.27.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "1.27.3"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.27.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "1.28.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "serialport",
+"updates": [
+{
+"failed": [],
+"from": "10.5.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.0.0"
+},
+{
+"failed": [],
+"from": "11.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.0.1"
+},
+{
+"failed": [],
+"from": "11.0.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "12.0.0"
+},
+{
+"failed": [],
+"from": "12.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "13.0.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "sqlite3",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "5.1.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "5.1.5"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "5.1.5",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "5.1.6"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "5.1.6",
+"gone": 1,
+"never": 0,
+"new": [
+[
+"the packages' install scripts",
+"starts",
+"<project>/node_modules/node-gyp/bin/node-gyp.js"
+],
+[
+"the packages' install scripts",
+"starts",
+"<project>/node_modules/prebuild-install/bin.js"
+]
+],
+"refused": 2,
+"to": "5.1.7"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "5.1.7",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "6.0.1"
+}
+]
+},
+{
+"errors": 0,
+"package": "undici-types",
+"updates": [
+{
+"failed": [],
+"from": "7.30.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "6.29.2"
+},
+{
+"failed": [],
+"from": "6.29.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.14.1"
+},
+{
+"failed": [],
+"from": "8.14.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.30.4"
+},
+{
+"failed": [],
+"from": "7.30.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.30.5"
+}
+]
+},
+{
+"errors": 0,
+"package": "vite",
+"updates": [
+{
+"failed": [],
+"from": "8.4.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.4.3"
+},
+{
+"failed": [],
+"from": "8.4.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.4.4"
+},
+{
+"failed": [],
+"from": "8.4.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.4.5"
+},
+{
+"failed": [],
+"from": "8.4.5",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.4.6"
+}
+]
+},
+{
+"errors": 0,
+"package": "@aws-sdk/types",
+"updates": [
+{
+"failed": [],
+"from": "3.974.5",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.974.6"
+},
+{
+"failed": [],
+"from": "3.974.6",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.975.0"
+},
+{
+"failed": [],
+"from": "3.975.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.975.1"
+},
+{
+"failed": [],
+"from": "3.975.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.975.2"
+}
+]
+},
+{
+"errors": 0,
+"package": "@firebase/database",
+"updates": [
+{
+"failed": [],
+"from": "1.1.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.1.5"
+},
+{
+"failed": [],
+"from": "1.1.5",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.1.6"
+},
+{
+"failed": [],
+"from": "1.1.6",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.1.7"
+},
+{
+"failed": [],
+"from": "1.1.7",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.1.8"
+}
+]
+},
+{
+"errors": 0,
+"package": "@netlify/database",
+"updates": [
+{
+"failed": [],
+"from": "2.0.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.0.3"
+},
+{
+"failed": [],
+"from": "2.0.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.0.4"
+},
+{
+"failed": [],
+"from": "2.0.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.0.5"
+},
+{
+"failed": [],
+"from": "2.0.5",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.0.6"
+}
+]
+},
+{
+"errors": 0,
+"package": "@prisma/engines",
+"updates": [
+{
+"failed": [],
+"from": "7.8.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "7.9.0"
+},
+{
+"failed": [],
+"from": "7.9.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "7.9.1"
+},
+{
+"failed": [],
+"from": "7.9.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "7.10.0"
+},
+{
+"failed": [],
+"from": "7.10.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "7.10.1"
+}
+]
+},
+{
+"errors": 0,
+"package": "@sentry/cli",
+"updates": [
+{
+"failed": [],
+"from": "4.6.0",
+"gone": 0,
+"never": 0,
+"new": [
+[
+"the packages' install scripts",
+"starts",
+"bash"
+],
+[
+"the packages' install scripts",
+"starts",
+"sh"
+]
+],
+"refused": 0,
+"to": "3.8.4"
+},
+{
+"failed": [],
+"from": "3.8.4",
+"gone": 2,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.7.0"
+},
+{
+"failed": [],
+"from": "4.7.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.8.0"
+},
+{
+"failed": [],
+"from": "4.8.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.9.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "@trpc/server",
+"updates": [
+{
+"failed": [],
+"from": "11.36.16",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.36.17"
+},
+{
+"failed": [],
+"from": "11.36.17",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.37.0"
+},
+{
+"failed": [],
+"from": "11.37.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.37.1"
+},
+{
+"failed": [],
+"from": "11.37.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.37.2"
+}
+]
+},
+{
+"errors": 0,
+"package": "@vscode/test-electron",
+"updates": [
+{
+"failed": [],
+"from": "2.5.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.5.2"
+},
+{
+"failed": [],
+"from": "2.5.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.0.0"
+},
+{
+"failed": [],
+"from": "3.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.1.0"
+},
+{
+"failed": [],
+"from": "3.1.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.0.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "better-sqlite3",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "13.0.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "13.0.2"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "13.0.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "13.0.3"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "13.0.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "13.1.1"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "13.1.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "13.2.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "chromedriver",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "159.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "159.0.1"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "159.0.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "159.0.2"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "159.0.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "159.0.3"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "159.0.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "159.0.4"
+}
+]
+},
+{
+"errors": 0,
+"package": "css-loader",
+"updates": [
+{
+"failed": [],
+"from": "7.1.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.1.2"
+},
+{
+"failed": [],
+"from": "7.1.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.1.3"
+},
+{
+"failed": [],
+"from": "7.1.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.1.4"
+},
+{
+"failed": [],
+"from": "7.1.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.1.5"
+}
+]
+},
+{
+"errors": 0,
+"package": "es5-ext",
+"updates": [
+{
+"failed": [],
+"from": "0.10.60",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.10.61"
+},
+{
+"failed": [],
+"from": "0.10.61",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.10.62"
+},
+{
+"failed": [],
+"from": "0.10.62",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.10.63"
+},
+{
+"failed": [],
+"from": "0.10.63",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.10.64"
+}
+]
+},
+{
+"errors": 0,
+"package": "geckodriver",
+"updates": [
+{
+"failed": [],
+"from": "6.0.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "6.1.0"
+},
+{
+"failed": [],
+"from": "6.1.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "6.1.1"
+},
+{
+"failed": [],
+"from": "6.1.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.0.0"
+},
+{
+"failed": [],
+"from": "7.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.0.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "lefthook",
+"updates": [
+{
+"failed": [],
+"from": "2.2.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "2.2.4"
+},
+{
+"failed": [],
+"from": "2.2.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "2.3.1"
+},
+{
+"failed": [],
+"from": "2.3.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "2.3.2"
+},
+{
+"failed": [],
+"from": "2.3.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "2.3.3"
+}
+]
+},
+{
+"errors": 0,
+"package": "lmdb",
+"updates": [
+{
+"failed": [],
+"from": "3.5.8",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.5.9"
+},
+{
+"failed": [],
+"from": "3.5.9",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.5.10"
+},
+{
+"failed": [],
+"from": "3.5.10",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.5.11"
+},
+{
+"failed": [],
+"from": "3.5.11",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.5.12"
+}
+]
+},
+{
+"errors": 0,
+"package": "ngrok",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "4.2.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "4.3.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "4.3.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "4.3.1"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "4.3.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "4.3.2"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "4.3.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "4.3.3"
+}
+]
+},
+{
+"errors": 0,
+"package": "node-sass",
+"updates": []
+},
+{
+"errors": 0,
+"package": "prisma",
+"updates": [
+{
+"failed": [],
+"from": "7.9.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "7.9.1"
+},
+{
+"failed": [],
+"from": "7.9.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "7.10.0"
+},
+{
+"failed": [],
+"from": "7.10.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "7.10.1"
+},
+{
+"failed": [],
+"from": "7.10.1",
+"gone": 0,
+"never": 0,
+"new": [
+[
+"the packages' install scripts",
+"starts",
+"<project>/node_modules/esbuild/bin/esbuild"
+]
+],
+"refused": 0,
+"to": "8.0.1"
+}
+]
+},
+{
+"errors": 0,
+"package": "react-is",
+"updates": [
+{
+"failed": [],
+"from": "19.3.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "19.3.1"
+},
+{
+"failed": [],
+"from": "19.3.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "19.2.9"
+},
+{
+"failed": [],
+"from": "19.2.9",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "19.0.9"
+},
+{
+"failed": [],
+"from": "19.0.9",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "19.1.10"
+}
+]
+},
+{
+"errors": 0,
+"package": "sharp",
+"updates": [
+{
+"failed": [],
+"from": "0.35.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.35.3"
+},
+{
+"failed": [],
+"from": "0.35.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.35.4"
+},
+{
+"failed": [],
+"from": "0.35.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.35.5"
+},
+{
+"failed": [],
+"from": "0.35.5",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.35.6"
+}
+]
+},
+{
+"errors": 0,
+"package": "ssh2",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.14.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "1.15.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.15.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "1.16.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.16.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "1.17.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.17.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 2,
+"to": "2.0.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "unrs-resolver",
+"updates": [
+{
+"failed": [],
+"from": "1.11.1",
+"gone": 1,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.12.0"
+},
+{
+"failed": [],
+"from": "1.12.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.12.1"
+},
+{
+"failed": [],
+"from": "1.12.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.12.2"
+},
+{
+"failed": [],
+"from": "1.12.2",
+"gone": 2,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.13.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "vue-demi",
+"updates": [
+{
+"failed": [],
+"from": "0.14.6",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.14.7"
+},
+{
+"failed": [],
+"from": "0.14.7",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.14.8"
+},
+{
+"failed": [],
+"from": "0.14.8",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.14.9"
+},
+{
+"failed": [],
+"from": "0.14.9",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.14.10"
+}
+]
+},
+{
+"errors": 0,
+"package": "@babel/plugin-transform-typescript",
+"updates": [
+{
+"failed": [],
+"from": "7.29.18",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.1.7"
+},
+{
+"failed": [],
+"from": "8.1.7",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.29.19"
+},
+{
+"failed": [],
+"from": "7.29.19",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.1.8"
+},
+{
+"failed": [],
+"from": "8.1.8",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "7.29.20"
+}
+]
+},
+{
+"errors": 0,
+"package": "@floating-ui/react-dom",
+"updates": [
+{
+"failed": [],
+"from": "2.1.6",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.1.7"
+},
+{
+"failed": [],
+"from": "2.1.7",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.1.8"
+},
+{
+"failed": [],
+"from": "2.1.8",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.1.9"
+},
+{
+"failed": [],
+"from": "2.1.9",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.1.10"
+}
+]
+},
+{
+"errors": 0,
+"package": "@oozcitak/util",
+"updates": [
+{
+"failed": [],
+"from": "11.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.0.1"
+},
+{
+"failed": [],
+"from": "11.0.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.0.2"
+},
+{
+"failed": [],
+"from": "11.0.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.0.3"
+},
+{
+"failed": [],
+"from": "11.0.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "12.0.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "@react-native/babel-plugin-codegen",
+"updates": [
+{
+"failed": [],
+"from": "0.88.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.88.1"
+},
+{
+"failed": [],
+"from": "0.88.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.88.2"
+},
+{
+"failed": [],
+"from": "0.88.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.89.0"
+},
+{
+"failed": [],
+"from": "0.89.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.89.1"
+}
+]
+},
+{
+"errors": 0,
+"package": "@sentry/server-utils",
+"updates": [
+{
+"failed": [],
+"from": "11.27.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "10.78.1"
+},
+{
+"failed": [],
+"from": "10.78.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "10.78.2"
+},
+{
+"failed": [],
+"from": "10.78.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.28.0"
+},
+{
+"failed": [],
+"from": "11.28.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "11.29.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "@types/prop-types",
+"updates": [
+{
+"failed": [],
+"from": "15.7.11",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "15.7.12"
+},
+{
+"failed": [],
+"from": "15.7.12",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "15.7.13"
+},
+{
+"failed": [],
+"from": "15.7.13",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "15.7.14"
+},
+{
+"failed": [],
+"from": "15.7.14",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "15.7.15"
+}
+]
+},
+{
+"errors": 0,
+"package": "@web/test-runner-core",
+"updates": [
+{
+"failed": [],
+"from": "0.13.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.0.0"
+},
+{
+"failed": [],
+"from": "1.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.0.1"
+},
+{
+"failed": [],
+"from": "1.0.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.0.2"
+},
+{
+"failed": [],
+"from": "1.0.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.0.3"
+}
+]
+},
+{
+"errors": 0,
+"package": "bufferutil",
+"updates": [
+{
+"failed": [],
+"from": "4.0.8",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.0.9"
+},
+{
+"failed": [],
+"from": "4.0.9",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.1.0"
+},
+{
+"failed": [],
+"from": "4.1.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.2.0"
+},
+{
+"failed": [],
+"from": "4.2.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "4.3.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "cli-table",
+"updates": [
+{
+"failed": [],
+"from": "0.3.7",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.3.8"
+},
+{
+"failed": [],
+"from": "0.3.8",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.3.9"
+},
+{
+"failed": [],
+"from": "0.3.9",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.3.10"
+},
+{
+"failed": [],
+"from": "0.3.10",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.3.11"
+}
+]
+},
+{
+"errors": 0,
+"package": "cypress",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "16.4.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "16.5.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "16.5.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "16.5.1"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "16.5.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "16.6.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "16.6.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "16.7.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "esbuild",
+"updates": [
+{
+"failed": [],
+"from": "0.27.5",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.27.7"
+},
+{
+"failed": [],
+"from": "0.27.7",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.28.0"
+},
+{
+"failed": [],
+"from": "0.28.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.28.1"
+},
+{
+"failed": [],
+"from": "0.28.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "0.28.2"
+}
+]
+},
+{
+"errors": 0,
+"package": "grpc-tools",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.12.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "1.12.3"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.12.3",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "1.12.4"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.12.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "1.13.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "1.13.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "1.13.1"
+}
+]
+},
+{
+"errors": 0,
+"package": "level",
+"updates": [
+{
+"failed": [],
+"from": "7.0.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.0.0"
+},
+{
+"failed": [],
+"from": "8.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.0.1"
+},
+{
+"failed": [],
+"from": "8.0.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "9.0.0"
+},
+{
+"failed": [],
+"from": "9.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "10.0.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "mime-db",
+"updates": [
+{
+"failed": [],
+"from": "1.50.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.51.0"
+},
+{
+"failed": [],
+"from": "1.51.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.52.0"
+},
+{
+"failed": [],
+"from": "1.52.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.53.0"
+},
+{
+"failed": [],
+"from": "1.53.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.54.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "node",
+"updates": [
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "26.14.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "22.24.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "22.24.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "24.24.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "24.24.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "26.15.0"
+},
+{
+"failed": [
+"the packages' install scripts"
+],
+"from": "26.15.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 1,
+"to": "26.15.1"
+}
+]
+},
+{
+"errors": 0,
+"package": "(not named)",
+"updates": [
+{
+"failed": [
+"node load.mjs"
+],
+"never": 1,
+"new": [],
+"refused": 1
+},
+{
+"failed": [
+"node load.mjs"
+],
+"never": 1,
+"new": [],
+"refused": 1
+},
+{
+"failed": [
+"node load.mjs"
+],
+"never": 1,
+"new": [],
+"refused": 1
+},
+{
+"failed": [
+"node load.mjs"
+],
+"never": 1,
+"new": [],
+"refused": 1
+}
+]
+},
+{
+"errors": 0,
+"package": "protobufjs",
+"updates": [
+{
+"failed": [],
+"from": "8.7.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.7.2"
+},
+{
+"failed": [],
+"from": "8.7.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.8.0"
+},
+{
+"failed": [],
+"from": "8.8.0",
+"gone": 0,
+"never": 0,
+"new": [
+[
+"the packages' install scripts",
+"starts",
+"bash"
+],
+[
+"the packages' install scripts",
+"starts",
+"sh"
+]
+],
+"refused": 0,
+"to": "7.6.6"
+},
+{
+"failed": [],
+"from": "7.6.6",
+"gone": 2,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "8.8.1"
+}
+]
+},
+{
+"errors": 0,
+"package": "react-native-svg",
+"updates": [
+{
+"failed": [],
+"from": "15.15.4",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "15.15.5"
+},
+{
+"failed": [],
+"from": "15.15.5",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "15.16.0"
+},
+{
+"failed": [],
+"from": "15.16.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "15.16.1"
+},
+{
+"failed": [],
+"from": "15.16.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "15.16.2"
+}
+]
+},
+{
+"errors": 0,
+"package": "simple-git-hooks",
+"updates": [
+{
+"failed": [],
+"from": "2.11.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.12.1"
+},
+{
+"failed": [],
+"from": "2.12.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.13.0"
+},
+{
+"failed": [],
+"from": "2.13.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.13.1"
+},
+{
+"failed": [],
+"from": "2.13.1",
+"gone": 1,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.14.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "statuses",
+"updates": [
+{
+"failed": [],
+"from": "1.5.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.0.0"
+},
+{
+"failed": [],
+"from": "2.0.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.0.1"
+},
+{
+"failed": [],
+"from": "2.0.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "2.0.2"
+},
+{
+"failed": [],
+"from": "2.0.2",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.0.0"
+}
+]
+},
+{
+"errors": 0,
+"package": "usb",
+"updates": [
+{
+"failed": [],
+"from": "3.2.1",
+"gone": 0,
+"never": 0,
+"new": [
+[
+"the packages' install scripts",
+"starts",
+"<project>/node_modules/node-gyp-build/bin.js"
+],
+[
+"the packages' install scripts",
+"starts",
+"<project>/node_modules/node-gyp-build/build-test.js"
+],
+[
+"the packages' install scripts",
+"starts",
+"bash"
+],
+[
+"the packages' install scripts",
+"starts",
+"sh"
+]
+],
+"refused": 0,
+"to": "2.19.1"
+},
+{
+"failed": [],
+"from": "2.19.1",
+"gone": 4,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.3.0"
+},
+{
+"failed": [],
+"from": "3.3.0",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "3.3.1"
+},
+{
+"failed": [],
+"from": "3.3.1",
+"gone": 0,
+"never": 0,
+"new": [
+[
+"the packages' install scripts",
+"starts",
+"<project>/node_modules/node-gyp-build/bin.js"
+],
+[
+"the packages' install scripts",
+"starts",
+"<project>/node_modules/node-gyp-build/build-test.js"
+],
+[
+"the packages' install scripts",
+"starts",
+"bash"
+],
+[
+"the packages' install scripts",
+"starts",
+"sh"
+]
+],
+"refused": 0,
+"to": "2.19.2"
+}
+]
+},
+{
+"errors": 0,
+"package": "workerd",
+"updates": [
+{
+"failed": [],
+"from": "1.20261211.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.20261214.1"
+},
+{
+"failed": [],
+"from": "1.20261214.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.20261216.1"
+},
+{
+"failed": [],
+"from": "1.20261216.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.20261217.1"
+},
+{
+"failed": [],
+"from": "1.20261217.1",
+"gone": 0,
+"never": 0,
+"new": [],
+"refused": 0,
+"to": "1.20261223.1"
+}
+]
+}
+]

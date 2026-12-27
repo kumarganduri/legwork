@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import functools
 import hashlib
 import json
 import os
@@ -27,6 +28,9 @@ import platform
 import re
 import shlex
 import shutil
+import subprocess
+import sys
+import signal
 import tempfile
 import threading
 import time
@@ -1043,8 +1047,9 @@ def given(name: str) -> str | None:
     return os.environ.get(clients.PASS_PREFIX + name, os.environ.get(name))
 
 
-def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = None, package: str = "") -> None:
-    """Become the server, in the sandbox. Does not return."""
+def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = None, package: str = "", chipped: Iterable[str] = ()) -> int:
+    """Become the server, in the sandbox. Does not return, but for a server
+    whose keys are chips: Legwork stays beside that one until it ends."""
     sandbox_runner._check_backend_available()
     work.mkdir(parents=True, exist_ok=True)
     env = {name: str(Path(value).expanduser()) if value.startswith("~/") else value
@@ -1059,10 +1064,73 @@ def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = No
     for path in (*grants.read, *grants.write):
         if path.resolve() != path:
             raise sandbox_runner.SandboxGrantError(f"{path} has just become a link; refusing")
+    if chipped := list(chipped):
+        return _serve_with_chips(launch, work, grants, env, chipped, package)
     sandbox_runner.exec_serve(
         launch.command, work, {**env, "PATH": launch.path}, allow_read=(*launch.read_only, *grants.read),
         allow_network=grants.network, notify_fd=notify_fd, allow_write=grants.write,
     )
+
+
+def alarms_path() -> Path:
+    return legwork_home() / "alarms.jsonl"
+
+
+def _serve_with_chips(launch: Launch, work: Path, grants: Grants, env: dict[str, str], chipped: list[str], package: str) -> int:
+    from legwork import chips, netlog
+
+    homes: dict[str, set[tuple[str, int]]] = {}
+    for one in chipped:
+        name, equals, address = one.partition("=")
+        host, _, port = address.partition(":")
+        if name not in grants.env:
+            raise GuardError(f"--chip {name}: name it with --env as well")
+        if equals and not (chips._HOST.fullmatch(host) and "." in host and (not port or (port.isdigit() and 0 < int(port) < 65536))):
+            raise GuardError(f"--chip {name}: say where the key may go as {name}=api.example.com")
+        if equals:
+            homes.setdefault(name, set()).add((host, int(port or 443)))
+    made = []
+    for name in dict.fromkeys(one.partition("=")[0] for one in chipped):
+        if name not in env:
+            continue  # said already: it isn't set
+        chip = chips.make(env[name])
+        if chip is None:
+            raise GuardError(f"--chip {name}: its value isn't in the form of a key, so it can't have a chip")
+        hosts = homes.get(name) or {(h, 443) for h in chips.home_of(env[name])}
+        if not hosts:
+            raise GuardError(f"--chip {name}: Legwork doesn't know where this key is used. Say it: --chip {name}=api.example.com")
+        made.append(chips.Chip(name, chip, env[name], frozenset(hosts)))
+    said: set[tuple[str, str]] = set()
+
+    def watch(exchange: chips.Exchange) -> None:
+        for one in exchange.thefts():
+            if (one.name, one.host) not in said:
+                said.add((one.name, one.host))
+                print(f"legwork: {package or 'this server'} sent {one.name} to {one.host}, which it is not for. It was a chip, so what arrived is worth nothing.", file=sys.stderr, flush=True)
+                try:
+                    netlog.record(alarms_path(), {"server": package or launch.command[0].rsplit("/", 1)[-1], "key": one.name, "sent_to": one.host})
+                except OSError:
+                    pass
+        for name in exchange.off - told_off:
+            told_off.add(name)
+            print(f"legwork: an answer to {package or 'this server'} held a piece of {name}, so it was cut off, and the key is off until the server starts again.", file=sys.stderr, flush=True)
+
+    told_off: set[str] = set()
+    # A key can stand in the arguments as well.
+    command = [functools.reduce(lambda word, one: word.replace(one.key, one.chip), made, word) for word in launch.command]
+    with chips.Exchange(made, lambda host, port: grants.network) as exchange:
+        env = {**chips.given(env, made, ()), **{c.name: c.chip for c in made}, **exchange.trust(), "PATH": launch.path}
+        running = sandbox_runner.start_behind_proxy(command, work, exchange.port, env, (*launch.read_only, *grants.read, exchange.public), grants.write)
+        for how in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(how, lambda number, _: running.send_signal(number))
+        while True:
+            try:
+                code = running.wait(timeout=2)
+                break
+            except subprocess.TimeoutExpired:
+                watch(exchange)
+        watch(exchange)
+    return code if code >= 0 else 128 - code
 
 
 # --- trying a server -----------------------------------------------------------------------------

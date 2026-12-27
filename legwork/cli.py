@@ -574,11 +574,13 @@ def main(argv: list[str] | None = None) -> int:
     clone_parser.add_argument("repo", help="owner/repo or a github.com address")
     clone_parser.add_argument("folder", nargs="?", help="where to put it (default: a folder with the repo's name)")
     clone_parser.add_argument("--anyway", action="store_true", help="clone it with a warning sign too")
-    lock_parser = sub.add_parser("lock", usage="%(prog)s [FOLDER] [--runs N] [--seconds N] [--accept] [-- COMMAND]", help="write down what a project does, in legwork.lock (Mac)",
+    lock_parser = sub.add_parser("lock", usage="%(prog)s [FOLDER] [--runs N] [--seconds N] [--reach ADDRESS] [--key NAME=ADDRESS] [--accept] [-- COMMAND]", help="write down what a project does, in legwork.lock (Mac)",
                                  description="Runs a copy of the project in the sandbox and writes down which programs it starts and which addresses it reaches. Opening a secret can't be written down.")
     lock_parser.add_argument("folder", nargs="?", default=".", help="the project (default: this folder)")
     lock_parser.add_argument("--runs", type=int, default=2, choices=range(1, 11), metavar="N", help="how many recordings (default: 2)")
     lock_parser.add_argument("--seconds", type=float, default=20, help="how long the project runs in each (default: 20)")
+    lock_parser.add_argument("--reach", action="append", default=[], metavar="ADDRESS", help="an address the project may reach (repeatable)")
+    lock_parser.add_argument("--key", action="append", default=[], metavar="NAME=ADDRESS", help="where a key of its .env may go; for the known ones this isn't needed (repeatable)")
     lock_parser.add_argument("--accept", action="store_true", help="add what is new to the lock")
     dev_parser = sub.add_parser("dev", usage="%(prog)s [FOLDER] [--install] [--trust] [-- COMMAND]", help="work on a project, held to its legwork.lock (Mac)",
                                 description="Starts the project where it is, in the sandbox: it can do what its lock says and nothing else, and sees a made-up home folder.")
@@ -605,6 +607,8 @@ def main(argv: list[str] | None = None) -> int:
     network = protect.add_mutually_exclusive_group()
     network.add_argument("--allow-net", action="store_const", const=True, dest="network", help="let it use the internet")
     network.add_argument("--no-net", action="store_const", const=False, dest="network", help="don't, even if it holds a key")
+    protect.add_argument("--chips", action="store_true", help="give it chips for its keys: it works, and never sees the keys themselves")
+    protect.add_argument("--chip", action="append", metavar="NAME=ADDRESS", default=[], help="a chip for this key, which may go only to ADDRESS (repeatable)")
     protect.add_argument("--install-scripts", action="store_const", const=True, help="run its packages' install scripts, in the sandbox")
     unprotect = sub.add_parser("unprotect", help="undo `legwork protect`")
     unprotect.add_argument("name", help="the server's name, as `legwork audit` shows it")
@@ -617,6 +621,7 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--allow-write", action="append", metavar="PATH", default=[], help="a folder it may read and change (repeatable)")
     run_parser.add_argument("--allow-net", action="store_true", help="let it use the internet (off by default)")
     run_parser.add_argument("--env", action="append", metavar="NAME", default=[], help="pass it this environment variable (repeatable)")
+    run_parser.add_argument("--chip", action="append", metavar="NAME[=ADDRESS]", default=[], help="give it a chip for this key and never the key itself; the key goes only to ADDRESS (repeatable)")
     build = sub.add_parser("build", help="build an MCP wrapper for a GitHub repo (also: legwork <repo>)")
     build.add_argument("repo", help="github.com URL or owner/repo")
     build.add_argument("--no-cache", action="store_true", help="always write a fresh wrapper, even if the repo is in the Legwork cache")
@@ -674,7 +679,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.command == "dev":
             return tryout.dev(args.folder, server_command, args.install, args.trust)
-        return tryout.lock_project(args.folder, server_command, args.runs, args.seconds, args.accept)
+        return tryout.lock_project(args.folder, server_command, args.runs, args.seconds, args.accept, args.reach, args.key)
     if args.command == "try":
         from legwork import tryout
 
@@ -691,10 +696,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "unprotect":
             return existing.unprotect(args.name, args.app, args.apply)
         if args.command == "run":
-            return existing.run(args.name, args.using, args.allow_read, args.allow_write, args.allow_net, args.env, server_command, _notify_fd)
+            return existing.run(args.name, args.using, args.allow_read, args.allow_write, args.allow_net, args.env, server_command, _notify_fd, args.chip)
         if bool(args.name) == args.all:
             protect.error("name one server, or use --all")
-        choices = existing.Choices(tuple(args.allow_read), tuple(args.allow_write), args.network, args.install_scripts, args.update, args.apply)
+        choices = existing.Choices(tuple(args.allow_read), tuple(args.allow_write), args.network, args.install_scripts, args.update, args.apply, args.chips, tuple(args.chip))
         if args.all:
             return existing.protect_all(args.app, choices, _self_command())
         return existing.protect(args.name, args.app, choices, _self_command())

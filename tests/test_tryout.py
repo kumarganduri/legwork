@@ -127,7 +127,7 @@ def watch(tmp_path):
 
     one = tryout.Watch.__new__(tryout.Watch)
     baits = [bait.Bait(tmp_path / "home/.ssh/id_rsa", "your SSH key")]
-    one.mark, one.box, one._above, one._baits = "legwork-m", str(tmp_path), set(), {str(b.path): b.about for b in baits}
+    one.mark, one.box, one._project, one._above, one._baits = "legwork-m", str(tmp_path), str(tmp_path), set(), {str(b.path): b.about for b in baits}
     one.events, one.stage, one.began, one.lines, one._lock = [], "x", 0.0, 0, threading.Lock()
     return one, lambda text, mark="legwork-m": one.take(json.dumps({"eventMessage": f"{text}\n{mark}"})), str(baits[0].path)
 
@@ -166,8 +166,8 @@ def test_a_stranger_s_output_cannot_hide_the_report():
 
 @pytest.mark.parametrize("words, what, told", [
     (["try", "x", "--seconds", "5", "--", "node", "--json", "a.js"], "try_project", ("x", ["node", "--json", "a.js"], 5.0, False, None)),
-    (["lock", ".", "--runs", "3", "--", "npm", "test"], "lock_project", (".", ["npm", "test"], 3, 20, False)),
-    (["lock"], "lock_project", (".", [], 2, 20, False)),
+    (["lock", ".", "--runs", "3", "--", "npm", "test"], "lock_project", (".", ["npm", "test"], 3, 20, False, [], [])),
+    (["lock"], "lock_project", (".", [], 2, 20, False, [], [])),
     (["dev", "--", "npm", "run", "x"], "dev", (".", ["npm", "run", "x"], False, False)),
     (["dev", "app", "--install"], "dev", ("app", [], True, False)),
 ])
@@ -221,6 +221,7 @@ def recorded(tmp_path, monkeypatch):
 
     project = (tmp_path / "app").resolve()
     project.mkdir()
+    (project / "package.json").write_text('{"scripts": {"start": "x"}}')
     monkeypatch.setenv("LEGWORK_HOME", str(tmp_path / "legwork"))
     monkeypatch.setattr(tryout, "_on_a_mac", lambda: None)
     does = {"starts": {"node"}}
@@ -233,6 +234,15 @@ def recorded(tmp_path, monkeypatch):
         return tryout.Result("app", events=[tryout.Event(1, "npm run start", "npm", "start", f"/bin/{n}") for n in sorted(does["starts"])], stages=[("npm run start", "ended well")], lines=9), Ran
     monkeypatch.setattr(tryout, "_recorded", record)
     return project, does, lambda starts: behavior.Lock({"npm run start": behavior.Step(set(starts), set())}).text()
+
+
+def test_a_recording_is_made_with_the_addresses_you_name(recorded, monkeypatch):
+    project, does, text = recorded
+    asked, made = [], tryout._recorded
+    monkeypatch.setattr(tryout, "_recorded", lambda *a: asked.append(a[3]) or made(*a))
+    assert tryout.lock_project(str(project), [], reach=["github.com", "x.example.com:8443"]) == 0
+    assert set(asked) == {frozenset({"github.com:443", "x.example.com:8443"})}
+    assert tryout.lock_project(str(project), [], reach=["not an address"]) == 2
 
 
 def test_a_lock_that_came_with_the_project_gives_nothing_that_was_not_seen(recorded, capsys):
@@ -287,3 +297,35 @@ def test_apple_s_git_and_make_work(box):
     said = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "/bin/sh", "-c", "git --version && make --version | head -1"], capture_output=True, text=True, timeout=60, cwd=folder,
                           env={"PATH": ":".join([*tools, "/usr/bin:/bin"]), "HOME": str(folder / "home"), "xcrun_nocache": "YES", "SDKROOT": sdk})
     assert "git version" in said.stdout and "Make" in said.stdout, said.stderr
+
+
+@on_a_mac
+@pytest.mark.parametrize("name, shut", [(".env", True), (".ENV", True), (".env.local", True), (".envrc", True), (".env~", True), (".env-old", True), ("sub/prod.env", True), (".dev.vars", True), ("server.pem", True),
+                                        ("credentials.json", True), ("secrets.json", True), ("config/secrets.yml", True), ("id_rsa", True), ("secrets.ts", False), ("service-account-x.json", True), (".env.example", False), ("sub/.env.sample", False), ("environment.ts", False), ("keys.ts", False), ("node_modules/p/.env", False)])
+def test_files_with_keys_are_shut_and_never_copied(name, shut, box, tmp_path):
+    project = (tmp_path / "app").resolve()
+    (project / name).parent.mkdir(parents=True)
+    (project / name).write_text("what-is-in-it")
+    folder, baits = box
+    profile = tryout.mac_profile(folder, "legwork-test000005", baits, (), None, (), project, None, sealed=True)
+    said = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "/bin/cat", str(project / name)], capture_output=True, text=True, timeout=20).stdout
+    assert ("what-is-in-it" not in said) is shut and ("node_modules" in name or tryout._holds_keys(name.rsplit("/", 1)[-1]) is shut)
+
+
+def test_what_a_file_of_settings_says_as_dotenv_reads_it(tmp_path):
+    (tmp_path / ".env").write_text('# a\nA=1\nexport B="two words" # c\nC=\'$x\'\nD = d # e\nPATH=/evil\nNODE_OPTIONS=-r ./x\nMallocLogFile=/x\nHTTPS_PROXY=x\nE=\nA=2\nPEM="-----BEGIN KEY-----\nMIIabc=\n-----END KEY-----"\n')
+    (tmp_path / ".env.local").write_text("D=local\n")
+    assert tryout._settings(tmp_path) == {"A": "2", "B": "two words", "C": "$x", "D": "local", "E": ""}
+
+
+@on_a_mac
+@pytest.mark.parametrize("text, shut", [("//registry.npmjs.org/:_authToken=npm_madeup123\n", True), ("//r/:_authToken=${NPM_TOKEN}\nregistry=https://r\n", False), ("# _authToken=x\nsave-exact=true\n", False)])
+def test_an_npmrc_with_a_key_in_it_is_shut(text, shut, box, tmp_path):
+    project = (tmp_path / "app").resolve()
+    project.mkdir()
+    (project / ".npmrc").write_text(text)
+    folder, baits = box
+    found = tryout._npm_keys(project)
+    profile = tryout.mac_profile(folder, "legwork-test000006", baits, (), None, (), project, None, sealed=True, shut=found)
+    said = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, "/bin/cat", str(project / ".npmrc")], capture_output=True, text=True, timeout=20).stdout
+    assert bool(found) is shut and (said == "") is shut

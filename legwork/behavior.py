@@ -25,6 +25,7 @@ from pathlib import Path
 SCHEMA = 1
 NEVER = {"bait": "opened", "home": "tried to open a real file:", "service": "tried to use", "write": "tried to write outside the project:", "odd": ""}
 _NAME = re.compile(r"\[|[A-Za-z0-9_@+.<>/-]{1,200}")
+_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,100}")
 _HOST = re.compile(r"[a-z0-9.-]{1,253}")
 
 
@@ -46,11 +47,13 @@ class Step:
 @dataclass
 class Lock:
     steps: dict[str, Step] = field(default_factory=dict)
+    keys: dict[str, set[str]] = field(default_factory=dict)  # a key's name -> where it may go; never a value
 
     def text(self) -> str:
         """In one order, a name on each line: a new one is a line in a diff."""
         steps = {name: {k: sorted(v) for k, v in (("starts", s.starts), ("reaches", s.reaches)) if v} for name, s in sorted(self.steps.items())}
-        return json.dumps({"schema": SCHEMA, "steps": steps}, indent=2) + "\n"
+        keys = {"keys": {name: sorted(hosts) for name, hosts in sorted(self.keys.items()) if hosts}} if any(self.keys.values()) else {}
+        return json.dumps({"schema": SCHEMA, "steps": steps, **keys}, indent=2) + "\n"
 
 
 def read(text: str) -> Lock:
@@ -58,7 +61,7 @@ def read(text: str) -> Lock:
     error, for a line that is passed over is a line nobody read."""
     try:
         data = json.loads(text)
-        if set(data) != {"schema", "steps"} or data["schema"] != SCHEMA:
+        if not {"schema", "steps"} <= set(data) <= {"schema", "steps", "keys"} or data["schema"] != SCHEMA:
             raise LockError("it isn't a lock of this kind")
         lock = Lock()
         for name, step in data["steps"].items():
@@ -68,6 +71,10 @@ def read(text: str) -> Lock:
             if not all(_NAME.fullmatch(s) and ".." not in s for s in one.starts) or not all(_HOST.fullmatch(r.rpartition(":")[0]) and r.rpartition(":")[2].isdigit() for r in one.reaches):
                 raise LockError(f"the step {name!r} has a name that no recording writes")
             lock.steps[name] = one
+        for name, hosts in data.get("keys", {}).items():
+            if not _KEY.fullmatch(name) or not isinstance(hosts, list) or not all(isinstance(h, str) and _HOST.fullmatch(h.rpartition(":")[0]) and h.rpartition(":")[2].isdigit() for h in hosts):
+                raise LockError("it has a key in a form Legwork doesn't know")
+            lock.keys[name] = set(hosts)
         # As Legwork writes it, to the letter: a key given twice, a name
         # spelled with codes or pushed out of sight by spaces would show a
         # reader something else than what counts.
@@ -106,6 +113,10 @@ def record(result, project: Path, box: Path) -> tuple[Lock, list[str], list[str]
         elif e.kind in NEVER:
             never.append(f"{e.program} {NEVER[e.kind]} {e.about}")
     never += [f"a program opened {about}" for about in result.unseen]
+    # A chip on its way to an address nobody named: that is how a key's own
+    # address is found, so it is said, and the user decides.
+    for _, one in getattr(result, "sent", []):
+        (tried if one.key else never).append(f"a program sent {one.name} to {one.host}:{one.port}")
     for h in result.hosts:
         if h["refused"]:
             tried.append(f"a program asked for {h['host']}:{h['port']}")
@@ -116,7 +127,8 @@ def record(result, project: Path, box: Path) -> tuple[Lock, list[str], list[str]
 
 def new_in(now: Lock, before: Lock) -> list[tuple[str, str, str]]:
     """(step, "starts" or "reaches", what) that `before` has not."""
-    return [(name, *line) for name, step in sorted(now.steps.items()) for line in sorted(step.lines() - before.steps.get(name, Step()).lines())]
+    return [*((name, *line) for name, step in sorted(now.steps.items()) for line in sorted(step.lines() - before.steps.get(name, Step()).lines())),
+            *((name, "goes to", host) for name, hosts in sorted(now.keys.items()) for host in sorted(hosts - before.keys.get(name, set())))]
 
 
 def together(locks: list[Lock]) -> Lock:
@@ -128,4 +140,6 @@ def together(locks: list[Lock]) -> Lock:
             one = whole.steps.setdefault(name, Step())
             one.starts |= step.starts
             one.reaches |= step.reaches
+        for name, hosts in lock.keys.items():
+            whole.keys.setdefault(name, set()).update(hosts)
     return whole

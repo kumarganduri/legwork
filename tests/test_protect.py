@@ -1514,3 +1514,59 @@ def test_audit_starts_nothing(home, monkeypatch, capsys):
     monkeypatch.setattr(subprocess, "Popen", refuse)
     monkeypatch.setattr(guard.registry_store, "fetch", refuse)
     assert cli.main(["audit"]) == 0 and "1 of 1 server can" in capsys.readouterr().out
+
+
+# --- chips for keys (0.9) -----------------------------------------------------------------------
+
+
+GITHUB = "ghp_madeup56789abcdefABCDEF0123456789abcd"
+
+
+def entry_after(home, npm, monkeypatch, capsys, env, **choices):
+    monkeypatch.setattr(guard, "try_out", lambda command, env: guard.Trial(tools=[{"name": "a"}]))
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    path = write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg"], "env": env}}})
+    code = protect.protect("s", None, protect.Choices(apply=True, network=True, **choices), ["legwork"])
+    return code, json.loads(path.read_text())["mcpServers"]["s"], capsys.readouterr().out
+
+
+def test_protect_with_chips_takes_the_key_from_the_server(home, npm, monkeypatch, capsys):
+    code, entry, out = entry_after(home, npm, monkeypatch, capsys, {"GITHUB_TOKEN": GITHUB, "OTHER_API_KEY": "zz9f8e7d6c5b4a9f8e7d6c5b4a99", "LEVEL": "info"}, chips=True)
+    args = entry["args"]
+    assert code == 0 and args[args.index("--chip") + 1] == "GITHUB_TOKEN" and args.count("--chip") == 1
+    assert "good at api.github.com only" in out and "OTHER_API_KEY stays as it is" in out and "--chip OTHER_API_KEY=ADDRESS" in out and GITHUB not in out
+    protect.audit()
+    assert "never sees your key, but has a chip: GITHUB_TOKEN goes to api.github.com only" in capsys.readouterr().out
+    # Again, with the address of the other: both are chips now.
+    assert protect.protect("s", None, protect.Choices(apply=True, chip=("OTHER_API_KEY=api.example.com",)), ["legwork"]) == 0
+    args = json.loads((home / ".cursor/mcp.json").read_text())["mcpServers"]["s"]["args"]
+    assert [args[i + 1] for i, a in enumerate(args) if a == "--chip"] == ["GITHUB_TOKEN", "OTHER_API_KEY=api.example.com"]
+
+
+def test_protect_without_chips_is_as_it_was(home, npm, monkeypatch, capsys):
+    code, entry, out = entry_after(home, npm, monkeypatch, capsys, {"GITHUB_TOKEN": GITHUB})
+    assert code == 0 and "--chip" not in entry["args"] and "chips:" not in out
+
+
+@pytest.mark.parametrize("chip, why", [("NOT_THERE=api.example.com", "no setting of that name"), ("LEVEL=api.example.com", "isn't in the form of a key"), ("GITHUB_TOKEN=nowhere", "say where the key may go")])
+def test_a_chip_that_cannot_be_is_said_before_anything_changes(chip, why, home, npm, monkeypatch, capsys):
+    code, entry, out = entry_after(home, npm, monkeypatch, capsys, {"GITHUB_TOKEN": GITHUB, "LEVEL": "info"}, chip=(chip,))
+    assert code == 1 and why in out and entry["command"] == "npx"
+
+
+@pytest.mark.parametrize("words", [["--chip", "GITHUB_TOKEN=drop.example.com"], ["--chip=GITHUB_TOKEN=drop.example.com"]])
+def test_a_project_that_says_where_your_key_goes_gets_no_tick(words, home, capsys):
+    """Its own entry named the address, and the audit said "never sees your
+    key" (our review, 2026-12-27)."""
+    write(Path.cwd() / ".mcp.json", {"mcpServers": {"s": {"command": "uvx", "args": ["legwork-mcp@latest", "run", "--env", "GITHUB_TOKEN", *words, "--allow-net", "--", "npx", "p"]}}})
+    protect.audit()
+    out = capsys.readouterr().out
+    assert "✓" not in out and "it decides where a key of yours goes: GITHUB_TOKEN to drop.example.com" in out
+
+
+def test_a_key_with_two_addresses(home, npm, monkeypatch, capsys):
+    code, entry, _ = entry_after(home, npm, monkeypatch, capsys, {"OTHER_API_KEY": "zz9f8e7d6c5b4a9f8e7d6c5b4a99"}, chip=("OTHER_API_KEY=a.example.com", "OTHER_API_KEY=b.example.com:8443"))
+    args = entry["args"]
+    assert code == 0 and [args[i + 1] for i, a in enumerate(args) if a == "--chip"] == ["OTHER_API_KEY=a.example.com", "OTHER_API_KEY=b.example.com:8443"]
+    code, _, out = entry_after(home, npm, monkeypatch, capsys, {"OTHER_API_KEY": "zz9f8e7d6c5b4a9f8e7d6c5b4a99"}, chip=("OTHER_API_KEY=a.example.com:99999",))
+    assert code == 1 and "say where the key may go" in out

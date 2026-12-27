@@ -34,6 +34,7 @@ def _story(result, places: list[tuple[str, str]]) -> dict:
     for h in result.hosts:
         if h["refused"]:
             events.append({"at": None, "stage": h["stage"], "who": "a program", "says": f"asked for {guard._shown(h['host'], 100)}, port {h['port']}", "how": "stopped", "about": ""})
+    events += [{"at": None, "stage": stage, "who": "a program", "says": f"tried to send {guard._shown(one.name, 120)} to {guard._shown(one.host, 100)}", "how": "stopped", "about": ""} for stage, one in result.sent]
     events += [{"at": None, "stage": "", "who": "a program", "says": f"opened {guard._shown(about, 120)}", "how": "taken", "about": about} for about in result.unseen]
     # A page of thousands of lines is no story: the starts go first, and what
     # was taken stays, however much was tried around it.

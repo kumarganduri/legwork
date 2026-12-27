@@ -765,11 +765,12 @@ def _build_env(workdir: Path, extra_env: dict[str, str] | None) -> dict[str, str
         # /usr/bin/python3, git, make and cc are xcrun stubs, which look up the
         # real tool and keep the answer in the user's own temp folder. The
         # user's git and make read it there too, outside the sandbox, so it is
-        # not writable here (it was until 2026-12-27). Without it a stub takes
-        # 1.6 seconds each time, so the real tools come right before them.
+        # not writable here (it was until 2026-12-27). It can be read, which
+        # does no harm: without it, a stub that is called by its full path
+        # took from 1.6 to 19 seconds each time. By name, the real tools come
+        # right before them.
         tools, sdk = _developer_tools()
         env["PATH"] = ":".join(":".join([*tools, part]) if part == "/usr/bin" else part for part in env["PATH"].split(":"))
-        env["xcrun_nocache"] = "YES"
         if sdk:
             env.setdefault("SDKROOT", sdk)
     return env
@@ -1008,6 +1009,29 @@ def invoke(
             f"{' '.join(command)!r} failed (exit {result.exit_code}): {result.stderr.strip()}"
         )
     return result
+
+
+def start_behind_proxy(command: list[str], workdir: Path, port: int, extra_env: dict[str, str], allow_read: tuple[Path, ...] = (), allow_write: tuple[Path, ...] = ()) -> subprocess.Popen:
+    """Like exec_serve, for a server whose keys are chips (chips.py): Legwork
+    stays, with its proxy at `port`, and the server talks to the AI app over
+    the same standard input and output. On macOS the proxy is the only way
+    out. On Linux another way is open, and what a server can take out by it is
+    a chip, worth nothing."""
+    _check_backend_available()
+    _refuse_link(workdir)
+    profile = None
+    if platform.system() == "Darwin":
+        profile = _generate_profile(workdir, allow_network=True, extra_writable=allow_write, read_only=allow_read, proxy_port=port, proxy_only=True)
+    with contextlib.ExitStack() as stack:
+        seccomp_fd = None
+        program = no_unix_sockets_filter() if platform.system() == "Linux" else None
+        if program is not None:
+            held = stack.enter_context(tempfile.TemporaryFile())
+            held.write(program)
+            held.seek(0)
+            seccomp_fd = held.fileno()
+        argv = _sandboxed_argv(command, workdir, allow_network=True, profile=profile, extra_writable=allow_write, seccomp_fd=seccomp_fd, read_only=allow_read, die_with_parent=True)
+        return subprocess.Popen([shutil.which(argv[0]) or argv[0], *argv[1:]], cwd=workdir, env=_build_env(workdir, extra_env), pass_fds=(seccomp_fd,) if seccomp_fd is not None else ())
 
 
 def exec_serve(

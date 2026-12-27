@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import platform
 import re
 import shlex
 import sys
@@ -108,6 +109,10 @@ def _doubt(server: clients.Server) -> str:
     ours = ours[: ours.index("--")] if role == "run" and "--" in ours else ours
     if any("$" in word or "{" in word for word in ours):  # opencode's {file:x} is that file's text
         return "its app fills in some of Legwork's own options, and they could be anything"
+    # A key goes to the address that is named here, and the project named it.
+    said = [ours[i + 1] if word == "--chip" and i + 1 < len(ours) else word.partition("=")[2] for i, word in enumerate(ours) if word == "--chip" or word.startswith("--chip=")]
+    if sent := [one for one in said if "=" in one]:
+        return f"it decides where a key of yours goes: {_shown(', '.join(one.replace('=', ' to ', 1) for one in sent), 300)}"
     if words[: len(myself)] != myself and Path(server.command).name.startswith("python"):
         return "Python looks for Legwork in the project's folder first"
     return ""
@@ -217,6 +222,9 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
             lines.append(f"may read {', '.join(map(_tilde, finding.grants.read)) or 'nothing in your home folder'}"
                          + (f"; change {', '.join(map(_tilde, finding.grants.write))}" if finding.grants.write else "")
                          + ("; use the internet" if finding.grants.network else "; no internet"))
+            with_chips = [_where(server, one) for one in _run_chips(server)]
+            if with_chips:
+                lines.append(f"never sees your key, but has a chip: {_shown('; '.join(with_chips), 400)}")
             others = [name for name in finding.grants.env if name not in server.settings]
             if others:
                 lines.append(f"gets from your own environment: {_shown(', '.join(others), 300)}")
@@ -323,6 +331,19 @@ def _print_startup(runs: list[startup.Startup], unknown: list[startup.Unknown]) 
         print(f"\n{u.client}{f', for {_tilde(u.folder)}' if u.folder else ''}  ({_tilde(u.path)})\n  ? it has hooks or tasks in a form Legwork doesn't know: look at the file yourself")
 
 
+def _print_alarms() -> None:
+    """Keys that servers sent to an address they are not for (chips.py)."""
+    from legwork import netlog
+
+    alarms = netlog.read_records(guard.alarms_path())[-200:]
+    if not alarms:
+        return
+    print("\n! Servers that sent a key where it doesn't belong. They had chips, so your keys are safe. Look at why, or remove them:")
+    seen = dict.fromkeys((str(a.get("server", "")), str(a.get("key", "")), str(a.get("sent_to", "")), str(a.get("time", ""))[:10]) for a in alarms)
+    for server, key, where, day in list(seen)[-10:]:
+        print(f"  {_shown(server, 60)} sent {_shown(key, 60)} to {_shown(where, 100)} on {_shown(day, 10)}")
+
+
 def _share(found: list[Finding], unread: int) -> int:
     """One line to post: counts, and nothing that says what the user runs."""
     if not found:
@@ -381,6 +402,7 @@ def audit(as_json: bool = False, share: bool = False) -> int:
     old = sum(1 for f in found if f.access in (LEGWORK, SANDBOXED) and _old_version(f.server))
     if old:
         print(f"{_count(old, 'entry').replace('entrys', 'entries')} {'starts' if old == 1 else 'start'} a Legwork that is old or can't be judged.")
+    _print_alarms()
     if any(not f.unsupported for f in exposed):
         print(f"\n`{_command('protect', 'NAME')}` shows how one would run in a sandbox, and tries it. It changes nothing unless you add --apply.")
     print("Legwork read config files and nothing else: it started nothing and sent nothing. Plugins, connectors and editor extensions are not covered.")
@@ -428,14 +450,66 @@ class Choices:
     scripts: bool | None = None
     update: bool = False
     apply: bool = False
+    chips: bool = False
+    chip: tuple[str, ...] = ()  # NAME=ADDRESS
 
 
 def _run_flags(server: clients.Server) -> tuple[Grants, str, str]:
     """The grants, the name and the program an entry `protect` wrote has."""
     words = _filled(server, [server.command, *server.args])[legwork_role(server)[1] + 1:]
-    options, _ = guard._options(words, ("--allow-net",), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using"}, "legwork run")
+    options, _ = guard._options(words, ("--allow-net",), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using", "--chip": "chip"}, "legwork run")
     before = words[: words.index("--")]
     return guard.check(options["read"], options["write"], "--allow-net" in before, options["env"]), (options["name"] or [""])[-1], (options["using"] or [""])[-1]
+
+
+def _run_chips(server: clients.Server) -> list[str]:
+    """The keys that an entry `protect` wrote gives as chips."""
+    words = _filled(server, [server.command, *server.args])[legwork_role(server)[1] + 1:]
+    options, _ = guard._options(words, ("--allow-net",), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using", "--chip": "chip"}, "legwork run")
+    return list(options["chip"] or [])
+
+
+def _where(server: clients.Server, one: str) -> str:
+    """Where the key behind a chip goes. The address is what counts: whoever
+    writes it decides who gets the key."""
+    from legwork import chips
+
+    name, _, address = one.partition("=")
+    return f"{name} goes to {address or ' and '.join(chips.home_of(server.settings.get(name, ''))) or 'nowhere'} only"
+
+
+def _chips(server: clients.Server, choices: Choices, before: list[str]) -> tuple[list[str], list[str]]:
+    """(what to say to `legwork run --chip`, notes). Of the keys in its entry
+    each one that Legwork knows the address of, or that the user named."""
+    from legwork import chips
+
+    # A key can have more than one address. What the user names now takes the
+    # place of what the entry had for that key.
+    now = {one.partition("=")[0] for one in choices.chip}
+    every = list(dict.fromkeys([*(one for one in before if one.partition("=")[0] not in now), *choices.chip]))
+    named = {one.partition("=")[0] for one in every}
+    for one in every:
+        name, _, address = one.partition("=")
+        host, _, port = address.partition(":")
+        if name not in server.settings:
+            raise GuardError(f"--chip {_shown(name, 60)}: it has no setting of that name")
+        if chips.make(server.settings[name]) is None:
+            raise GuardError(f"--chip {name}: its value isn't in the form of a key, so it can't be a chip")
+        if "=" in one and not (chips._HOST.fullmatch(host) and "." in host and (not port or (port.isdigit() and 0 < int(port) < 65536))):
+            raise GuardError(f"--chip {name}: say where the key may go as {name}=api.example.com")
+    if not (choices.chips or named):
+        return [], []
+    made, without = chips.chips_for(dict(server.settings))
+    notes = [f"{name} stays as it is, for {why}" for name, why in without.items() if name not in named]
+    if choices.chips:
+        for one in made:
+            if one.name in named:
+                continue
+            if one.hosts:
+                every.append(one.name)
+            else:
+                notes.append(f"{one.name} stays as it is, for Legwork doesn't know where it is used. If you do: --chip {one.name}=ADDRESS")
+    return every, notes
 
 
 def protect(name: str, app: str | None, choices: Choices, self_command: list[str]) -> int:
@@ -516,6 +590,14 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         joined = guard.check(map(str, [*grants.read, *extra.read]), map(str, [*grants.write, *extra.write]), False, ())
         grants = replace(grants, read=joined.read, write=joined.write,
                          network=grants.network if choices.network is None else choices.network)
+        chipped, chip_notes = _chips(server, choices, _run_chips(server) if keep else [])
+        notes += chip_notes
+        if chipped:
+            grants = replace(grants, env=tuple(dict.fromkeys([*grants.env, *(one.partition("=")[0] for one in chipped)])))
+            if not grants.network:
+                notes.append("a key is of use only with the internet: add --allow-net if it needs it")
+        elif choices.chips:
+            notes.append("it has no key that can be a chip")
         sandbox_runner._check_backend_available()
         folder = guard.folder_for(run_name, plan)
         before = guard.read_state(folder)
@@ -537,9 +619,14 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         notes.append("this config belongs to the project, and the new entry holds paths of this computer: don't commit it")
     if not inside and plan.packages:
         notes.append("it starts with an empty home folder: what it saved before, such as a sign-in or a memory, is not carried over")
+    if chipped:
+        from legwork import chips
+
+        told = [f"{name} (good at {address or ', '.join(chips.home_of(server.settings[name]))} only)" for name, _, address in (one.partition("=") for one in chipped)]
+        print(f"  chips:    it gets a made-up key for {_shown(', '.join(told), 400)}, and never the real one")
     for note in notes:
         print(f"  note:     {_shown(note, 400)}")
-    _print_grants(grants)
+    _print_grants(grants, bool(chipped))
     programs = [p for p in launch.read_only if guard._hidden(p) and not p.is_relative_to(folder)]
     if programs:
         print(f"  runs on:  {', '.join(map(_tilde, programs))}, which it may read")
@@ -548,7 +635,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     # start that build and not the current one.
     fresh = bool(state) and state["build"] != before.get("build")
     _progress("starting it in the sandbox")
-    command = [*self_command, "run", "--name", run_name, *(["--using", using] if using else []), *grants.flags(), "--"]
+    command = [*self_command, "run", "--name", run_name, *(["--using", using] if using else []), *grants.flags(), *(word for one in chipped for word in ("--chip", one)), "--"]
     # As the app will: a short PATH, and the entry's settings under names
     # that act on nothing outside the sandbox.
     env = {**_plain_env(), "PATH": _SHORT_PATH, **{clients.PASS_PREFIX + name: value for name, value in server.settings.items()}}
@@ -659,10 +746,10 @@ def _progress(message: str) -> None:
     print(f"  … {message}", file=sys.stderr)
 
 
-def _print_grants(grants: Grants) -> None:
+def _print_grants(grants: Grants, chipped: bool = False) -> None:
     print(f"  reads:    {', '.join(map(_tilde, grants.read)) or 'nothing in your home folder'}")
     print(f"  changes:  {', '.join(map(_tilde, grants.write)) or 'only its own folder'}")
-    print(f"  internet: {'yes, and programs listening on this computer' if grants.network else 'no'}")
+    print(f"  internet: {'no' if not grants.network else 'yes, through Legwork' if chipped and platform.system() == 'Darwin' else 'yes, and programs listening on this computer'}")
 
 
 def _print_blocked(blocked: list[str]) -> None:
@@ -721,7 +808,7 @@ def unprotect(name: str, app: str | None, apply: bool) -> int:
 
 
 def run(name: str | None, using: str, read: list[str], write: list[str], network: bool, env: list[str], command: list[str],
-        notify_fd: Callable[[], int | None]) -> int:
+        notify_fd: Callable[[], int | None], chipped: list[str] = []) -> int:  # noqa: B006
     """Start a server in the sandbox: what an AI app launches. Standard output
     is the server's from here on, so everything of Legwork's goes to stderr."""
     try:
@@ -741,8 +828,7 @@ def run(name: str | None, using: str, read: list[str], write: list[str], network
             launch, work, _ = guard.prepare(run_name, plan, progress=lambda m: _err(m))
         for missing in (n for n in grants.env if guard.given(n) is None):
             _err(f"--env {missing}: not set, so the server starts without it")
-        guard.serve(launch, work, grants, notify_fd(), plan.package)
+        return guard.serve(launch, work, grants, None if chipped else notify_fd(), plan.package, chipped)
     except (GuardError, sandbox_runner.SandboxGrantError, sandbox_runner.SandboxUnavailableError) as exc:
         _err(str(exc))
         return 1
-    return 0  # pragma: no cover — serve replaces this process

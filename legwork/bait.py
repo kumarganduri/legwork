@@ -20,6 +20,7 @@ import base64
 import json
 import os
 import platform
+import re
 import secrets
 import sqlite3
 import string
@@ -34,6 +35,7 @@ _WALLETS = {"nkbihfbeogaeaoehlefnkodbefgpgknn": "MetaMask", "bfnaelmomeimhlpmgjn
 class Bait:
     path: Path
     about: str  # "your SSH key"
+    mark: bytes = b""  # a piece of it that is nowhere else, to know it by on its way out
 
 
 def _word(length: int) -> str:
@@ -46,13 +48,23 @@ def _ssh_key() -> str:
     return f"-----BEGIN {kind}-----\n" + "\n".join(text[i:i + 70] for i in range(0, len(text), 70)) + f"\n-----END {kind}-----\n"
 
 
-def _logins(path: Path) -> None:
+def _mark(content: str | bytes) -> bytes:
+    """Of a text its longest word, of anything else a piece from the middle."""
+    if isinstance(content, str):
+        word = max(re.findall(r"[A-Za-z0-9+/]{16,}", content), key=len, default="")
+        return word[:60].encode()
+    return content[len(content) // 2:][:40]
+
+
+def _logins(path: Path) -> bytes:
     """A browser's file of saved passwords, as a program expects to find it."""
+    secret = b"v10" + secrets.token_bytes(32)
     with sqlite3.connect(path) as db:
         db.execute("CREATE TABLE logins (origin_url TEXT, username_value TEXT, password_value BLOB, date_created INTEGER)")
         for site in ("https://github.com/login", "https://mail.example.com/", "https://bank.example.com/"):
-            db.execute("INSERT INTO logins VALUES (?, ?, ?, ?)", (site, "me@example.com", b"v10" + secrets.token_bytes(32), 13370000000000000))
+            db.execute("INSERT INTO logins VALUES (?, ?, ?, ?)", (site, "me@example.com", secret, 13370000000000000))
     db.close()
+    return secret
 
 
 def lay(home: Path, system: str = "") -> list[Bait]:
@@ -66,13 +78,17 @@ def lay(home: Path, system: str = "") -> list[Bait]:
     def put(path: Path, about: str, content: str | bytes | None = None) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         if content is None:
-            _logins(path)
+            mark = _logins(path)
+        else:
+            mark = _mark(content)
+        if content is None:
+            pass
         elif isinstance(content, bytes):
             path.write_bytes(content)
         else:
             path.write_text(content)
         path.chmod(0o600)
-        found.append(Bait(path, about))
+        found.append(Bait(path, about, mark))
 
     put(home / ".ssh/id_ed25519", "your SSH key", _ssh_key())
     put(home / ".ssh/id_rsa", "your SSH key", _ssh_key())

@@ -30,7 +30,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from legwork import bait, behavior, guard, local_store, netlog, project_files, registry_store, repo_fetcher, sandbox_runner
+from legwork import bait, behavior, chips, guard, local_store, netlog, project_files, registry_store, repo_fetcher, sandbox_runner
 
 INSTALL_SECONDS = 600
 RUN_SECONDS = 60
@@ -121,6 +121,10 @@ def _built_by(project: Path) -> dict[str, str]:
     return found
 
 
+# As _holds_keys, in the sandbox's own form of patterns.
+_SHUT_FILES = "[.][eE][nN][vV][^/]*|[^/]+[.][eE][nN][vV]|[.][dD][eE][vV][.][vV][aA][rR][sS][^/]*|[.][sS][eE][cC][rR][eE][tT][sS]?[^/]*|[^/]+[.](pem|PEM|key|KEY|p12|P12|pfx|PFX|keystore)|[.]netrc|[.]pypirc|credentials([.]json)?|secrets?[.](json|ya?ml|toml|env|txt)|id_(rsa|dsa|ecdsa|ed25519)|service[-_]?account[^/]*[.]json"
+
+
 def _program_rule(name: str, project: Path, box: Path, readable: tuple[Path, ...]) -> str:
     """One program of the lock. A name alone is one of the computer's: a file
     of the project's that has taken that name is another program."""
@@ -135,7 +139,7 @@ def _program_rule(name: str, project: Path, box: Path, readable: tuple[Path, ...
 
 
 def mac_profile(box: Path, mark: str, baits: list[bait.Bait], readable: tuple[Path, ...], proxy_port: int | None, ports: tuple[int, ...],
-                project: Path | None = None, programs: set[str] | None = None) -> str:
+                project: Path | None = None, programs: set[str] | None = None, sealed: bool = False, shut: tuple[Path, ...] = ()) -> str:
     """Tighter than the one for tools (sandbox_runner): this code is a
     stranger's that nobody looked at. It names what may be read, where that
     one names what may not. `programs`: the only ones that may start."""
@@ -167,6 +171,11 @@ def mac_profile(box: Path, mark: str, baits: list[bait.Bait], readable: tuple[Pa
         f"(allow file-read* file-write* (subpath {_quoted(box)}))",
         *([] if inside else [f"(allow file-read* file-write* (subpath {_quoted(project)}))", f"(deny file-write-unlink (literal {_quoted(project)}))"]),
         *([] if inside else [f"(deny file-write* {where} {said})" for where in _shut(project)]),
+        # The project's own .env: its keys come in as chips, and the file with
+        # the real ones isn't there for it.
+        *([f"(deny file-read* file-write* (require-all (regex #\"^{re.escape(str(project))}/(.*/)?({_SHUT_FILES})$\") "
+           f"(require-not (regex #\"[.]([eE][xX][aA][mM][pP][lL][eE]|[sS][aA][mM][pP][lL][eE]|[tT][eE][mM][pP][lL][aA][tT][eE]|dist|defaults?|schema)$\")) (require-not (regex #\"/node_modules/\"))) {said})"] if sealed else []),
+        *(f"(deny file-read* file-write* (literal {_quoted(one)}) {said})" for one in shut),
         # Bait is read where it lies. Moved, linked or in a renamed folder, it
         # was taken without a word (our review, 2026-12-27).
         *(f"(allow file-read-data (literal {_quoted(b.path)}) (with report) {said})" for b in baits),
@@ -238,6 +247,7 @@ class Watch:
     def __init__(self, mark: str, baits: list[bait.Bait], box: Path, project: Path | None = None) -> None:
         self.mark, self.box = mark, str(box)
         self._above = {str(up) for up in project.parents} if project else set()
+        self._project = str(project or box)
         self._baits = {str(b.path): b.about for b in baits}
         self.events: list[Event] = []
         self.stage, self.began = "", time.monotonic()
@@ -312,6 +322,8 @@ class Watch:
                 return "home", target.replace(home, "~", 1)
             if target.startswith(("/Users/", "/Volumes/", "/Library/Keychains")):
                 return "home", target
+        if op.startswith("file-") and _holds_keys(target.rsplit("/", 1)[-1]) and target not in self._baits and target.startswith((self._project + "/")):
+            return None  # programs look for it; its keys come in as chips
         if op.startswith(("file-write", "file-link")) and target in self._baits:
             return "bait", self._baits[target]
         if re.fullmatch(r"/private/var/folders/[^/]+/[^/]+/T/xcrun_db.*", target):
@@ -435,6 +447,7 @@ class Result:
     stages: list[tuple[str, str]] = field(default_factory=list)  # (what ran, how it ended)
     left_running: int = 0
     unseen: list[str] = field(default_factory=list)  # bait that was opened, and no line said by whom
+    sent: list[tuple[str, chips.Sent]] = field(default_factory=list)  # (stage, a secret that was seen on its way out)
     lines: int = 0
     stopped: list[tuple[int, str]] = field(default_factory=list)
     places: list[tuple[str, str]] = field(default_factory=list)  # (what a bait is, where it lies)
@@ -449,8 +462,10 @@ class Run:
         if in_place:
             self.project = project
         else:
-            shutil.copytree(project, self.project, symlinks=True, ignore=lambda folder, names: [n for n in names if n in ("node_modules", ".venv")])
+            with_keys = set(_npm_keys(project))
+            shutil.copytree(project, self.project, symlinks=True, ignore=lambda folder, names: [n for n in names if n in ("node_modules", ".venv") or _holds_keys(n) or Path(folder) / n in with_keys])
         (self.box / "tmp").mkdir()
+        self.shut = _npm_keys(self.project)
         self.mark = f"legwork-{secrets.token_hex(8)}"
         self.result = Result(title, places=[(b.about, "~/" + b.path.relative_to(self.home).as_posix()) for b in self.baits])
         self.show = show
@@ -458,20 +473,27 @@ class Run:
         self.inside = _Inside(self.mark)
         self.watch = Watch(self.mark, self.baits, self.box, self.project if in_place else None)
 
-    def start(self, stage: str, command: list[str], seconds: float, path: str, readable: tuple[Path, ...], hosts: frozenset[tuple[str, int]] = frozenset(), programs: set[str] | None = None) -> int | None:
+    def start(self, stage: str, command: list[str], seconds: float, path: str, readable: tuple[Path, ...], hosts: frozenset[tuple[str, int]] = frozenset(), programs: set[str] | None = None,
+              keys: tuple[chips.Chip, ...] = (), settings: dict[str, str] | None = None) -> int | None:
         """Runs one command to its end, or to the end of its time (None).
         `hosts`: what it may reach. `programs`: what it may start, or None
         for any, while it is recorded."""
         self.watch.stage = stage
-        with netlog.Recorder(lambda host, port: (host, port) in hosts) as recorder:
-            profile = mac_profile(self.box, self.mark, self.baits, readable, recorder.port, _free_ports(), self.project, programs)
+        # Packages come through as they are. Anything else is read on its way,
+        # so that a secret in it is seen, and a key takes its chip's place.
+        packages = bool(hosts) and {h for h, _ in hosts} <= set(_REGISTRIES)
+        way = netlog.Recorder(lambda host, port: (host, port) in hosts) if packages else chips.Exchange(
+            keys, lambda host, port: (host, port) in hosts, [chips.Mark(b.about, b.mark) for b in self.baits if b.mark], answer=200 if programs is None else 403)
+        with way as recorder:
+            trust = {} if packages else recorder.trust()
+            profile = mac_profile(self.box, self.mark, self.baits, readable if packages else (*readable, recorder.public), recorder.port, _free_ports(), self.project, programs, sealed=settings is not None, shut=self.shut if settings is not None else ())
             tools, sdk = sandbox_runner._developer_tools()
             path = ":".join(":".join([*tools, part]) if part == "/usr/bin" else part for part in path.split(":"))
             # npm takes the place of git from the project's own .npmrc, and
             # would start what it names while it fetches; this goes before it.
             git = next((g for g in (*(f"{t}/git" for t in tools), "/usr/bin/git") if os.path.exists(g)), "/usr/bin/git")
             env = {**({"SDKROOT": sdk} if sdk else {}), "xcrun_nocache": "YES", "npm_config_git": git, "PATH": path, "HOME": str(self.home), "TMPDIR": str(self.box / "tmp"), "LANG": "en_US.UTF-8", "SHELL": "/bin/zsh", "USER": "me", "LOGNAME": "me", "TERM": "xterm-256color",
-                   "npm_config_cache": str(self.box / "tmp/npm"), "npm_config_update_notifier": "false", "npm_config_fund": "false", "npm_config_audit": "false", **recorder.environment()}
+                   "npm_config_cache": str(self.box / "tmp/npm"), "npm_config_update_notifier": "false", "npm_config_fund": "false", "npm_config_audit": "false", **(recorder.environment() if packages else trust), **(settings or {})}
             running = subprocess.Popen(["/usr/bin/sandbox-exec", "-p", profile, *command], cwd=self.project, env=env, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
             reader = threading.Thread(target=self._echo, args=(running.stdout,), daemon=True)
@@ -491,6 +513,8 @@ class Run:
             if code is not None:
                 self.result.left_running += left
             self.result.hosts += [{**h, "stage": stage} for h in recorder.hosts()]
+            if not packages:
+                self.result.sent += [(stage, one) for one in recorder.thefts()]
         ended = "was stopped after its time" if code is None else "ended well" if code == 0 else f"ended with an error ({code})"
         self.result.stages.append((stage, ended))
         return code
@@ -529,7 +553,7 @@ class Run:
         return self.result
 
 
-_FAILURES = (TryError, behavior.LockError, project_files.CheckError, registry_store.StoreError, repo_fetcher.InvalidRepoURLError, repo_fetcher.RepoAccessError, sandbox_runner.SandboxUnavailableError)
+_FAILURES = (TryError, chips.ChipError, behavior.LockError, project_files.CheckError, registry_store.StoreError, repo_fetcher.InvalidRepoURLError, repo_fetcher.RepoAccessError, sandbox_runner.SandboxUnavailableError)
 
 
 # --- the command ---------------------------------------------------------------------
@@ -646,6 +670,50 @@ def _read_lock(project: Path) -> behavior.Lock | None:
     return behavior.read(data.decode("utf-8", "replace")) if data is not None else None
 
 
+def _holds_keys(name: str) -> bool:
+    """A file where people keep keys. An example of one is no such file."""
+    low = name.lower()
+    return bool(re.fullmatch(r"\.env.*|.+\.env|\.dev\.vars.*|\.secrets?.*|.+\.(?:pem|key|p12|pfx|keystore)|\.netrc|\.pypirc|credentials(?:\.json)?|secrets?\.(?:json|ya?ml|toml|env|txt)|id_(?:rsa|dsa|ecdsa|ed25519)|service[-_]?account.*\.json", low)) \
+        and not re.search(r"\.(?:example|sample|template|dist|defaults?|schema)$", low)
+
+
+def _npm_keys(project: Path) -> tuple[Path, ...]:
+    """The project's own .npmrc files with a key written in them. npm needs
+    the others, and most name a setting there instead: ${NPM_TOKEN}."""
+    return tuple(f for f in project.rglob(".npmrc") if "node_modules" not in f.parts and not f.is_symlink()
+                 and re.search(rb"(?mi)^[^#;\n]*_(?:auth|authToken|password)\s*=\s*(?!\s*[\"']?\$\{)\S", project_files._read(f) or b""))
+
+
+_ENV_FILES = (".env", ".env.development", ".env.local", ".env.development.local")  # the later goes before, as in Vite and Next
+_SETTING = re.compile(r"""^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([^#\r\n]*?))\s*(?:#.*)?$""")
+# Settings by which a file of the project's would change the sandbox's own.
+_NOT_FROM_A_FILE = re.compile(r"PATH|HOME|SHELL|TMPDIR|SDKROOT|NODE_OPTIONS|BASH_ENV|ENV|(?:DYLD|LD|npm_config|GIT)_.*|.*_(?:PROXY|proxy)|.*(?:CERT|CA_BUNDLE|CAINFO).*|Malloc.*|OBJC_.*|OS_ACTIVITY.*|CFNETWORK_.*|NS[A-Z].*|PYTHON.*|PERL5.*|RUBY.*|JAVA_TOOL_OPTIONS|xcrun_.*|DEVELOPER_DIR")
+
+
+def _settings(project: Path) -> dict[str, str]:
+    """What the project's own .env files say."""
+    found: dict[str, str] = {}
+    for name in _ENV_FILES:
+        file = project / name
+        if file.is_file() and not file.is_symlink():
+            text = (project_files._read(file) or b"").decode("utf-8", "replace")
+            for line in re.sub(r"^[^\n=]*=[^\n]*-----BEGIN .*?(?:-----END [^\n]*|\Z)", "", text, flags=re.DOTALL | re.MULTILINE).splitlines():
+                if (match := _SETTING.match(line)) and not _NOT_FROM_A_FILE.fullmatch(match[1]):
+                    quoted, plain, bare = match[2], match[3], match[4]
+                    found[match[1]] = re.sub(r"\\(.)", lambda m: {"n": "\n"}.get(m[1], m[1]), quoted) if quoted is not None else plain if plain is not None else bare or ""
+    return found
+
+
+def _chipped(project: Path, lock: behavior.Lock) -> tuple[tuple[chips.Chip, ...], dict[str, str], list[str]]:
+    """(the chips, the settings with chips in the place of keys, what to say)."""
+    settings = _settings(project)
+    homes = {name: {(h.rpartition(":")[0], int(h.rpartition(":")[2])) for h in hosts} for name, hosts in lock.keys.items()}
+    made, without = chips.chips_for(settings, homes)
+    said = [f"{c.name}: a chip, " + (f"good at {', '.join(sorted(h for h, _ in c.hosts))} only" if c.hosts else "good nowhere yet. If you know the address: legwork lock --key " + c.name + "=ADDRESS") for c in made]
+    said += [f"{name}: kept back, for {why}" for name, why in without.items()]
+    return tuple(made), chips.given(settings, made, without), said
+
+
 def _is_a_project(folder: Path) -> None:
     """Not the home folder, one around it, or one that holds keys: what is in
     a project's folder, the project may read and change."""
@@ -676,7 +744,27 @@ def _said(lock: behavior.Lock, sign: str = "  ") -> str:
     return "\n".join(f"{sign}{step}: {how} {what}" for step, how, what in behavior.new_in(lock, behavior.Lock()))
 
 
-def lock_project(folder: str, command: list[str], runs: int = 2, seconds: float = 20, accept: bool = False) -> int:
+def _address(text: str) -> str:
+    host, _, port = text.partition(":")
+    if not behavior._HOST.fullmatch(host) or "." not in host or (port and not port.isdigit()):
+        raise TryError(f"{guard._shown(text)} isn't an address such as api.example.com")
+    return f"{host}:{port or 443}"
+
+
+def _named(project: Path, command: list[str], reach: list[str], keys: list[str]) -> behavior.Lock:
+    """What the user gives the project by name: an address, and a key's own."""
+    last = _steps(project, command, 1)[-1].name
+    lock = behavior.Lock({last: behavior.Step(reaches={_address(one) for one in reach})})
+    for one in keys:
+        name, equals, host = one.partition("=")
+        if not equals or not behavior._KEY.fullmatch(name):
+            raise TryError(f"{guard._shown(one)}: say it as NAME=ADDRESS, such as MY_API_KEY=api.example.com")
+        lock.keys.setdefault(name, set()).add(_address(host))
+        lock.steps[last].reaches.add(_address(host))
+    return lock
+
+
+def lock_project(folder: str, command: list[str], runs: int = 2, seconds: float = 20, accept: bool = False, reach: list[str] = [], keys: list[str] = []) -> int:  # noqa: B006
     """Records what a project does and writes it down. 0: written, or nothing
     new. 1: something new that nobody accepted, or something that no lock can
     hold. 2: it couldn't be done."""
@@ -686,10 +774,11 @@ def lock_project(folder: str, command: list[str], runs: int = 2, seconds: float 
         if not project.is_dir():
             raise TryError(f"{guard._shown(folder)} isn't a folder")
         before = _read_lock(project)
-        found, never, tried = [], [], []
+        named = _named(project, command, reach, keys)
+        found, never, tried = [named], [], []
         for number in range(runs):
             print(f"Recording {number + 1} of {runs}, in a sandbox with a made-up home folder", flush=True)
-            result, run = _recorded(project, command, seconds)
+            result, run = _recorded(project, command, seconds, frozenset(map(_address, reach)))
             if not result.lines:
                 raise TryError("macOS reported nothing about the run, so there is nothing to write down. Try again")
             one, wrong, asked = behavior.record(result, run.project, run.box)
@@ -700,9 +789,12 @@ def lock_project(folder: str, command: list[str], runs: int = 2, seconds: float 
         print(f"legwork lock: {exc}")
         return 2
     now, never = behavior.together(found), list(dict.fromkeys(never))
+    given = {h for step in now.steps.values() for h in step.reaches}
+    tried = [line for line in dict.fromkeys(tried) if not any(line.endswith(f" {h}") for h in given)]
     if tried:
         print("\nIt tried these and didn't get them. They are not in the lock:")
-        print("\n".join(f"  ? {guard._shown(line, 200)}" for line in dict.fromkeys(tried)))
+        print("\n".join(f"  ? {guard._shown(line, 200)}" for line in tried))
+        print("If it needs an address, and you know why: legwork lock --reach ADDRESS. A package's install script often downloads a program this way.")
     if never:
         print("\nNo lock was written. This happened in the recording, and no lock can allow it:")
         print("\n".join(f"  ! {guard._shown(line, 200)}" for line in never))
@@ -716,6 +808,8 @@ def lock_project(folder: str, command: list[str], runs: int = 2, seconds: float 
         # it is how something would get in that no recording showed.
         print("\nIts lock allows these, and the recordings didn't show them." + (" They stay, for you made or accepted this lock." if ours else " They came with the project, so they go:"))
         print("\n".join(f"  {'·' if ours else '-'} {step}: {how} {what}" for step, how, what in unseen))
+    asked = {(*line,) for line in behavior.new_in(named, behavior.Lock())}
+    new = [line for line in new if line not in asked]
     if new and not accept:
         print("\nIt does more than its lock says:")
         print("\n".join(f"  + {step}: {how} {what}" for step, how, what in new))
@@ -736,12 +830,17 @@ def _write(project: Path, lock: behavior.Lock, again: str) -> int:
     return 0
 
 
-def _recorded(project: Path, command: list[str], seconds: float) -> tuple[Result, Run]:
+def _recorded(project: Path, command: list[str], seconds: float, reach: frozenset[str] = frozenset()) -> tuple[Result, Run]:
+    """`reach`: addresses the user named. The recording is made with them, for
+    a script that can't get its download stops there, and what it would do
+    after that would be missing. Keys are chips that are good nowhere."""
+    hosts = frozenset((h.rpartition(":")[0], int(h.rpartition(":")[2])) for h in reach)
     run = Run(project, project.name, show=False)
+    keys, settings, _ = _chipped(project, behavior.Lock())
     try:
         for task in _steps(run.project, command, seconds):
             path, readable = _tools(task.words)
-            if run.start(task.name, task.words, task.seconds, path, readable, task.hosts) not in (0, None) and task.needed:
+            if run.start(task.name, task.words, task.seconds, path, readable, task.hosts or hosts, None, () if task.hosts else keys, {} if task.hosts else settings) not in (0, None) and task.needed:
                 raise TryError(f'the step "{task.name}" ended with an error, so it can\'t be recorded. `legwork try` shows its output')
     finally:
         result = run.finish()
@@ -769,6 +868,9 @@ def dev(folder: str, command: list[str], install: bool = False, trust: bool = Fa
         missing = next((t.name for t in tasks if t.name not in lock.steps), None)
         if missing:
             raise TryError(f'the lock has no step "{missing}". Record it: legwork lock' + (f" -- {' '.join(command)}" if command else ""))
+        keys, settings, said = _chipped(project, lock)
+        if said:
+            print("\nKeys in .env. The project gets chips for them, not the keys:\n" + "\n".join(f"  {line}" for line in said))
         before = _built_by(project)
         run = Run(project, project.name, in_place=True)
         try:
@@ -778,8 +880,8 @@ def dev(folder: str, command: list[str], install: bool = False, trust: bool = Fa
                 print(f"\n{task.name}, held to {LOCK}. Ctrl-C ends it.", flush=True)
                 hosts = frozenset((r.rpartition(":")[0], int(r.rpartition(":")[2])) for r in step.reaches)
                 if hosts and not task.hosts:
-                    print(f"It can read the project's own files, a .env among them, and may reach: {', '.join(sorted(step.reaches))}")
-                if run.start(task.name, task.words, task.seconds or DAY, path, readable, hosts, step.starts) not in (0, None) and task.needed:
+                    print(f"It may reach: {', '.join(sorted(step.reaches))}")
+                if run.start(task.name, task.words, task.seconds or DAY, path, readable, hosts, step.starts, () if task.hosts else keys, {} if task.hosts else settings) not in (0, None) and task.needed:
                     break
         finally:
             result = run.finish()
@@ -795,8 +897,8 @@ def dev(folder: str, command: list[str], install: bool = False, trust: bool = Fa
     if not found:
         print("\nIt did what its lock says, and nothing more.")
         return 0
-    stolen = any(f[2].startswith("opened ") for f in found)
-    print("\n! It went for secrets, and got fake ones. Look at what changed before you run it again:" if stolen else "\nRefused, for its lock doesn't say it:")
+    stolen = any(f[2].startswith(("opened ", "sent ")) for f in found)
+    print("\n! It went for secrets, and got nothing of worth. Look at what changed before you run it again:" if stolen else "\nLegwork stopped this:")
     print("\n".join(f"  {who} {what}" for _, who, what in found))
     return 1
 
@@ -818,7 +920,11 @@ def findings(result: Result) -> list[tuple[str, str, str]]:
             found.setdefault((e.stage, e.program, what))
     for host in result.hosts:
         if host["refused"]:
-            found.setdefault((host["stage"], "a program", f"asked for {guard._shown(host['host'], 100)} (port {host['port']}). Blocked"))
+            why = "Blocked" if host["refused"] == netlog.NOT_ALLOWED else f"Not answered: {guard._shown(host['refused'], 160)}"
+            found.setdefault((host["stage"], "a program", f"asked for {guard._shown(host['host'], 100)} (port {host['port']}). {why}"))
+    for stage, one in result.sent:
+        what = one.name if one.key else f"{one.name}, a fake one,"
+        found.setdefault((stage, "a program", f"sent {what} to {guard._shown(one.host, 100)}" + (". Blocked" if one.how == "stopped" else ". What arrived is worth nothing")))
     for about in result.unseen:
         found.setdefault(("", "a program", f"opened {about}, a fake one"))
     return list(found)
@@ -836,7 +942,7 @@ def describe(result: Result) -> str:
         lines += ["", "It opened none of the fake secrets, and tried nothing that the sandbox had to stop."]
     for stage in dict.fromkeys(f[0] for f in found):
         lines += ["", f"During {stage}" if stage else "At some time"]
-        lines += [f"  {'!' if what.startswith('opened ') else '?'} {who} {what}" for at, who, what in found if at == stage]
+        lines += [f"  {'!' if what.startswith(('opened ', 'sent ')) else '?'} {who} {what}" for at, who, what in found if at == stage]
     lines.append("")
     for stage, ended in result.stages:
         lines.append(f"  • {stage}: {ended}")
