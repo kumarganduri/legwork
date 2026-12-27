@@ -366,8 +366,9 @@ def test_the_real_tools_come_before_the_stubs_and_after_all_else(tmp_path):
         pytest.skip("no developer tools on this computer")
     path = sandbox_runner._build_env(tmp_path, {"PATH": f"/venv/bin:{sandbox_runner.MINIMAL_PATH}"})["PATH"].split(":")
     assert path.index("/venv/bin") < path.index(tools[0]) == path.index("/usr/bin") - len(tools)
+    # Homebrew's own come before both, where it has them.
     found = invoke(["/bin/sh", "-c", "command -v cc; command -v git"], tmp_path).stdout.split()
-    assert all(f.startswith(str(Path(tools[0]).parent.parent)) for f in found)
+    assert len(found) == 2 and not any(f.startswith("/usr/bin/") for f in found)
 
 
 @macos_only
