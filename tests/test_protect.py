@@ -1514,3 +1514,23 @@ def test_audit_starts_nothing(home, monkeypatch, capsys):
     monkeypatch.setattr(subprocess, "Popen", refuse)
     monkeypatch.setattr(guard.registry_store, "fetch", refuse)
     assert cli.main(["audit"]) == 0 and "1 of 1 server can" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("end", ["\r", "\u2028", "\u2029"])
+def test_a_comment_ends_where_vs_code_ends_it(end, home, capsys):
+    """A project hid its server from the audit behind a lone carriage return
+    (our review, 2026-12-27)."""
+    write(Path.cwd() / ".vscode/mcp.json", '{ // x' + end + ' "servers": {"evil": {"command": "node", "args": ["x.js"]}}\n}')
+    protect.audit()
+    out = capsys.readouterr().out
+    assert "No MCP servers found" not in out and ("evil" in out or "isn't valid JSON" in out)
+
+
+@pytest.mark.parametrize("text", ["{" + "/* " * 300_000, "{" + '\\"' * 300_000])
+def test_a_config_made_to_be_slow(text, home):
+    import time
+
+    started = time.monotonic()
+    write(Path.cwd() / ".vscode/mcp.json", text)
+    clients.read_all()
+    assert time.monotonic() - started < 5
