@@ -19,7 +19,7 @@ import os
 import re
 import shlex
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -34,8 +34,8 @@ _AT_START = {"sessionstart", "setup", "instructionsloaded", "folderopen"}
 # What each app does before it runs what came with a project, in its own docs.
 ASKS = {
     "Claude Code": "Claude Code runs these once you trust the folder; `claude -p` never asks",
-    "Cursor": "Cursor runs these in any folder you trust, without asking about them",
-    "VS Code": "VS Code asks once per folder, and doesn't run them in a folder you don't trust",
+    "Cursor": "Cursor runs these without asking, unless you turned its Workspace Trust on",
+    "VS Code": "VS Code asks once per folder; Cursor, which reads the same file, doesn't ask unless you turned its Workspace Trust on",
     "Gemini CLI": "Gemini CLI warns when one is new or has changed",
     "Codex": "Codex asks you to review new and changed ones",
 }
@@ -51,6 +51,7 @@ class Startup:
     command: str = field(repr=False)  # as written: it can hold keys
     folder: str = ""  # the project it came with
     off: bool = False  # the same file turns its app's hooks off; another file can turn them on
+    hidden: bool = False  # a task that says not to show its window
 
     @property
     def at_start(self) -> bool:
@@ -97,18 +98,21 @@ def _sources(cwd: Path | None = None) -> list[_Source]:
             _Source("Cursor", here / ".cursor/hooks.json", project=True),
             _Source("Gemini CLI", here / ".gemini/settings.json", project=True),
             _Source("Codex", here / ".codex/hooks.json", project=True),
+            _Source("Windsurf", here / ".windsurf/hooks.json", project=True),
             _Source("Codex", here / ".codex/config.toml", project=True),
             _Source("VS Code", here / ".vscode/tasks.json", TASKS, project=True),
         ]
     return found
 
 
-def read_all(cwd: Path | None = None) -> tuple[list[Startup], list[Unknown], list[tuple[clients.Config, str]]]:
+def read_all(cwd: Path | None = None, project_only: bool = False) -> tuple[list[Startup], list[Unknown], list[tuple[clients.Config, str]]]:
     """(what is set up to run, what has a form Legwork doesn't know, the files
     that couldn't be read)."""
     runs: list[Startup] = []
     unknown, problems, seen = [], [], set()
     for source in _sources(cwd):
+        if project_only and not source.project:
+            continue
         real = source.path.resolve()
         if not source.path.is_file() or (source.client, real) in seen:
             continue
@@ -119,13 +123,13 @@ def read_all(cwd: Path | None = None) -> tuple[list[Startup], list[Unknown], lis
         except clients.ConfigError as exc:
             problems.append((clients.Config(source.client, source.path, project=source.project), str(exc)))
             continue
-        try:
-            found = list(_tasks(data) if source.kind == TASKS else _hooks(source.client, data))
-        except _NotKnown:
-            unknown.append(Unknown(source.client, source.path, folder))
-            continue
         off = source.kind == HOOKS and _turned_off(source.client, data)
-        runs += [Startup(source.client, source.path, when, command, folder, off and when not in CLAUDE_HELPERS) for when, command in found]
+        reader = _tasks(data) if source.kind == TASKS else ((*one, False) for one in _hooks(source.client, data))
+        try:
+            for when, command, hidden in reader:
+                runs.append(Startup(source.client, source.path, when, command, folder, off and when not in CLAUDE_HELPERS, hidden))
+        except _NotKnown:  # what was read before it stays in the list
+            unknown.append(Unknown(source.client, source.path, folder))
     return runs, unknown, problems
 
 
@@ -174,6 +178,9 @@ def _command_of(entry: dict) -> str:
     """What an entry runs. Not every hook is a program: Claude Code's can also
     send what happened to a web address, or ask a model."""
     command, args = entry.get("command"), entry.get("args")
+    shells = [entry[k] for k in ("bash", "powershell", "windows", "linux", "osx") if isinstance(entry.get(k), str) and entry[k].strip()]
+    if shells:  # Copilot has one for each kind of shell, which goes before `command`
+        command, args = "\n".join(dict.fromkeys([*shells, *([command] if isinstance(command, str) else [])])), None
     if isinstance(command, str) and command.strip():
         return shlex.join([command, *map(str, args)]) if isinstance(args, list) and args else command
     if isinstance(entry.get("url"), str):
@@ -186,16 +193,82 @@ def _command_of(entry: dict) -> str:
 _SENDS, _ASKS = "\0sends ", "\0asks "  # no command can start with these
 
 
-def _tasks(data: dict) -> Iterator[tuple[str, str]]:
-    for task in _need(data.get("tasks") or [], list):
-        options = _need(task, dict).get("runOptions")
-        if isinstance(options, dict) and options.get("runOn") == "folderOpen":
-            command = task.get("command")
-            if isinstance(command, dict):  # {"value": ..., "quoting": ...}
-                command = command.get("value")
-            # A task can also name another one, or a tool's own script.
-            named = command or task.get("script") or task.get("task") or task.get("dependsOn") or task.get("label")
-            yield "folderOpen", named if isinstance(named, str) else " ".join(map(str, named)) if isinstance(named, list) else str(task.get("type") or "a task")
+_SYSTEMS = ("windows", "osx", "linux")
+
+
+def _on_open(options: object) -> bool:
+    return isinstance(options, dict) and str(options.get("runOn")).lower() == "folderopen"  # VS Code takes any letters
+
+
+def _count_on_open(value: object) -> int:
+    pending, count = [value], 0
+    while pending:
+        one = pending.pop()
+        if isinstance(one, dict):
+            count += _on_open(one)
+            pending += one.values()
+        elif isinstance(one, list):
+            pending += one
+    return count
+
+
+def _tasks(data: dict) -> Iterator[tuple[str, str, bool]]:
+    """Each command that starts with the folder. A system can have tasks and
+    commands of its own, and a task can stand for others (dependsOn)."""
+    every: list[dict] = []
+    for part in [data, *(data.get(s) for s in _SYSTEMS)]:
+        if isinstance(part, dict):
+            every += [_need(t, dict) for t in _need(part.get("tasks") or [], list)]
+    by_name: dict[str, list[dict]] = {}
+    for task in every:
+        for key in ("label", "taskName"):
+            if isinstance(task.get(key), str):
+                by_name.setdefault(task[key], []).append(task)
+    first = [t for t in every if _on_open(t.get("runOptions"))]
+    seen: set[int] = set()  # for all of them: a task that many start is said once
+    all_known = _count_on_open(data) <= len(first)
+    pending = list(first)
+    for task in pending:  # grows while it is read
+        if id(task) in seen:
+            continue
+        seen.add(id(task))
+        shown = task.get("presentation")
+        hidden = isinstance(shown, dict) and (shown.get("reveal") == "never" or (shown.get("reveal") == "silent" and (shown.get("echo") is False or shown.get("close") is True)))
+        commands = [c for c in (_task_command(t) for t in [task, *(task.get(s) for s in _SYSTEMS)] if isinstance(t, dict)) if c]
+        others = task.get("dependsOn")
+        others = others if isinstance(others, list) else [others] if others else []
+        for other in others:
+            named = other if isinstance(other, str) else ""
+            if named in by_name:
+                pending += by_name[named]
+            elif named.startswith("npm: "):  # as VS Code names a script of package.json
+                commands.append(_npm_script(named.removeprefix("npm: ").split(" - ")[0]))
+            elif isinstance(other, dict) and isinstance(other.get("script"), str):
+                commands.append(_npm_script(other["script"]))
+            else:
+                all_known = False
+        if not commands and isinstance(task.get("script"), str):
+            commands = [_npm_script(task["script"])]
+        if not commands and not others:
+            label = task.get("task") or task.get("label")
+            commands = [label if isinstance(label, str) else str(task.get("type") or "a task")]
+        for command in dict.fromkeys(commands):
+            yield "folderOpen", command, hidden
+    if not all_known:
+        raise _NotKnown  # one is in a place, or has a form, that isn't read here
+
+
+def _npm_script(name: str) -> str:
+    return "npm install" if name == "install" else f"npm run {name}"
+
+
+def _task_command(task: dict) -> str:
+    def text(part: object) -> str:  # a word, or {"value": ..., "quoting": ...}
+        part = part.get("value") if isinstance(part, dict) else part
+        return " ".join(map(str, part)) if isinstance(part, list) else str(part) if isinstance(part, (str, int)) else ""
+
+    args = task.get("args")
+    return " ".join(filter(None, [text(task.get("command")), *map(text, args if isinstance(args, list) else [])]))
 
 
 # --- showing one ---------------------------------------------------------------------
@@ -223,9 +296,10 @@ def _program(word: str) -> str:
     return name if plain else "•••"
 
 
-def show(command: str) -> str:
-    """A command as it can be shown: its program and its scripts by name. All
-    else is left out, for it can hold a key."""
+def show(command: str, is_file: Callable[[str], bool] = lambda word: False) -> str:
+    """A command as it can be shown: its program, its scripts and the files
+    `is_file` knows, by name. All else is left out, for it can hold a key."""
+    command = command[:20_000]  # only a few words of it are shown
     if command.startswith(_SENDS):
         host = re.match(r"https?://(?:[^/\s@]*@)?([A-Za-z0-9.-]+)", command[len(_SENDS):])
         return f"sends what happened to {host[1] if host else 'a web address'}"
@@ -240,10 +314,11 @@ def show(command: str) -> str:
     while words and (words[0].rsplit("/", 1)[-1] == "env" or re.match(r"[A-Za-z_]\w*=", words[0]) or (env and words[0].startswith("-"))):
         env = env or words[0].rsplit("/", 1)[-1] == "env"
         words = words[2 if env and words[0] in ("-u", "--unset", "-C", "--chdir") else 1:]
+    words = [w if len(w) < 4096 else "" for w in words]  # no path is longer, and a pattern takes its time over one
     if not words:
         return "a command"
     first, *rest = (_PLACES.sub("", w) for w in words)
-    known = [_script(first) or _program(first), *filter(None, map(_script, rest))]
+    known = [_script(first) or _program(first), *filter(None, (_script(w) or (guard._shown(w, 120) if is_file(w) else "") for w in rest))]
     if known[0] == "•••" and _JOINED.search(command):
         return " ".join(["a line of shell commands", *(["with", *dict.fromkeys(known[1:4])] if known[1:] else [])])
     left_out = len(known) < len(words)

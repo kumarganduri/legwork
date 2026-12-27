@@ -527,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] == "serve-registry":
         return cmd_serve_registry(argv[1:])
     commands = ("build", "serve", "contribute", "clean", "find", "hub", "doctor", "show", "log", "scan",
-                "audit", "protect", "unprotect", "run")
+                "audit", "check", "clone", "protect", "unprotect", "run")
     if argv and argv[0] not in (*commands, "-h", "--help", "-V", "--version"):
         if not argv[0].startswith("-") and "/" not in argv[0]:
             # "legwork doctr" said "Invalid repo URL: 'doctr'" (fresh QA, 2026-10-03)
@@ -563,6 +563,17 @@ def main(argv: list[str] | None = None) -> int:
     how = audit.add_mutually_exclusive_group()
     how.add_argument("--json", action="store_true", help="print it as JSON")
     how.add_argument("--share", action="store_true", help="print one line to post: counts only, no names")
+    check_parser = sub.add_parser("check", help="what a project would run on your computer, before you open it; runs nothing",
+                                  description="Reads a folder, or a repository on GitHub without unpacking it, and says what starts by itself when you open, install or work in it. "
+                                              "Exit code 0: no warning sign. 1: a warning sign, something to look at, or a file that couldn't be read. 2: it couldn't be checked.")
+    check_parser.add_argument("project", nargs="?", default=".", help="a folder, owner/repo or a github.com address (default: this folder)")
+    check_parser.add_argument("--json", action="store_true", help="print it as JSON")
+    check_parser.add_argument("--new-since", metavar="COMMIT", help="only what is new in a folder since a commit, such as origin/main, or ORIG_HEAD after a git pull")
+    clone_parser = sub.add_parser("clone", help="git clone, for a repository that is checked first",
+                                  description="Checks a repository on GitHub as `legwork check` does, and clones it when there is no warning sign.")
+    clone_parser.add_argument("repo", help="owner/repo or a github.com address")
+    clone_parser.add_argument("folder", nargs="?", help="where to put it (default: a folder with the repo's name)")
+    clone_parser.add_argument("--anyway", action="store_true", help="clone it with a warning sign too")
     protect = sub.add_parser(
         "protect", allow_abbrev=False, help="move an MCP server you already use into the sandbox",
         description="Installs, scans and tries the server in the sandbox, and shows the change. Your config changes only with --apply.",
@@ -637,6 +648,14 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--json", action="store_true", help="print the receipt as JSON")
     args = parser.parse_args(argv)
 
+    if args.command == "check":
+        from legwork import check
+
+        return check.check(args.project, args.json, args.new_since)
+    if args.command == "clone":
+        from legwork import check
+
+        return check.clone(args.repo, args.folder, args.anyway)
     if args.command in ("audit", "protect", "unprotect", "run"):
         from legwork import protect as existing
 

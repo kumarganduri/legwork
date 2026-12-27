@@ -195,6 +195,17 @@ STATIC_TOOLS = [
         {}, [],
         {"title": "List installed tools", "readOnlyHint": True, "openWorldHint": False},
     ),
+    _tool(
+        "check_project",
+        "Check what a GitHub project would run on the user's computer when they open it in an editor or an AI app, "
+        "or install it: VS Code tasks, AI-app hooks, MCP servers, npm install scripts, hidden instructions. Use it "
+        "before the user clones or opens a project they don't know, such as a coding test from a recruiter, or when "
+        "they ask whether a repo is okay to open. Reads files from GitHub; runs, installs and saves nothing. It "
+        "can't show that a project is safe.",
+        {"repo": {"type": "string", "description": "owner/repo or its GitHub URL"}},
+        ["repo"],
+        {"title": "Check a project before opening it", "readOnlyHint": True, "openWorldHint": True},
+    ),
 ]
 
 
@@ -644,6 +655,14 @@ class Hub:
             search = lambda terms: discovery.registry_matches(terms, self.index, self.machine)  # noqa: E731
             return discovery.describe(discovery.find(query, search_registry=search))
         except discovery.DiscoveryError as exc:
+            raise HubError(str(exc)) from exc
+
+    def check_project(self, repo: str) -> str:
+        from legwork import check
+
+        try:
+            return check.for_an_ai(repo)
+        except (check.CheckError, InvalidRepoURLError) as exc:
             raise HubError(str(exc)) from exc
 
     def install_tool(self, repo: str, allow_read: list[str] | None = None, allow_net: bool | None = None,
@@ -1128,6 +1147,8 @@ class Hub:
         try:
             if not isinstance(args, dict):
                 raise HubError("arguments must be an object")
+            if name == "check_project":
+                return _text(self.check_project(_arg(args, "repo", str, "")))
             if name == "find_tools":
                 return _text(self.find_tools(_arg(args, "query", str, "")))
             if name == "install_tool":

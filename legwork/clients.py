@@ -234,15 +234,19 @@ def _load(path: Path) -> dict:
     return value
 
 
-_STRING_OR_COMMENT = re.compile(r'"(?:[^"\\\n]|\\.)*"|//[^\n]*|/\*.*?\*/', re.DOTALL)
-_STRING_OR_LAST_COMMA = re.compile(r'"(?:[^"\\\n]|\\.)*"|,(?=\s*[}\]])')
+# A line ends where VS Code ends it: a lone carriage return ends a comment
+# there, and a project could hide a server behind one (our review,
+# 2026-12-27). What has no end runs on to the end of the file: looking for the
+# end again at each start took the square of the file's size.
+_STRING_OR_COMMENT = re.compile(r'"(?:[^"\\\n]|\\.)*"?|//[^\n\r\u2028\u2029]*|/\*.*?(?:\*/|\Z)', re.DOTALL)
+_STRING_OR_LAST_COMMA = re.compile(r'"(?:[^"\\\n]|\\.)*"?|,(?=\s*[}\]])')
 
 
 def _without_comments(text: str) -> str:
     """JSON as VS Code and opencode let people write it, with comments and
     trailing commas, made plain. Lines keep their numbers."""
     def blank(match: re.Match) -> str:
-        return match[0] if match[0].startswith('"') else re.sub(r"[^\n]", " ", match[0])
+        return match[0] if match[0].startswith('"') else re.sub(r"[^\n\r]", " ", match[0])
 
     return _STRING_OR_LAST_COMMA.sub(blank, _STRING_OR_COMMENT.sub(blank, text))
 

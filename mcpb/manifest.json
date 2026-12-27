@@ -32,6 +32,7 @@
     }
   },
   "tools": [
+    {"name": "check_project", "description": "Say what a GitHub project would run on your computer, before you open it. Runs nothing."},
     {"name": "find_tools", "description": "Search GitHub and the Legwork cache for a tool that does a job. Installs nothing."},
     {"name": "install_tool", "description": "Install a GitHub repo as a sandboxed tool, after you approve."},
     {"name": "install_status", "description": "Check on an install that is still building."},

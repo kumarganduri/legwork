@@ -1,6 +1,7 @@
 # The hub: your AI finds and installs its own tools
 
-`legwork hub` is one MCP server that gives your AI five tools: `find_tools`,
+`legwork hub` is one MCP server that gives your AI six tools: `check_project`, which says
+what a GitHub project would run on your computer [before you open it](check.md), and `find_tools`,
 `install_tool`, `install_status`, `list_installed_tools` and `use_tool`.
 
 ```sh
