@@ -491,6 +491,30 @@ def test_a_connection_that_stays_open_both_ways(world):
     assert KEY.encode() in service.got[0][0]
 
 
+def test_the_certificates_are_what_openssl_takes(tmp_path):
+    """Signed by hand (certificates.py): read by the library that every
+    client here uses, strictly, for a name and for a number."""
+    authority = chips.Authority(tmp_path / "a")
+    for host in ("api.example.com", "203.0.113.7", "a-b.c1.example"):
+        server, client = authority.context(host), ssl.create_default_context(cadata=authority.certificate)
+        client.verify_flags |= ssl.VERIFY_X509_STRICT
+        ours, theirs = socket.socketpair()
+        done = []
+        thread = threading.Thread(target=lambda: done.append(server.wrap_socket(ours, server_side=True).recv(5)))
+        thread.start()
+        with client.wrap_socket(theirs, server_hostname=host) as inner:
+            inner.sendall(b"hello")
+            assert inner.getpeercert()["subjectAltName"]
+        thread.join(5)
+        assert done == [b"hello"]
+    other = ssl.create_default_context(cadata=chips.Authority(tmp_path / "b").certificate)
+    ours, theirs = socket.socketpair()
+    threading.Thread(target=lambda: pytest.raises((ssl.SSLError, OSError), authority.context("api.example.com").wrap_socket, ours, server_side=True), daemon=True).start()
+    with pytest.raises(ssl.SSLCertVerificationError):
+        other.wrap_socket(theirs, server_hostname="api.example.com")
+    assert not list((tmp_path / "a").iterdir())  # no key stays on the disk
+
+
 # --- making chips ------------------------------------------------------------------------------
 
 

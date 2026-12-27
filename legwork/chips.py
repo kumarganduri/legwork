@@ -34,7 +34,6 @@ import binascii
 import contextlib
 import io
 import itertools
-import os
 import re
 import secrets
 import select
@@ -42,7 +41,6 @@ import socket
 import socketserver
 import ssl
 import string
-import subprocess
 import tempfile
 import threading
 import urllib.parse
@@ -52,7 +50,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from legwork import netlog
+from legwork import certificates, netlog
 
 MAX_HEAD = 64 * 1024
 MAX_KEPT = 8 * 1024 * 1024  # of a request that goes nowhere, to see what was in it
@@ -216,31 +214,11 @@ class Authority:
     this run. The keys stay in a folder outside the sandbox."""
 
     def __init__(self, folder: Path) -> None:
-        self._folder, self._lock, self._made = folder, threading.Lock(), {}
+        self._folder, self._lock = folder, threading.Lock()
+        self._made: dict[str, ssl.SSLContext] = {}
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self._ca = folder / "ca.pem"
-        config = folder / "ca.cnf"
-        config.write_text("[req]\ndistinguished_name=n\nx509_extensions=x\nprompt=no\n[n]\nCN=Legwork, for one run\n"
-                          "[x]\nbasicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign\nsubjectKeyIdentifier=hash\n")
-        self._key(folder / "ca.key")
-        self._openssl("req", "-x509", "-new", "-sha256", "-key", str(folder / "ca.key"), "-config", str(config), "-days", "7", "-out", str(self._ca))
-
-    def _openssl(self, *args: str) -> None:
-        program = next((p for p in ("/usr/bin/openssl", "/bin/openssl", "/usr/local/bin/openssl") if os.access(p, os.X_OK)), None)
-        if program is None:
-            raise ChipError("openssl isn't installed, and chips for keys need it")
-        try:
-            subprocess.run([program, *args], cwd="/", stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise ChipError("openssl couldn't make a certificate") from exc
-
-    def _key(self, path: Path) -> None:
-        self._openssl("ecparam", "-genkey", "-name", "prime256v1", "-noout", "-out", str(path))
-        path.chmod(0o600)
-
-    @property
-    def certificate(self) -> str:
-        return self._ca.read_text()
+        self._key = certificates.Key()  # in memory only
+        self.certificate = certificates.certificate(self._key, self._key)
 
     def context(self, host: str) -> ssl.SSLContext:
         if not _HOST.fullmatch(host):
@@ -249,16 +227,12 @@ class Authority:
             if host not in self._made and len(self._made) >= 500:
                 raise ChipError("too many addresses")
             if host not in self._made:
-                base = self._folder / f"h{len(self._made)}"
-                key, asked, made, about = (base.with_suffix(s) for s in (".key", ".csr", ".pem", ".cnf"))
-                about.write_text(f"[req]\ndistinguished_name=n\nprompt=no\n[n]\nCN=Legwork\n[x]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
-                                 f"extendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid\nsubjectAltName=critical,{'IP' if re.fullmatch(r'[0-9.]+', host) else 'DNS'}:{host}\n")
-                self._key(key)
-                self._openssl("req", "-new", "-sha256", "-key", str(key), "-config", str(about), "-out", str(asked))
-                self._openssl("x509", "-req", "-sha256", "-in", str(asked), "-CA", str(self._ca), "-CAkey", str(self._folder / "ca.key"), "-set_serial", str(secrets.randbits(120)),
-                              "-days", "7", "-extfile", str(about), "-extensions", "x", "-out", str(made))
+                key, file = certificates.Key(), self._folder / f"h{len(self._made)}.pem"
+                file.touch(mode=0o600)
+                file.write_text(key.pem() + certificates.certificate(key, self._key, host))
                 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-                context.load_cert_chain(made, key)
+                context.load_cert_chain(file)
+                file.unlink()
                 context.set_alpn_protocols(["http/1.1"])
                 self._made[host] = context
             return self._made[host]
