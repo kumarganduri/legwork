@@ -15,6 +15,7 @@ import platform
 import re
 import shlex
 import sys
+import time
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -862,8 +863,8 @@ def acts_of(server: str | None = None, as_json: bool = False) -> int:
         if one["server"] != last:
             last = one["server"]
             print(f"\n{_shown(last, 80)}")
-        mark = "✗" if not one["allowed"] else "!" if one["kind"] == acts.DESTROY else "·"
-        print(f"  {mark} {one['kind']:9}{_shown(one['act'], 160)}  ({_shown(one['host'], 80)}, {one['times']} times)" + ("" if one["allowed"] else "  stopped"))
+        mark = "✗" if one["allowed"] < 1 else "!" if one["kind"] in acts.GRAVE else "·"
+        print(f"  {mark} {one['kind']:9}{_shown(one['act'], 160)}  ({_shown(one['host'], 80)}, {one['times']} times)" + ("" if one["allowed"] > 0 else "  needs a way back, or your yes"))
     print("\nTo allow one that was stopped: legwork allow SERVER 'ACT'. To stop one from now on: legwork allow --not SERVER 'ACT'")
     return 0
 
@@ -892,3 +893,64 @@ def allow(server: str, act: str, on: bool = True) -> int:
     book.allow(server, act, on)
     print("Allowed." if on else "Stopped from now on.")
     return 0
+
+
+def undo(which: str | None = None, since: str | None = None, anyway: bool = False) -> int:
+    """Puts back what a server changed with a key. Without a number: lists it."""
+    from legwork import acts, chips
+    from legwork import undo as back
+
+    ways, salt, now = back.Ways(guard.legwork_home()), acts.Book(guard.legwork_home()).salt, time.time()
+    if since:
+        match = re.fullmatch(r"(\d{1,4})([mhd])", since)
+        if not match:
+            _err("--since takes a time such as 30m, 2h or 1d")
+            return 2
+        found = [w for w in ways.all(now - int(match[1]) * {"m": 60, "h": 3600, "d": 86400}[match[2]]) if w["state"] != "undone"]
+    else:
+        found = ways.all()
+        if which == "last":
+            found = [w for w in found if w["state"] != "undone"][:1]
+        elif which:
+            found = [w for w in found if str(w["id"]) == which]
+    if not found:
+        print("There is nothing to undo.")
+        return 1 if which or since else 0
+    if not which and not since:
+        print("What your servers changed, the newest first. Each can be put back:\n")
+        for w in found[:30]:
+            ago = int(now - w["at"])
+            when = f"{ago // 60} min" if ago < 7200 else f"{ago // 3600} h" if ago < 172800 else f"{ago // 86400} days"
+            print(f"  {w['id']:4}  {when:>8} ago  {_shown(w['server'], 50)}: {_shown(w['act'], 120)}\n        " + ("undone" if w["state"] == "undone" else f"undo: {_shown(w['back'].says, 160)}"))
+        print("\nlegwork undo NUMBER, legwork undo last, or legwork undo --since 2h")
+        return 0
+    keys = {}
+    for server in clients.read_all()[0]:
+        with contextlib.suppress(GuardError, ValueError, IndexError, RuntimeError):
+            if legwork_role(server)[0] == "run":
+                for one in _run_chips(server):
+                    if value := server.settings.get(one.partition("=")[0]):
+                        keys[back.mark(value, salt)] = value
+    words = {back.DONE: "✓ put back, and checked", back.ALREADY: "✓ it is as it was already", back.CHANGED: "✗ left alone: it was changed again since. To put the old state in its place all the same: --anyway",
+             back.OPENED: "✗ left alone: the old state was private, and this place is not private now", back.FAILED: "✗ it did not work, or can't be seen. Look at it yourself"}
+    bad = 0
+    for w in found:
+        print(f"{w['id']}  {_shown(w['act'], 120)}: {_shown(w['back'].says, 160)}")
+        key = keys.get(w["mark"])
+        if w["state"] == "undone":
+            result = back.ALREADY
+        elif key is None:
+            print(f"    ✗ the key it was done with ({_shown(w['key'], 60)}) is in no config any more")
+            bad += 1
+            continue
+        else:
+            try:
+                result = back.undo(chips.asker(chips._connect, w["host"], key, w["headers"]), w, anyway)
+            except (OSError, ValueError, chips.Unclear):
+                result = back.FAILED
+        print(f"    {words[result]}")
+        if result in (back.DONE, back.ALREADY):
+            ways.state(w["id"], "undone")
+        else:
+            bad += 1
+    return 1 if bad else 0

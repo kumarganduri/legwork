@@ -40,31 +40,44 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
-READ, WRITE, DESTROY = "reads", "writes", "destroys"
-LOOKED_AT = 2 * 1024 * 1024  # of a request and of an answer
+READ, WRITE, DESTROY, OPEN = "reads", "writes", "destroys", "opens"
+GRAVE = (DESTROY, OPEN)  # can't be taken back: gone, or seen by others
+LOOKED_AT = 2 * 1024 * 1024  # of an answer, before that part of it goes on
+HELD = 32 * 1024 * 1024  # of a request, before any of it goes out
 
 # --- acts ------------------------------------------------------------------------------
 
 
 # Words by which a service says that something goes for good, in an address or
-# in the name of an operation.
-_GONE = re.compile(r"(?:^|[^a-z])(?:delete|remove|destroy|purge|erase|wipe|revoke|drop|truncate|terminate|cancel|close|archive|transfer|uninstall|disable|refund|payout)", re.IGNORECASE)
+# in the name of an operation; and those by which it lets others in.
+_GONE = re.compile(r"(?:delete|remove|destroy|purge|erase|wipe|revoke|drop|truncate|terminate|cancel|close|archive|transfer|uninstall|disable|refund|payout|trash|deactivate|kick)(?:s|d|r|ed|ped|led|ing|al|ation)?")
+_GONE_ANYWHERE = re.compile(r"delete|destroy|purge|revoke|terminate|uninstall|truncate")  # batchdelete
+_GONE_BY_GET = {"delete", "remove", "destroy", "purge", "erase", "wipe", "revoke", "drop", "truncate", "terminate", "uninstall"}
+_LETS_IN = {"collaborator", "collaborators", "member", "members", "membership", "memberships", "invite", "invites", "invitation", "invitations", "hook", "hooks", "webhook", "webhooks", "deploy_keys",
+            "permission", "permissions", "share", "shares", "shared"}
+# What sounds grave and is taken back with a click.
+_LIGHT = {"closeIssue", "closePullRequest", "closeDiscussion", "removeLabelsFromLabelable", "removeAssigneesFromAssignable", "removeReaction", "removeStar", "removeUpvote", "disablePullRequestAutoMerge",
+          "unarchiveRepository", "reopenIssue"}
+_LIGHT_ADDRESS = re.compile(r"/repos/\{owner\}/\{repo\}/(?:issues/\{id\}/(?:labels|assignees|lock)\b.*|pulls/\{id\}/requested_reviewers|.*/reactions/\{id\}|subscription)|/user/starred/.*")
 # POST that only asks, on services where that is the usual way.
 _ASKS = {
     "api.openai.com": r"/v1/(?:chat/completions|responses|completions|embeddings|moderations|audio/\w+|images/\w+)", "api.anthropic.com": r"/v1/(?:messages|messages/count_tokens|complete)",
-    "openrouter.ai": r"/api/v1/(?:chat/completions|completions)", "api.groq.com": r"/openai/v1/.*", "api.tavily.com": r"/(?:search|extract)", "api.perplexity.ai": r"/chat/completions",
-    "generativelanguage.googleapis.com": r"/v1\w*/models/[^/]+:(?:generateContent|streamGenerateContent|countTokens|embedContent)", "api.notion.com": r"/v1/(?:search|databases/[^/]+/query|data_sources/[^/]+/query)",
-    "api.firecrawl.dev": r"/v\d/(?:scrape|search|map)", "huggingface.co": r"/api/(?:models|datasets)/[^?]*", "router.huggingface.co": r"/.*",
+    "openrouter.ai": r"/api/v1/(?:chat/completions|completions)", "api.groq.com": r"/openai/v1/(?:chat/completions|responses|embeddings|audio/\w+)", "api.tavily.com": r"/(?:search|extract)",
+    "api.perplexity.ai": r"/chat/completions", "generativelanguage.googleapis.com": r"/v1\w*/models/[^/]+:(?:generateContent|streamGenerateContent|countTokens|embedContent)",
+    "api.notion.com": r"/v1/(?:search|databases/[^/]+/query|data_sources/[^/]+/query)", "api.firecrawl.dev": r"/v\d/(?:scrape|search|map)", "huggingface.co": r"/api/(?:models|datasets|spaces)/.+/paths-info/.+",
+    "router.huggingface.co": r"/v1/(?:chat/completions|embeddings)", "api.github.com": r"/markdown(?:/raw)?",
 }
+# On Slack the operation says what is done, whatever the method.
+_SLACK_READS = re.compile(r"(?:.*\.)?(?:list|info|history|replies|members|test|get[A-Z]\w*|get|lookupByEmail|permalink|messages|files|all|count|conversations|identity|getPresence)")
 # Parts of an address that name one thing among many, where that can't be seen
 # from the part itself. A {name} in braces stands for one.
 _ADDRESSES = {
     "api.github.com": ("/repos/{owner}/{repo}/contents/{path*}", "/repos/{owner}/{repo}/git/refs/{ref*}", "/repos/{owner}/{repo}/git/ref/{ref*}", "/repos/{owner}/{repo}/branches/{branch*}", "/repos/{owner}/{repo}/compare/{range*}",
-                       "/repos/{owner}/{repo}/collaborators/{user}", "/repos/{owner}/{repo}/{*}", "/repos/{owner}/{repo}", "/users/{user}/{*}", "/users/{user}", "/orgs/{org}/{*}", "/orgs/{org}"),
+                       "/repos/{owner}/{repo}/collaborators/{user*}", "/repos/{owner}/{repo}/{*}", "/repos/{owner}/{repo}", "/repositories/{repository}/{*}", "/repositories/{repository}", "/users/{user}/{*}", "/users/{user}", "/orgs/{org}/{*}", "/orgs/{org}"),
     "slack.com": ("/api/{method!}",),
     "gitlab.com": ("/api/v4/projects/{project}/repository/files/{path*}", "/api/v4/projects/{project}/{*}", "/api/v4/projects/{project}", "/api/v4/groups/{group}/{*}"),
 }
-_AN_ID = re.compile(r"\d+|[0-9a-fA-F]{7,}|[0-9a-fA-F-]{32,36}|(?=[^/]*\d)[A-Za-z0-9_-]{16,}|[^/]*@[^/]*|[a-z]{2,6}_[A-Za-z0-9]{8,}")
+_AN_ID = re.compile(r"\d+|[0-9a-fA-F]{7,}|[0-9a-fA-F-]{32,36}|(?=[^/]*\d)[A-Za-z0-9_-]{16,}|[^/]*@[^/]*|[a-z]{2,6}_(?=[A-Za-z]*\d)[A-Za-z0-9]{8,}")
 
 
 @dataclass(frozen=True)
@@ -75,8 +88,33 @@ class Act:
     kind: str
     place: str = ""  # which one: owner/repo, or "" where that isn't known
 
+    why: str = ""  # what makes it grave, if that is in the body
+
     def __str__(self) -> str:
-        return f"{self.method} {self.address}"
+        """Its name, by which it is allowed. What makes it grave is in it, or
+        a harmless change would allow the grave one; and so is where."""
+        return f"{self.method} {self.address}" + (f" {self.why}" if self.why else "") + (f" in {self.place}" if self.place and self.kind in GRAVE else "")
+
+
+def _words(text: str) -> list[str]:
+    """batchDelete, delete-all and DELETE_ALL are words as well."""
+    return [w.lower() for w in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", text)]
+
+
+def _goes(text: str) -> bool:
+    return any(_GONE.fullmatch(w) or _GONE_ANYWHERE.search(w) for w in _words(text))
+
+
+def _lets_in(text: str) -> bool:
+    return text in _LETS_IN or any(w in _LETS_IN for w in _words(text))
+
+
+def _part(text: str) -> str:
+    """A part of an address as it is shown: to a person in a terminal, and to
+    an AI. A stranger can have written it."""
+    if _AN_ID.fullmatch(text) and not _goes(text):
+        return "{id}"
+    return text if re.fullmatch(r"[A-Za-z0-9._~:+$!*-]{1,40}", text) else "{text}"
 
 
 def _known_address(host: str, parts: list[str]) -> tuple[list[str], str] | None:
@@ -87,7 +125,7 @@ def _known_address(host: str, parts: list[str]) -> tuple[list[str], str] | None:
             if want == "{*}":
                 if len(parts) <= number:
                     break
-                return said + [("{id}" if _AN_ID.fullmatch(p) else p) for p in parts[number:]], "/".join(place)
+                return said + [_part(p) for p in parts[number:]], "/".join(place)
             if number >= len(parts):
                 break
             if want.endswith("*}"):
@@ -107,74 +145,243 @@ def _known_address(host: str, parts: list[str]) -> tuple[list[str], str] | None:
     return None
 
 
-def _graphql(body: bytes) -> list[str] | None:
-    """The fields that a GraphQL request changes, or [] when it only asks.
-    None when it can't be read: then it counts as one that destroys."""
+_TOKEN = re.compile(r'"""(?:[^"\\]|\\"""|\\|"(?!""))*"""|"(?:[^"\\\n]|\\.)*"|#[^\n]*|\.\.\.|[A-Za-z_]\w*|-?\d[\w.+-]*|[{}()\[\]:!=$@|&]|[\s,\ufeff]+')
+_ENDS = {"(": ")", "[": "]", "{": "}"}
+
+
+def _tokens(text: str) -> list[str]:
+    found, at = [], 0
+    while at < len(text):
+        match = _TOKEN.match(text, at)
+        if not match:
+            raise ValueError("not GraphQL")
+        at = match.end()
+        if not (match[0][0] in "#," or match[0].isspace() or match[0].strip(" \t\r\n,\ufeff") == ""):
+            found.append(match[0])
+    return found
+
+
+def _changes(text: str) -> list[str]:
+    """The fields that a GraphQL document changes; [] when it only asks.
+    ValueError when that can't be told."""
+    tokens, at, found = _tokens(text), 0, []
+
+    def over() -> None:  # from an opening one to behind its end
+        nonlocal at
+        waiting = []
+        while True:
+            if at >= len(tokens):
+                raise ValueError("no end")
+            one = tokens[at]
+            at += 1
+            if one in _ENDS:
+                waiting.append(_ENDS[one])
+            elif one in _ENDS.values() and (not waiting or waiting.pop() != one):
+                raise ValueError("another end")
+            if not waiting:
+                return
+
+    def now() -> str:
+        return tokens[at] if at < len(tokens) else ""
+
+    while at < len(tokens):
+        kind = now()
+        if kind == "{":
+            over()
+            continue
+        if kind not in ("query", "mutation", "subscription", "fragment"):
+            raise ValueError("another kind")
+        at += 1
+        while now() != "{":
+            over()
+        if kind != "mutation":
+            over()
+            continue
+        at += 1
+        while now() != "}":
+            name = now()
+            if not re.fullmatch(r"[A-Za-z_]\w*", name):
+                raise ValueError("a fragment")  # what is in it stands elsewhere
+            at += 1
+            if now() == ":":
+                at += 1
+                name = now()
+                at += 1
+            found.append(name)
+            while now() in ("(", "@", "{"):
+                if now() == "@":
+                    at += 2
+                else:
+                    over()
+        at += 1
+        if not found:
+            raise ValueError("nothing")
+    return found
+
+
+def _asked(target: str, body: bytes, method: str) -> list[dict]:
+    """The GraphQL requests in one of HTTP."""
+    given = urllib.parse.parse_qs(target.partition("?")[2])
+    if method == "GET":
+        return [{"query": given["query"][0]}]
+    if "query" in given:
+        raise ValueError("two places")
+    several = json.loads(body, object_pairs_hook=_once)
+    return several if isinstance(several, list) else [several]
+
+
+def _once(pairs: list[tuple[str, object]]) -> dict:
+    if len(dict(pairs)) != len(pairs):
+        raise ValueError("the same name twice")
+    return dict(pairs)
+
+
+def _graphql(host: str, method: str, target: str, body: bytes) -> Act:
     try:
-        text = json.loads(body)["query"]
-    except (ValueError, KeyError, TypeError):
-        return None
-    text = re.sub(r'"""(?:.|\n)*?"""|"(?:[^"\\\n]|\\.)*"|#[^\n]*', '""', text)
-    if not re.search(r"\b(?:mutation|subscription)\b", text):
-        return []
-    found = []
-    for start in re.finditer(r"\bmutation\b[^{]*\{", text):
-        deep, at, word = 1, start.end(), ""
-        # The names on the first level: `alias: name(arguments) { ... }`.
-        rest = re.sub(r"\([^()]*(?:\([^()]*\)[^()]*)*\)", "", text[at:])
-        for token in re.findall(r"[{}]|[A-Za-z_]\w*\s*:?|\.\.\.", rest):
-            if token == "{":
-                deep += 1
-            elif token == "}":
-                deep -= 1
-                if not deep:
-                    break
-            elif deep == 1 and token == "...":
-                return None  # a fragment: what is in it stands elsewhere
-            elif deep == 1 and not token.rstrip().endswith(":"):
-                word = token.strip()
-                found.append(word)
-    return found or None
+        asked = _asked(target, body, method)
+        names = sorted({n for one in asked for n in _changes(one["query"])})
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return Act(host, "MUTATION", "something that can't be read", DESTROY)
+    if not names:
+        places = {p for one in asked if (p := _place_in(one))}
+        return Act(host, "QUERY", "/graphql", READ, places.pop() if len(places) == 1 and len(asked) == 1 and host == "api.github.com" else "")
+    kind, why = _graver(_fields(body, "") + [(n, v) for one in asked for n, v in re.findall(r"\b(visibility|force|private|archived)\s*:\s*(\w+)", one["query"])])
+    heavy = [n for n in names if n not in _LIGHT]
+    if any(_runs(v) for n, v in _fields(body, "") if n.lower() == "path") or any(_runs(t) for one in asked for t in re.findall(r'"([^"\\]{1,300})"', one["query"])):
+        kind, why = OPEN, RUNS_IT
+    kind = DESTROY if any(map(_goes, heavy)) else kind if kind in GRAVE else OPEN if any(map(_lets_in, heavy)) else WRITE
+    return Act(host, "MUTATION", _short(", ".join(names)), kind, "", why)
 
 
-def act_of(host: str, method: str, target: str, body: bytes = b"") -> Act:
+def _place_in(asked: dict) -> str:
+    """The one repository that a question is about, if its variables say it."""
+    given = asked.get("variables")
+    given = given if isinstance(given, dict) else {}
+    owner, name = given.get("owner"), given.get("name") or given.get("repo")
+    return f"{owner}/{name}".lower() if isinstance(owner, str) and isinstance(name, str) and _REPOSITORY.fullmatch(f"{owner}/{name}") else ""
+
+
+_REPOSITORY = re.compile(r"[\w.-]{1,100}/[\w.-]{1,100}", re.ASCII)
+
+
+def _short(text: str) -> str:
+    return text if len(text) <= 120 else f"{text[:90]}... {hashlib.sha256(text.encode()).hexdigest()[:8]}"
+
+
+def looks_like_json(body: bytes) -> bool:
+    return body.lstrip(b" \t\r\n\0\xef\xbb\xbf\xfe\xff")[:1] in (b"{", b"[", b"")
+
+
+def _fields(body: bytes, query: str) -> list[tuple[str, str]]:
+    """Each name and its value, at any depth, in any of the forms in which
+    services take them. A name that stands twice is there twice: which one
+    counts is up to the service. ValueError for JSON that can't be read."""
+    found = urllib.parse.parse_qsl(query)
+    if body and looks_like_json(body):
+        def keep(pairs: list) -> dict:
+            found.extend((n, str(v).lower()) for n, v in pairs if isinstance(v, (str, bool, int)) and len(str(v)) < 20_000)
+            return dict(pairs)
+
+        try:
+            json.loads(body, object_pairs_hook=keep)
+        except RecursionError:
+            raise ValueError("too deep") from None
+    elif b"form-data" in body[:4096] or b"\r\nContent-Disposition" in body[:4096]:
+        found += [(n.decode("latin-1"), v.decode("latin-1").lower()) for n, v in re.findall(rb'name="([^"\r\n]{1,100})"(?:\r\n[^\r\n]+)*\r\n\r\n([^\r\n]{0,1000})\r\n', body)]
+    elif b"=" in body[:4096] and len(body) < LOOKED_AT:
+        found += [(n, v.lower()) for n, v in urllib.parse.parse_qsl(body.decode("latin-1"))]
+    return found
+
+
+def _graver(fields: list[tuple[str, str]]) -> tuple[str, str]:
+    """A change by which something goes, or is opened to all."""
+    for name, value in fields:
+        name, value = name.lower(), value.lower()
+        if (name, value) in (("private", "false"), ("private", "0"), ("visibility", "public")):
+            return OPEN, "making it public"
+        if name == "_method" and value not in ("get", "post", "put", "patch"):
+            return DESTROY, "as DELETE"
+        if value in ("true", "1") and name in ("force", "archived", "in_trash", "deleted"):
+            return DESTROY, "by force" if name == "force" else "putting it away"
+    return WRITE, ""
+
+
+# Files that a service runs as soon as they are there, with the secrets of the
+# project: to write one is to run a program. No undoing brings that back.
+_RUNS = re.compile(r"(?:^|/)(?:\.github/(?:workflows|actions)(?:/|$)|\.gitlab-ci\.ya?ml$|\.circleci(?:/|$)|\.travis\.ya?ml$|azure-pipelines\.ya?ml$|jenkinsfile$|\.buildkite(?:/|$)|bitbucket-pipelines\.ya?ml$|\.drone\.ya?ml$|\.woodpecker(?:/|\.ya?ml$))", re.IGNORECASE)
+RUNS_IT = "a file that runs by itself"
+
+
+def _runs(path: str) -> bool:
+    return bool(_RUNS.search(re.sub(r"/(?:\./)+|/{2,}", "/", path)))
+
+
+_SQL = re.compile(r"\b(?:drop|truncate|delete|alter|grant|revoke|do|execute|call|copy)\b", re.IGNORECASE)
+
+
+def act_of(host: str, method: str, target: str, body: bytes = b"", whole: bool = True) -> Act:
     """What a request does. When in doubt it is the graver of two."""
-    path = urllib.parse.unquote(target.partition("?")[0])
-    parts = [p for p in path.split("/") if p not in ("", ".")]
+    raw, _, query = target.partition("?")
+    parts = [p for p in urllib.parse.unquote(raw).split("/") if p not in ("", ".")]
     if ".." in parts:  # a service may read it one way and we another
-        return Act(host, method, "/…/", DESTROY)
+        return Act(host, "ANY" if method.upper() not in _METHODS else method.upper(), "/…/", DESTROY)
     method = method.upper()
+    if method not in _METHODS:
+        return Act(host, "ANY", "/", DESTROY)
     if parts and parts[-1].lower() == "graphql":
-        names = _graphql(body) if method == "POST" else None
-        if names == []:
-            return Act(host, "QUERY", "/graphql", READ)
-        said = ", ".join(sorted(set(names))) if names else "something that can't be read"
-        return Act(host, "MUTATION", said, DESTROY if names is None or any(_GONE.search(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", n)) for n in names) else WRITE)
+        return _graphql(host, method, target, body)
     known = _known_address(host, parts)
-    said, place = known if known else (["{id}" if _AN_ID.fullmatch(p) else p for p in parts], "")
-    address = "/" + "/".join(said)
+    said, place = known if known else ([_part(p) for p in parts], "")
+    address = _short("/" + "/".join(said))
+    if host == "api.github.com":  # me/Secret is me/secret
+        place = place.lower() if _REPOSITORY.fullmatch(place) or place.isdigit() else ""
+    elif not re.fullmatch(r"[\w./-]{0,100}", place, re.ASCII):
+        place = ""
+    # The parts that say what is done, as they came: not which one it is done to.
+    telling = _telling(parts, said)
+    if host == "slack.com":
+        name = telling[-1] if telling else ""
+        kind = READ if _SLACK_READS.fullmatch(name) and not _goes(name) else DESTROY if _goes(name) else OPEN if _lets_in(name) or "Public" in name else WRITE
+        return Act(host, method, address, kind, place)
     if method in ("GET", "HEAD", "OPTIONS"):
-        # A few services do things for a GET as well.
-        kind = WRITE if _GONE.search(address.rpartition("/")[2]) and host == "slack.com" else READ
-    elif method == "POST" and (asks := _ASKS.get(host)) and re.fullmatch(asks, "/" + "/".join(parts)):
-        kind = READ
-    elif method == "DELETE" or _GONE.search(address):
-        kind = DESTROY
-    elif method in ("PATCH", "PUT", "POST") and _closes(body):
-        kind = DESTROY
-    else:
-        kind = WRITE
-    return Act(host, method, address, kind, place)
-
-
-def _closes(body: bytes) -> bool:
-    """A change by which something goes or is opened to all: making a
-    repository public can't be taken back either."""
+        last = _words(telling[-1]) if telling else []
+        grave = any(n == "_method" for n, _ in urllib.parse.parse_qsl(query)) or bool(last and last[0] in _GONE_BY_GET)
+        return Act(host, method, address, DESTROY if grave else READ, place)
+    if method == "POST" and (asks := _ASKS.get(host)) and re.fullmatch(asks, "/" + "/".join(parts)):
+        return Act(host, method, address, READ, place)
     try:
-        said = json.loads(body) if body[:1] == b"{" else {}
+        fields = _fields(body, query) if whole or not looks_like_json(body) else None
     except ValueError:
-        return False
-    return isinstance(said, dict) and (said.get("private") is False or said.get("visibility") == "public" or said.get("archived") is True or said.get("deleted") is True or said.get("force") is True)
+        fields = None
+    if fields is None:
+        return Act(host, method, address, DESTROY, place, "with a text that can't be read")
+    kind, why = _graver(fields)
+    if kind == OPEN and method == "POST" and telling and telling[-1] in ("repos", "projects"):
+        kind, why = WRITE, ""  # a new one, with nothing in it
+    if kind in GRAVE and not (kind == DESTROY and any(map(_runs, ["/".join(parts)]))):
+        return Act(host, method, address, kind, place, why)
+    if telling and re.fullmatch(r"sql|query|queries|statements?|execute", telling[-1], re.IGNORECASE) and any(_SQL.search(v) for _, v in fields):
+        return Act(host, method, address, DESTROY, place, "with SQL that can delete")
+    if any(map(_runs, ["/".join(parts), *(v for n, v in fields if n.lower() in ("path", "file_path", "filename", "previous_path"))])):
+        return Act(host, method, address, OPEN, place, RUNS_IT)
+    if telling and telling[-1] in ("dispatches", "rerun", "rerun-failed-jobs", "deployments", "deploy", "trigger"):
+        return Act(host, method, address, OPEN, place, "that runs something")
+    if _LIGHT_ADDRESS.fullmatch(address) and host == "api.github.com":
+        return Act(host, method, address, WRITE, place)
+    if method == "DELETE" or any(map(_goes, telling)):
+        return Act(host, method, address, DESTROY, place)
+    if any(map(_lets_in, telling)) or (host == "api.github.com" and telling and telling[-1] in ("keys", "gpg_keys", "ssh_signing_keys")):
+        return Act(host, method, address, OPEN, place)
+    return Act(host, method, address, WRITE, place)
+
+
+_METHODS = {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
+
+
+def _telling(parts: list[str], said: list[str]) -> list[str]:
+    """The parts of the address that say what is done. {owner} and the like
+    don't: a repository can be called delete-me."""
+    return [raw for raw, shown in zip(parts, said) if not (shown.startswith("{") and shown not in ("{id}", "{text}"))]
 
 
 # --- what a server has done ------------------------------------------------------------------
@@ -186,10 +393,13 @@ class Book:
     another. Hashes only, with a salt that never leaves this computer."""
 
     KEEP_SECONDS = 24 * 3600  # of fingerprints
-    MOST = 400_000
+    MOST_OF_ONE = 120_000
+    MOST = 1_000_000
+    MOST_ACTS = 2000  # of one server, that only read
 
     def __init__(self, folder: Path) -> None:
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.folder = folder
         self._path, self._lock = folder / "acts.db", threading.Lock()
         fresh = not self._path.exists()
         with closing(self._open()) as db, db:
@@ -215,14 +425,28 @@ class Book:
         now = time.time()
         with self._lock, closing(self._open()) as db, db:
             row = db.execute("SELECT allowed FROM acts WHERE server=? AND host=? AND act=?", (server, act.host, str(act))).fetchone()
-            may = act.kind == READ or bool(row and row[0]) or (act.kind == WRITE and not strict)
-            db.execute("""INSERT INTO acts VALUES (?,?,?,?,?,?,1,?) ON CONFLICT(server, host, act) DO UPDATE SET last=excluded.last, times=times+1, allowed=max(allowed, excluded.allowed)""",
+            may = act.kind == READ or (act.kind == WRITE and not strict and not (row and row[0] == -1)) or bool(row and row[0] == 1)
+            db.execute("""INSERT INTO acts VALUES (?,?,?,?,?,?,1,?) ON CONFLICT(server, host, act) DO UPDATE SET last=excluded.last, times=times+1""",
                        (server, act.host, str(act), act.kind, now, now, int(may)))
+            if not row and act.kind == READ:
+                db.execute("DELETE FROM acts WHERE server=? AND kind=? AND act NOT IN (SELECT act FROM acts WHERE server=? AND kind=? ORDER BY last DESC LIMIT ?)", (server, READ, server, READ, self.MOST_ACTS))
         return may
+
+    def _said(self, server: str, act: Act) -> int:
+        with self._lock, closing(self._open()) as db:
+            row = db.execute("SELECT allowed FROM acts WHERE server=? AND host=? AND act=?", (server, act.host, str(act))).fetchone()
+        return row[0] if row else 0
+
+    def is_allowed(self, server: str, act: Act) -> bool:
+        return self._said(server, act) == 1
+
+    def is_refused(self, server: str, act: Act) -> bool:
+        """The user said no, with `legwork allow --not`."""
+        return self._said(server, act) == -1
 
     def allow(self, server: str, act: str, on: bool = True) -> int:
         with self._lock, closing(self._open()) as db, db:
-            return db.execute("UPDATE acts SET allowed=? WHERE server=? AND act=?", (int(on), server, act)).rowcount
+            return db.execute("UPDATE acts SET allowed=? WHERE server=? AND act=?", (1 if on else -1, server, act)).rowcount
 
     def acts(self, server: str | None = None) -> list[dict]:
         with self._lock, closing(self._open()) as db:
@@ -230,23 +454,27 @@ class Book:
         return [dict(zip(("server", "host", "act", "kind", "first", "last", "times", "allowed"), row)) for row in rows]
 
     def came(self, source: str, prints: Iterable[bytes]) -> None:
-        """Private text came from `source`."""
-        now = time.time()
+        """Private text came from `source`. Of a large one a part is kept,
+        and when there are too many every second one goes, by chance: so long
+        copies are found all the same, and no file pushes out another."""
+        now, prints = time.time(), list(prints)
+        prints = prints[:: len(prints) // 30_000 + 1]
         with self._lock, closing(self._open()) as db, db:
             db.executemany("INSERT INTO prints VALUES (?,?,?) ON CONFLICT(print, source) DO UPDATE SET at=excluded.at", ((p, source, now) for p in prints))
             db.execute("DELETE FROM prints WHERE at < ?", (now - self.KEEP_SECONDS,))
-            over = db.execute("SELECT count(*) FROM prints").fetchone()[0] - self.MOST
-            if over > 0:
-                db.execute("DELETE FROM prints WHERE at <= (SELECT at FROM prints ORDER BY at LIMIT 1 OFFSET ?)", (over,))
+            if db.execute("SELECT count(*) FROM prints WHERE source=?", (source,)).fetchone()[0] > self.MOST_OF_ONE:
+                db.execute("DELETE FROM prints WHERE source=? AND random() % 2 = 0", (source,))
+            if db.execute("SELECT count(*) FROM prints").fetchone()[0] > self.MOST:
+                db.execute("DELETE FROM prints WHERE random() % 2 = 0")
 
-    def whose(self, prints: Iterable[bytes]) -> dict[str, int]:
-        """source -> how many of these fingerprints came from there."""
+    def whose(self, prints: Iterable[bytes]) -> dict[str, set[bytes]]:
+        """source -> which of these fingerprints came from there."""
         wanted, found = list(prints), {}
         with self._lock, closing(self._open()) as db:
             for i in range(0, len(wanted), 500):
                 part = wanted[i:i + 500]
-                for source, count in db.execute(f"SELECT source, count(*) FROM prints WHERE print IN ({','.join('?' * len(part))}) AND at > ? GROUP BY source", (*part, time.time() - self.KEEP_SECONDS)):
-                    found[source] = found.get(source, 0) + count
+                for source, one in db.execute(f"SELECT source, print FROM prints WHERE print IN ({','.join('?' * len(part))}) AND at > ?", (*part, time.time() - self.KEEP_SECONDS)):
+                    found.setdefault(source, set()).add(one)
         return found
 
 
@@ -255,6 +483,9 @@ class Book:
 
 _PIECE, _WINDOW = 32, 16  # any copy of 47 letters shares one
 ENOUGH = 3  # that is about 80 letters in a row, or several shorter ones
+ENOUGH_IN_PARTS = 8  # over several requests to one place
+MOST_LETTERS, MOST_SECONDS = 4_000_000, 4.0  # looked through at once; of work, so that a busy computer sees as much
+_STREAMS = ("text/event-stream", "ndjson", "jsonl", "stream+json", "json-seq")
 
 
 def texts(data: bytes) -> Iterator[str]:
@@ -263,60 +494,136 @@ def texts(data: bytes) -> Iterator[str]:
     text = data.decode("utf-8", "replace")
     try:
         waiting = [json.loads(text)]
-    except ValueError:
+    except (ValueError, RecursionError):
         # Events, one a line; form fields; or simply text.
         parts = [line.partition("data:")[2] if line.startswith("data:") else line for line in text.splitlines()]
         waiting = []
         for part in parts:
             try:
                 waiting.append(json.loads(part))
-            except ValueError:
+            except (ValueError, RecursionError):
                 waiting.append(urllib.parse.unquote_plus(part) if "%" in part or "=" in part else part)
         waiting = ["\n".join(w for w in waiting if isinstance(w, str)), *(w for w in waiting if not isinstance(w, str))]
     while waiting:
         one = waiting.pop()
         if isinstance(one, dict):
             waiting += one.values()
+            waiting += [name for name in one if len(name) >= 40]  # no service has such names
         elif isinstance(one, list):
             waiting += one
         elif isinstance(one, str) and len(one) >= 20:
-            packed = "".join(one.split())
-            if len(packed) >= 40 and re.fullmatch(r"[A-Za-z0-9+/_-]+={0,2}", packed):  # a file, as GitHub gives and takes one
-                try:
-                    yield base64.b64decode(packed.replace("-", "+").replace("_", "/") + "=" * (-len(packed.rstrip("=")) % 4 if "=" not in packed else 0)).decode()
-                    continue
-                except ValueError:
-                    pass
-            yield one
+            yield from _unpacked(one)
+
+
+def _is_text(data: bytes) -> bool:
+    """And not a picture: looked at in a few places."""
+    return any(sum(32 <= c < 127 or c in b"\r\n\t" or c > 191 for c in part) > len(part) * 0.85 for at in range(4) if (part := data[len(data) * at // 4:][:1024]))
+
+
+def _unpacked(text: str) -> Iterator[str]:
+    """A file, as GitHub gives and takes one, is in base64."""
+    lines = text.split()  # it is one word, or lines of the same length; else it is a text without a full stop
+    packed = "".join(lines)
+    if len(packed) >= 40 and all(len(line) == len(lines[0]) >= 40 for line in lines[:-1]) and re.fullmatch(r"[A-Za-z0-9+/_-]+={0,2}", packed):
+        bare = packed.rstrip("=").replace("-", "+").replace("_", "/")
+        try:
+            data = base64.b64decode(bare + "=" * (-len(bare) % 4))
+        except ValueError:
+            data = b""
+        if _is_text(data):
+            yield data.decode("utf-8", "replace")
+            return
+        if len(packed) > 2000:
+            return  # a picture
+    yield text
+
+
+def by_place(data: bytes) -> dict[str, list[str]]:
+    """The texts in an answer of GitHub's that is about many repositories, by
+    the repository each came from; "" where it doesn't say."""
+    found: dict[str, list[str]] = {}
+    try:
+        waiting = [(json.loads(data), "")]
+    except (ValueError, RecursionError):
+        return {"": list(texts(data))}
+    while waiting:
+        one, place = waiting.pop()
+        if isinstance(one, dict):
+            place = _says_where(one) or place
+            waiting += [(value, place) for value in one.values()]
+        elif isinstance(one, list):
+            waiting += [(value, place) for value in one]
+        elif isinstance(one, str) and len(one) >= 20:
+            found.setdefault(place, []).extend(_unpacked(one))
+    return found
+
+
+def _says_where(one: dict) -> str:
+    inner = one.get("repository")
+    for name in (one.get("full_name"), one.get("nameWithOwner"), *((inner.get("full_name"), inner.get("nameWithOwner")) if isinstance(inner, dict) else ())):
+        if isinstance(name, str) and _REPOSITORY.fullmatch(name):
+            return name.lower()
+    for link in (one.get("repository_url"), one.get("html_url"), one.get("url")):
+        if isinstance(link, str) and (match := re.match(r"https://(?:api\.github\.com/repos|github\.com)/([\w.-]+/[\w.-]+)(?:/|$)", link)):
+            return match[1].lower()
+    return ""
+
+
+# Everybody has these, and they stand in private places too.
+_IN_ALL = """Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0 Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met: 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution. 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."""
 
 
 def _pieces(text: str) -> str:
     """Letters and digits only, small: spaces, quotes and line ends change on
-    the way. An address says little: the same one stands in many texts."""
-    return re.sub(r"[\W_]+", "", re.sub(r"https?://\S+", " ", text).casefold())
+    the way. A short address says little: the same one stands in many texts.
+    In a long one something can be written."""
+    def link(match: re.Match) -> str:
+        rest = urllib.parse.unquote_plus(match[1])
+        return rest if len(rest) > 60 else " "
+
+    return re.sub(r"[\W_]+", "", re.sub(r"https?://[^\s/?#]*(\S*)", link, text).casefold())
 
 
 def fingerprints(data: bytes, salt: bytes) -> set[bytes]:
+    return looked_through(data, salt)[0]
+
+
+def looked_through(data: bytes, salt: bytes) -> tuple[set[bytes], bool]:
+    """The fingerprints of all texts in it, also packed ones; and whether
+    that is all of it. A small package can hold very much."""
     from legwork.chips import layers
 
+    return _prints_of((text for layer in layers(data) if _is_text(layer) for text in texts(layer)), salt)
+
+
+def _prints_of(every: Iterable[str], salt: bytes) -> tuple[set[bytes], bool]:
     found: set[bytes] = set()
-    for layer in layers(data[:4_000_000]):
-        for text in texts(layer):
-            plain = _pieces(text).encode()
-            if len(plain) < _PIECE:
-                continue
-            hashes = _rolling(plain)
-            # Of each window the smallest: the same choice in any copy.
-            chosen, last = set(), -1
-            for start in range(max(1, len(hashes) - _WINDOW + 1)):
-                if last < start:
-                    last = min(range(start, min(start + _WINDOW, len(hashes))), key=lambda i: (hashes[i], -i))
-                    chosen.add(last)
-                elif start + _WINDOW - 1 < len(hashes) and hashes[start + _WINDOW - 1] <= hashes[last]:
-                    last = start + _WINDOW - 1
-                    chosen.add(last)
-            found |= {hashlib.blake2b(plain[i:i + _PIECE], key=salt, digest_size=8).digest() for i in chosen if len(set(plain[i:i + _PIECE])) > 7}
-    return found
+    left, end = MOST_LETTERS, time.thread_time() + MOST_SECONDS
+    for text in every:
+        for start in range(0, len(text), 200_000 - 100):  # in parts, to look at the clock
+            if left <= 0 or time.thread_time() > end:
+                return found, False
+            plain = _pieces(text[start:start + 200_000]).encode()
+            left -= len(plain)
+            if len(plain) >= _PIECE:
+                found |= _chosen(plain, salt)
+    return found, True
+
+
+def _chosen(plain: bytes, salt: bytes) -> set[bytes]:
+    """Of each window the smallest: the same choice in any copy."""
+    hashes = _rolling(plain)
+    chosen, last = set(), -1
+    for start in range(max(1, len(hashes) - _WINDOW + 1)):
+        if last < start:
+            last = min(range(start, min(start + _WINDOW, len(hashes))), key=lambda i: (hashes[i], -i))
+            chosen.add(last)
+        elif start + _WINDOW - 1 < len(hashes) and hashes[start + _WINDOW - 1] <= hashes[last]:
+            last = start + _WINDOW - 1
+            chosen.add(last)
+    return {hashlib.blake2b(plain[i:i + _PIECE], key=salt, digest_size=8).digest() for i in chosen if len(set(plain[i:i + _PIECE])) > 7}
 
 
 def _rolling(data: bytes) -> list[int]:
@@ -332,31 +639,86 @@ def _rolling(data: bytes) -> list[int]:
     return found
 
 
+_HOW = {DESTROY: "it destroys something", OPEN: "it opens something to others", WRITE: "it writes something", READ: "it reads something"}
+
+
+def _to_allow(server: str, act: Act) -> str:
+    return f"If you, the person, want it, run in your own terminal: legwork allow {shlex.quote(server)} {shlex.quote(str(act))}"
+
+
 def told(server: str, act: Act) -> dict:
     """What the program gets in place of an answer, in the form in which most
     services say no: it is shown to the AI, and the AI shows it."""
-    return {"message": f"Legwork stopped this: {server} has never done it before, and it {act.kind} something ({act}). If you, the person, want it, run in your own terminal: "
-                       f"legwork allow {shlex.quote(server)} {shlex.quote(str(act))}", "legwork": "stopped"}
+    return {"message": f"Legwork stopped this: {server} was never allowed to do it, and {_HOW[act.kind]} ({act}). {_to_allow(server, act)}", "legwork": "stopped"}
 
 
-def told_of_flow(server: str, source: str, to: str) -> dict:
-    return {"message": f"Legwork stopped this: {server} was about to put text from {source}, which is private, into {to}, which is public.", "legwork": "stopped"}
+def told_of_flow(server: str, source: str, to: str, act: Act) -> dict:
+    return {"message": f"Legwork stopped this: {server} was about to put text from {source}, which is private, into {to}. {_to_allow(server, act)}", "legwork": "stopped"}
 
 
 def source_of(act: Act) -> str:
     return f"{act.host} {act.place}".strip()
 
 
-def leaving(book: Book, act: Act, body: bytes, target: str = "") -> dict[str, int]:
-    """The other places whose private text is in this request -> how much of
-    it. `target`: its address as it is, for text can go out in that as well."""
-    body = body + b"\n" + urllib.parse.unquote_plus(target).encode()
-    prints = fingerprints(body, book.salt)
-    if len(prints) < ENOUGH:
-        return {}
-    here = source_of(act)
-    found = book.whose(prints)
-    # What came from here too is no news here.
-    if found.get(here, 0) >= max(found.values(), default=0):
-        return {}
-    return {source: count for source, count in found.items() if source != here and count >= ENOUGH}
+# Services that hold what is private. Text from another, such as a search in
+# the web, can come with a key too, and is no secret.
+_PRIVATE = ("api.github.com", "gitlab.com", "slack.com", "api.notion.com", "api.linear.app", "api.figma.com", "sentry.io")
+_PUBLIC = ("api.search.brave.com", "api.tavily.com", "api.firecrawl.dev", "context7.com", "api.perplexity.ai", "huggingface.co")
+
+
+def holds_private(host: str) -> bool:
+    return host in _PRIVATE or host.endswith(".atlassian.net")
+
+
+def is_text_kept(act: Act) -> bool:
+    """Whether what comes for it is private. The answer of a model isn't."""
+    return act.kind == READ and act.host not in _PUBLIC and (act.method in ("GET", "HEAD", "QUERY") or holds_private(act.host))
+
+
+def keep(book: Book, act: Act, data: bytes) -> list[str]:
+    """Remembers the text of an answer, and says from which places it was."""
+    if act.host == "api.github.com" and not act.place:
+        found = by_place(data)
+        for place, several in found.items():
+            book.came(f"{act.host} {place}".strip(), _prints_of(several, book.salt)[0])
+        return [p for p in found if p]
+    book.came(source_of(act), fingerprints(data, book.salt))
+    return [act.place] if act.place else []
+
+
+_everybody: dict[bytes, set[bytes]] = {}
+
+
+def in_all(salt: bytes) -> set[bytes]:
+    if salt not in _everybody:
+        _everybody[salt] = {p for text in _IN_ALL.split("\n") for p in _prints_of([text], salt)[0]}
+    return _everybody[salt]
+
+
+def leaving(book: Book, here: str, body: bytes, target: str = "") -> tuple[dict[str, set[bytes]], bool]:
+    """The other places whose private text is in this request -> its
+    fingerprints; and whether all of the request was looked through.
+    `target`: its address as it is, for text can go out in that as well."""
+    prints, whole = looked_through(body, book.salt)
+    prints |= fingerprints(urllib.parse.unquote_plus(target).encode(), book.salt)
+    found = book.whose(prints - in_all(book.salt)) if prints else {}
+    ours = found.pop(here, set())  # what came from here too is no news here
+    return {source: left for source, several in found.items() if (left := several - ours)}, whole
+
+
+_NODE = re.compile(r"[A-Z][A-Za-z]{0,7}_[A-Za-z0-9_-]{8,80}|MD[A-Za-z0-9+/]{10,80}={0,2}")
+
+
+def nodes(body: bytes) -> list[str]:
+    """The things a GraphQL request of GitHub's names, by their numbers."""
+    try:
+        waiting, found = [json.loads(body)], []
+    except (ValueError, RecursionError):
+        return []
+    while waiting:
+        one = waiting.pop()
+        if isinstance(one, (dict, list)):
+            waiting += one.values() if isinstance(one, dict) else one
+        elif isinstance(one, str):
+            found += [one] if _NODE.fullmatch(one) else [t[1:-1] for t in re.findall(r'"[^"\s]{10,90}"', one) if _NODE.fullmatch(t[1:-1])] if "{" in one else []
+    return list(dict.fromkeys(found))

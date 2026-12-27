@@ -40,6 +40,7 @@ import secrets
 import select
 import socket
 import socketserver
+import sqlite3
 import ssl
 import string
 import tempfile
@@ -52,7 +53,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from legwork import acts, certificates, netlog
+from legwork import acts, certificates, netlog, undo
 
 MAX_HEAD = 64 * 1024
 MAX_KEPT = 8 * 1024 * 1024  # of a request that goes nowhere, to see what was in it
@@ -457,7 +458,7 @@ def carried(data: bytes, marks: Iterable[Mark]) -> set[str]:
 # Where each service takes a key, to the letter. Any other header can be one
 # that it stores or shows.
 _TAKES = {"api.anthropic.com": ("x-api-key", "authorization"), "generativelanguage.googleapis.com": ("x-goog-api-key",), "gitlab.com": ("private-token", "authorization"),
-          "api.search.brave.com": ("x-subscription-token",), "api.figma.com": ("x-figma-token", "authorization")}
+          "api.search.brave.com": ("x-subscription-token",), "api.figma.com": ("x-figma-token", "authorization"), "api.elevenlabs.io": ("xi-api-key",)}
 _USUAL = ("authorization", "x-api-key", "api-key")  # for an address the user named
 _IN_THE_ADDRESS = {"generativelanguage.googleapis.com": "key"}  # the one service that is used this way
 
@@ -627,11 +628,23 @@ class _Handler(socketserver.BaseRequestHandler):
             client.sendall(b"HTTP/1.1 100 Continue\r\n\r\n")
         for piece in coming:
             held += piece
-            if len(held) >= acts.LOOKED_AT:
+            if len(held) >= (acts.HELD if exchange.book else 1):
                 break
-        act = acts.act_of(host, head.method, head.target, bytes(held)) if exchange.book else None
-        if act and (said := exchange.judge(act, head.target, bytes(held), guarded, done)):
+        whole = len(held) < acts.HELD
+        if guarded and any(n.lower().replace("_", "-") in _ANOTHER_METHOD for n, _ in head.headers):
+            raise Unclear("what it asks for")
+        act = acts.act_of(host, head.method, head.target, bytes(held), whole) if exchange.book else None
+        back = exchange.way_back(act, head, bytes(held), done) if act and guarded and len(done) == 1 and whole else None
+        if act and (said := exchange.judge(act, head.target, bytes(held), guarded, done, whole, back is not None and back.sure)):
             return self._say(client, 403, json.dumps(said).encode())
+        way = 0
+        if act and back:
+            try:
+                way = exchange.keep(act, head, back, next(iter(done)))
+            except (OSError, sqlite3.Error) as exc:
+                if act.kind in acts.GRAVE and not exchange.is_allowed(act):  # it was let go for its way back
+                    exchange._tell(f"{exchange.server} wanted to do {act}, and the way back couldn't be kept: {exc}. Stopped")
+                    return self._say(client, 403, json.dumps(acts.told(exchange.server, act)).encode())
         upgrade = "upgrade" in ",".join(head.all("connection")).lower() and [u.lower() for u in head.all("upgrade")] == ["websocket"]  # another could pack the answers
         # Whole and unpacked, so that a piece of the key in the answer is seen.
         drop = {"proxy-connection", "proxy-authorization", "accept-encoding", "expect", "te", "trailer", "keep-alive", *(("range", "if-range", "sec-websocket-extensions", "http2-settings") if guarded else ()), *(() if upgrade else ("connection", "upgrade"))}
@@ -640,6 +653,7 @@ class _Handler(socketserver.BaseRequestHandler):
             upstream = exchange.connect(host, port, secure)
         except (OSError, ValueError) as exc:
             exchange.note(host, port, refused=str(exc)[:200])
+            exchange.went(way, 0)
             return self._say(client, 502)
         stats = exchange.note(host, port, connected=True)
         with upstream:
@@ -654,9 +668,9 @@ class _Handler(socketserver.BaseRequestHandler):
             if chunked:
                 upstream.sendall(b"0\r\n\r\n")
             exchange.saw(host, port, carried(bytes(kept), exchange.marks), "kept")
-            self._answer(client, reader, upstream, stats, head.method, upgrade, _Guard(exchange.chips, host, port) if guarded else None, act if guarded and done else None)
+            self._answer(client, reader, upstream, stats, head.method, upgrade, _Guard(exchange.chips, host, port) if guarded else None, act if guarded and done else None, way)
 
-    def _answer(self, client, reader: Reader, upstream, stats, method: str, upgrade: bool, guard: _Guard | None, act: acts.Act | None = None) -> None:
+    def _answer(self, client, reader: Reader, upstream, stats, method: str, upgrade: bool, guard: _Guard | None, act: acts.Act | None = None, way: int = 0) -> None:
         """The answer, in our own framing: a key that is cut in two by the
         service's own is one again."""
         came = Reader(upstream)
@@ -667,6 +681,7 @@ class _Handler(socketserver.BaseRequestHandler):
             status, headers = _read_answer(data)
             if status >= 200 or status == 101:
                 break
+        self.server.exchange.went(way, status)
         stats.bytes_in += len(data)
         host, port = stats.host, stats.port
 
@@ -723,25 +738,40 @@ class _Handler(socketserver.BaseRequestHandler):
         self.begun = True
         if empty:
             return
-        seen = bytearray()
+        kind = next((v.lower() for n, v in headers if n.lower() == "content-type"), "")
+        if guard and act and acts.is_text_kept(act) and not any(k in kind for k in acts._STREAMS):
+            pieces = self._kept_first(act, status, pieces)
+        elif guard and act and acts.is_text_kept(act):
+            pieces = (self._came(act, status, p) or p for p in pieces)
         for piece in pieces:
             stats.bytes_in += len(piece)
-            if guard:
-                seen += piece[: acts.LOOKED_AT - len(seen)]
             if guard and guard.sees(piece):
                 # Without the last part, so that nobody takes it for whole.
                 return stopped(SHOWED_IT)
             client.sendall(b"%x\r\n%s\r\n" % (len(piece), piece))
         client.sendall(b"0\r\n\r\n")
-        self._came(act, status, bytes(seen))
+
+    def _kept_first(self, act: acts.Act, status: int, pieces: Iterable[bytes]) -> Iterator[bytes]:
+        """No part goes on before its fingerprints are kept: the program could
+        use it at once, and leave before the end."""
+        held, looked = [], 0
+        for piece in pieces:
+            held.append(piece)
+            if sum(map(len, held)) >= acts.LOOKED_AT and looked < 8:
+                self._came(act, status, b"".join(held))
+                looked += 1
+                yield from held
+                held = []
+        if looked < 8:
+            self._came(act, status, b"".join(held))
+        yield from held
 
     def _came(self, act: acts.Act | None, status: int, text: bytes) -> None:
         """Private text has come: its fingerprints are kept."""
         book = self.server.exchange.book
-        if book and act and text and status < 300 and act.kind == acts.READ and act.method in ("GET", "QUERY", "HEAD"):
-            book.came(acts.source_of(act), acts.fingerprints(text, book.salt))
-            if act.host == "api.github.com":
-                self.server.exchange.read_in(act.place)
+        if book and act and text and status < 300 and acts.is_text_kept(act):
+            for place in acts.keep(book, act, text):
+                self.server.exchange.read_in(place)
 
     @staticmethod
     def _say(client, code: int, words: bytes = b"") -> None:
@@ -751,6 +781,7 @@ class _Handler(socketserver.BaseRequestHandler):
             client.sendall(f"HTTP/1.1 {code} {text}\r\n{kind}Content-Length: {len(words)}\r\nConnection: close\r\n\r\n".encode() + words)
 
 
+_ANOTHER_METHOD = ("x-http-method-override", "x-http-method", "x-method-override", "x-original-method", "x-original-url", "x-rewrite-url")
 SHOWED_IT = "its answer held a piece of your key, so it was cut off, and the key is off until the next start"
 
 
@@ -835,6 +866,37 @@ def _connect(host: str, port: int, secure: bool) -> socket.socket:
         raise
 
 
+def _kept_headers(head: Head) -> dict[str, str]:
+    """What a service has to know to read a request the same way again."""
+    return {n: v for n, v in head.headers if n.lower() in ("notion-version", "x-github-api-version", "accept") and len(v) < 200 and v.isascii()}
+
+
+def asker(connect: Callable[[str, int, bool], socket.socket], host: str, key: str, headers: dict[str, str]) -> undo.Ask:
+    """Asks a service something of Legwork's own, with the user's key."""
+    def ask(method: str, target: str, what: dict | None) -> tuple[int, object]:
+        if re.search(r"[^\x21-\x7e]", target):
+            raise ValueError("not an address")
+        text = json.dumps(what).encode() if what is not None else b""
+        more = {"Accept": "application/json", **headers, **({"Content-Type": "application/json"} if text else {}), "Host": host, "Authorization": key if host in _KEY_ALONE else f"Bearer {key}",
+                "User-Agent": "legwork", "Accept-Encoding": "identity", "Content-Length": str(len(text)), "Connection": "close"}
+        with connect(host, 443, True) as service:
+            service.settimeout(20)
+            service.sendall("\r\n".join([f"{method} {target} HTTP/1.1", *(f"{n}: {v}" for n, v in more.items()), "", ""]).encode("ascii") + text)
+            came = Reader(service)
+            status, named = _read_answer(came.head() or b"")
+            said = Head("", "", [(n, v) for n, v in named if n.lower() in ("content-length", "transfer-encoding")])
+            held = bytearray()
+            for piece in () if status in (204, 304) else body(came, said, True):
+                held += piece
+                if len(held) > 8 * 1024 * 1024:
+                    raise ValueError("too much")
+        try:
+            return status, json.loads(held) if held else None
+        except ValueError:
+            return status, None
+    return ask
+
+
 class Exchange:
     """The proxy for one run: with Exchange(chips, allowed, ...) as it: ..."""
 
@@ -847,9 +909,11 @@ class Exchange:
         self.off: set[str] = set()  # keys that an answer showed a piece of
         self.closed: set[tuple[str, int]] = set()  # and where it came from
         self.server, self.book, self.strict = server, book, strict
+        self.ways = undo.Ways(book.folder) if book else None
         self.stopped: list[str] = []  # acts and flows that were stopped, or only seen, in words
-        self._public: dict[str, bool | None] = {}
-        self._private_read: dict[str, float] = {}
+        self._public: dict[str, tuple[bool, float]] = {}
+        self._read: dict[str, float] = {}  # where it read, and when
+        self._gone: dict[tuple[str, str], set[bytes]] = {}
         self._hosts: dict[tuple[str, int], netlog.HostStats] = {}
         self._lock = threading.Lock()
         # The run's own key lies in the home folder, which no sandbox can read;
@@ -891,78 +955,163 @@ class Exchange:
         with self._lock:
             return [vars(s).copy() for s in sorted(self._hosts.values(), key=lambda s: (s.host, s.port))]
 
-    def judge(self, act: acts.Act, target: str, text: bytes, guarded: bool, done: set[str]) -> dict | None:
+    def judge(self, act: acts.Act, target: str, text: bytes, guarded: bool, done: set[str], whole: bool = True, sure: bool = False) -> dict | None:
         """None for a request that may go, or what is said in its place."""
         book = self.book
         assert book is not None
-        if guarded and done and not book.judge(self.server, act, self.strict):
-            self._tell(f"{self.server} wanted to do something new that {act.kind} something: {act}{f' in {act.place}' if act.place else ''}. Stopped")
+        if sure and act.kind == acts.DESTROY and not self.strict and self.ways and not book.is_refused(self.server, act):
+            # What can be put back needs no question; a flood of it does.
+            sure = self.ways.grave_lately(self.server) < undo.AT_ONCE
+        else:
+            sure = False
+        if guarded and done and not book.judge(self.server, act, self.strict) and not sure:
+            self._tell(f"{self.server} wanted to do something it was never allowed to, and {acts._HOW[act.kind]}: {act}. Stopped")
             return acts.told(self.server, act)
         # To a service that is asked with a key of the user's, such as a
         # model, text goes on purpose.
         if act.kind == acts.READ and guarded:
             return None
+        if act.host == "api.github.com" and act.method in ("PATCH", "PUT", "DELETE", "MUTATION"):
+            self._public.clear()  # it may be public from now on
+        to = to_all = None
         here = acts.source_of(act)
-        for source, much in sorted(acts.leaving(book, act, text, target).items(), key=lambda one: -one[1]):
-            if source.startswith("api.github.com ") and here.startswith("api.github.com "):
-                was, now = self.is_public(source.split(" ", 1)[1]), self.is_public(act.place)
-                if was or (was is False and now is False):
-                    continue  # it was public already, or stays private
-                if was is False and now:
-                    self._tell(f"{self.server} wanted to put text from {source.split(' ', 1)[1]}, which is private, into {act.place}, which is public. Stopped")
-                    return acts.told_of_flow(self.server, source.split(" ", 1)[1], act.place)
-            self._tell(f"{self.server} sent text that came from {source} to {here}")
-        return self._after_private(act, here)
+        if act.host == "api.github.com":
+            to, to_all = self._where_to(act, text)
+            here = f"{act.host} {to}" if to else act.host
+        shown = (to or "a place that GitHub doesn't name") if act.host == "api.github.com" else act.host
+        found, all_of_it = acts.leaving(book, here, text, target)
+        sources = sorted(found, key=lambda s: -len(found[s]))[:12]
+        public = {s: self.is_public(s.partition(" ")[2]) if s.startswith("api.github.com ") else None for s in sources}
+        known = set().union(*(found[s] for s in sources if public[s]))  # it stands in a public place as well
+        for source in sources:
+            left = found[source] - known
+            if public[source] or not left:
+                continue
+            with self._lock:
+                parts = self._gone.setdefault((here, source), set())
+                parts |= left if len(parts) < 10_000 else set()
+            if len(left) < acts.ENOUGH and len(parts) < acts.ENOUGH_IN_PARTS:
+                continue
+            of = source.replace("api.github.com ", "") if source != "api.github.com" else "a search on GitHub"
+            private = acts.holds_private(source.partition(" ")[0])
+            # Unknown is taken for public within GitHub, and else only known.
+            if private and act.host == "api.github.com" and (to_all or (to_all is None and source.startswith("api.github.com"))):
+                name = acts.Act(act.host, "COPY", f"from {of} into {shown}", acts.OPEN)
+                where = f"{shown}, which is public" if to_all else shown
+                if book.judge(self.server, name):
+                    continue
+                self._tell(f"{self.server} wanted to put text from {of}, which is private, into {where}. Stopped")
+                return acts.told_of_flow(self.server, of, where, name)
+            if act.host != "api.github.com":
+                self._tell(f"{self.server} sent text that came from {of} to {act.host}")
+        if to_all and not (whole and all_of_it) and self._read:
+            self._tell(f"{self.server} sent more to {shown}, which is public, than Legwork could look through")
+        return self._after_private(act, to or "", bool(to_all))
 
-    def _after_private(self, act: acts.Act, here: str) -> dict | None:
+    def way_back(self, act: acts.Act, head: Head, text: bytes, done: set[str]) -> undo.Back | None:
+        if not self.ways:
+            return None
+        key = next(c.key for c in self.chips if c.name in done)
+        return undo.way_back(asker(self.connect, act.host, key, _kept_headers(head)), act, head.target, text)
+
+    def keep(self, act: acts.Act, head: Head, back: undo.Back, name: str) -> int:
+        assert self.ways is not None and self.book is not None
+        key = next(c.key for c in self.chips if c.name == name)
+        public = self.is_public(act.place) if act.host == "api.github.com" and act.place else None
+        # Unknown counts as private: then undoing asks again.
+        return self.ways.keep(self.server, act, bool(public), name, undo.mark(key, self.book.salt), _kept_headers(head), back)
+
+    def went(self, way: int, status: int) -> None:
+        """What became of the request that a way back was kept for."""
+        if way and self.ways:
+            with contextlib.suppress(OSError, sqlite3.Error):
+                self.ways.state(way, "sent" if 200 <= status < 300 else "refused" if 400 <= status < 500 or not status else "unsure")
+
+    def is_allowed(self, act: acts.Act) -> bool:
+        return self.book is not None and self.book.is_allowed(self.server, act)
+
+    def _where_to(self, act: acts.Act, text: bytes) -> tuple[str, bool | None]:
+        """Where on GitHub a request writes, and whether all can read it."""
+        if act.place:
+            return act.place, self.is_public(act.place)
+        if act.address.startswith("/gists"):
+            return "a gist", True  # a secret one is open to all who have its address
+        if act.method == "MUTATION":
+            found = self._ask_nodes(acts.nodes(text)[:20])
+            for place, public in found.items():
+                if public:
+                    return place, True
+            if found:
+                return next(iter(found)), False
+        return "", None
+
+    def _after_private(self, act: acts.Act, to: str, to_all: bool) -> dict | None:
         """An AI can put what it read in other words, and then no copy is
         found. What is known: this server read something private not long ago,
         and now writes where all can read. That is told; with `strict` it is
         stopped, until the user allows it."""
-        if act.kind == acts.READ or not here.startswith("api.github.com ") or not self._private_read:
+        if act.kind == acts.READ or act.host != "api.github.com" or not to_all:
             return None
-        others = sorted(p for p, at in self._private_read.items() if p != act.place and time.monotonic() - at < AFTER_SECONDS)
-        if not others or not self.is_public(act.place):
+        with self._lock:
+            lately = [p for p, at in sorted(self._read.items(), key=lambda one: -one[1]) if p != to and time.monotonic() - at < AFTER_SECONDS]
+        other = next((p for p in lately[:10] if self.is_public(p) is False), None)
+        if other is None:
             return None
-        name = acts.Act(act.host, act.method, f"{act.address} in public after reading in private", acts.DESTROY, act.place)
+        name = acts.Act(act.host, act.method, f"{act.address} in {to} after reading in private", acts.OPEN)
         assert self.book is not None
-        may = self.book.judge(self.server, name, False)
-        self._tell(f"{self.server} read {others[0]}, which is private, and then {'did' if may or not self.strict else 'wanted to do'} {act} in {act.place}, which is public" + ("" if may or not self.strict else ". Stopped"))
+        may = self.book.judge(self.server, name)
+        self._tell(f"{self.server} read {other}, which is private, and then {'did' if may or not self.strict else 'wanted to do'} {act.method} {act.address} in {to}, which is public" + ("" if may or not self.strict else ". Stopped"))
         return acts.told(self.server, name) if self.strict and not may else None
 
     def read_in(self, place: str) -> None:
-        if place and self.is_public(place) is False:
-            self._private_read[place] = time.monotonic()
+        with self._lock:
+            self._read[place] = time.monotonic()
+            if len(self._read) > 1000:
+                del self._read[next(iter(self._read))]
 
     def _tell(self, words: str) -> None:
         with self._lock:
-            if words not in self.stopped:
+            if words not in self.stopped and len(self.stopped) < 1000:
                 self.stopped.append(words)
 
     def is_public(self, place: str) -> bool | None:
         """Whether a repository of GitHub's is public, asked with the user's
-        own key. None when that can't be known."""
-        if place not in self._public:
-            self._public[place] = self._ask_github(place)
-        return self._public[place]
+        own key. None when that can't be known, now: it may be there soon."""
+        known, at = self._public.get(place, (None, 0.0))
+        if known is None or time.monotonic() - at > 300:
+            known = None
+            if acts._REPOSITORY.fullmatch(place) or place.isdigit():
+                said = self._ask_github(f"GET /{'repositories' if place.isdigit() else 'repos'}/{place}")
+                private = said.get("private") if isinstance(said, dict) else None
+                known = None if not isinstance(private, bool) else not private
+            if known is not None:
+                self._public[place] = (known, time.monotonic())
+        return known
 
-    def _ask_github(self, place: str) -> bool | None:
+    def _ask_nodes(self, ids: list[str]) -> dict[str, bool]:
+        """Repository -> whether it is public, for things of GitHub's."""
+        if not ids:
+            return {}
+        where = "nameWithOwner isPrivate"
+        asked = json.dumps({"query": "query($ids:[ID!]!){nodes(ids:$ids){... on Repository{%s} ... on RepositoryNode{repository{%s}} ... on PullRequestReviewThread{repository{%s}}}}" % ((where,) * 3), "variables": {"ids": ids}})
+        said = self._ask_github("POST /graphql", asked.encode())
+        found = {}
+        with contextlib.suppress(KeyError, TypeError):
+            for one in said["data"]["nodes"]:  # type: ignore[index]
+                one = (one or {}).get("repository") or one or {}
+                if isinstance(one.get("isPrivate"), bool):
+                    found[str(one["nameWithOwner"]).lower()] = not one["isPrivate"]
+        return found
+
+    def _ask_github(self, line: str, text: bytes = b"") -> object:
         host = "api.github.com"
-        key = next((c.key for c in self.chips if (host, 443) in c.hosts and c.name not in self.off), None)
-        if key is None or not re.fullmatch(r"[\w.-]+/[\w.-]+", place):
-            return None
-        try:
-            with self.connect(host, 443, True) as service:
-                service.settimeout(15)
-                service.sendall(f"GET /repos/{place} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {key}\r\nUser-Agent: legwork\r\nAccept: application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n".encode())
-                came = Reader(service)
-                status, headers = _read_answer(came.head() or b"")
-                said = Head("", "", [(n, v) for n, v in headers if n.lower() in ("content-length", "transfer-encoding")])
-                text = b"".join(itertools.islice(body(came, said, True), 200)) if status == 200 else b""
-            private = json.loads(text)["private"]
-            return not private if isinstance(private, bool) else None
-        except (OSError, ValueError, KeyError, TypeError, Unclear):
-            return None
+        method, _, target = line.partition(" ")
+        for key in [c.key for c in self.chips if (host, 443) in c.hosts and c.name not in self.off]:
+            with contextlib.suppress(OSError, ValueError, Unclear):
+                status, said = asker(self.connect, host, key, {})(method, target, json.loads(text) if text else None)
+                if status == 200:
+                    return said
+        return None
 
     def thefts(self) -> list[Sent]:
         """A chip or bait on its way to an address it is not for."""

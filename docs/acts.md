@@ -14,28 +14,34 @@ Every request with your key is an act, such as `DELETE /repos/{owner}/{repo}`.
 |---|---|
 | Only reads | It goes |
 | Writes something | It goes, and is noted the first time. With `--strict` it waits for you |
-| Destroys something, or opens it to all, and this server never did it before | **Stopped, until you allow it** |
+| Destroys something, or opens it to others: a deletion, a forced push, making a repository public, a new collaborator, key or webhook, a file that runs by itself | **Stopped, until you allow it.** But if Legwork knows a sure way back, such as for a deleted branch, it goes, and [`legwork undo`](undo.md) puts it back |
+
+What makes an act grave is part of its name, so that changing a description never allows making a repository public. And where Legwork knows which repository it is, a yes is for that one only.
 
 The service doesn't have to offer such rights. Your AI is told why it was stopped, and shows you what to run:
 
 ```sh
 legwork acts                                             # all that your servers did
-legwork allow github 'DELETE /repos/{owner}/{repo}'      # asks you to type a word that is on your screen
+legwork allow github 'DELETE /repos/{owner}/{repo} in me/old-test'      # asks you to type a word that is on your screen
 ```
 
 ## Private text doesn't leave unseen
 
 Text that a server read with your key is private. Legwork keeps fingerprints of it for a day, in the way copied essays are found: salted hashes of small pieces, and never the text. When a copy leaves for another place, in quotes, in other spacing, in capitals or packed, it is known again.
 
-- From a private repository into a public one: **stopped**.
+- From a private repository, or from Slack, Notion, Linear, Figma, GitLab, Jira or Sentry, into a public repository or a gist: **stopped**. You can allow it, from that one place into that other.
 - To another service: told, on the server's log and in `legwork audit`. You may have asked for it.
+
+What stands in a public repository as well is no secret, and neither is a common licence.
 
 An AI can also put what it read in its own words, and then there is no copy to find. For that there is a blunter rule: a server that read a private repository and then writes in a public one is told of. With `--strict` it is stopped until you allow it.
 
 ## What it can't do
 
 - It sees what goes through Legwork: servers with chips. A server that signs in by itself is not covered.
-- Which repository is private it knows for GitHub only. Elsewhere it knows the service, not the place in it.
+- Which repository is private it knows for GitHub only. Elsewhere it knows the service, not the place in it. To know it, it asks GitHub, with your key.
+- Text that was written backwards, or in a code of its own, isn't known again. Nor is a short sentence.
+- It looks through about four million letters of each request and answer. If more leaves for a public place, you are told.
 - Which acts destroy is known by their form and their names. A service can call something harmless "remove", or something grave "update".
 - Your AI's own tools, such as a terminal, don't go through it.
 - `legwork allow` asks at the keyboard, and an AI that controls your terminal could type there too.

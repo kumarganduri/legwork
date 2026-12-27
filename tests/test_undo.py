@@ -1,0 +1,275 @@
+"""What was changed with a key is put back. GitHub here is a server of the
+test's own that keeps state, by GitHub's rules: a file is changed only by who
+names its present hash, and a branch is made only where there is none."""
+
+from __future__ import annotations
+
+import base64
+import copy
+import json
+import sys
+import threading
+import urllib.parse
+
+import pytest
+
+from legwork import acts, chips, clients, protect, undo
+from tests.test_acts import GITHUB, ask
+from tests.test_chips import OTHER, Service
+
+NOTION = ("api.notion.com", 443)
+NOTION_KEY = "ntn_" + "Zq8Wv3Nk" * 5 + "ab12cd"
+BLOCK = "8a6f2d1c-3b4e-4f5a-9b7c-1d2e3f4a5b6c"
+A, B = "a" * 40, "b" * 40
+
+
+class GitHub:
+    def __init__(self) -> None:
+        self.files = {("me/p", "main", "docs/a b.md"): b"old text\n", ("me/p", "dev", "docs/a b.md"): b"dev text\n"}
+        self.refs = {("me/p", "heads/main"): A, ("me/p", "heads/feat/x"): B, ("me/p", "tags/v1"): A}
+        self.repos = {"me/p": {"private": True, "description": "the old one", "archived": False, "name": "p"}, "me/open": {"private": False, "description": "x", "archived": False, "name": "open"}}
+        self.issues = {("me/p", 3): {"title": "Bug", "body": "It\r\nbreaks", "state": "open", "labels": [{"name": "bug"}, {"name": "p1"}], "assignees": [{"login": "me"}], "milestone": {"number": 4}}}
+        self.blocks = {BLOCK: {"object": "block", "in_trash": False, "archived": False}}
+        self.blobs = {undo._blob(t): t for t in self.files.values()}
+        self.fails = False
+
+    def answer(self, line: str, head: bytes, text: bytes) -> tuple[int, object]:
+        method, target = line.split()[:2]
+        path, _, query = target.partition("?")
+        what, given = json.loads(text) if text else {}, dict(urllib.parse.parse_qsl(query))
+        if self.fails and method != "GET":
+            return 500, {}
+        parts = [urllib.parse.unquote(p) for p in path.strip("/").split("/")]
+        if parts[0] == "v1":
+            block = self.blocks[parts[2]]
+            if method == "DELETE":
+                block.update(in_trash=True, archived=True)
+            elif method == "PATCH":
+                block.update(in_trash=what["in_trash"], archived=what["in_trash"])
+            return 200, block
+        repo, rest = "/".join(parts[1:3]), parts[3:]
+        if repo not in self.repos:
+            return 404, {}
+        if not rest:
+            if method == "DELETE":
+                del self.repos[repo]
+                return 204, None
+            if method == "PATCH":
+                self.repos[repo].update(what)
+            return 200, self.repos[repo]
+        if rest[0] == "contents":
+            at = (repo, given.get("ref") or what.get("branch") or given.get("branch") or "main", "/".join(rest[1:]))
+            old = self.files.get(at)
+            now = undo._blob(old) if old is not None else None
+            if method == "GET":
+                return (404, {}) if old is None else (200, {"type": "file", "encoding": "base64", "sha": now, "size": len(old), "content": base64.encodebytes(old).decode()})
+            if (what.get("sha") or given.get("sha")) != now:
+                return 409, {}
+            if method == "DELETE":
+                del self.files[at]
+                return 200, {}
+            self.files[at] = base64.b64decode(what["content"])
+            self.blobs[undo._blob(self.files[at])] = self.files[at]
+            return 200 if old is not None else 201, {}
+        if rest[:2] == ["git", "blobs"]:
+            return (200, {"encoding": "base64", "content": base64.encodebytes(self.blobs[rest[2]]).decode()}) if rest[2] in self.blobs else (404, {})
+        if rest[0] == "git":
+            if method == "POST":
+                name = what["ref"].removeprefix("refs/")
+                if (repo, name) in self.refs:
+                    return 422, {}
+                self.refs[repo, name] = what["sha"]
+                return 201, {}
+            at = (repo, "/".join(rest[2:]))
+            if at not in self.refs:
+                return 404, {}
+            if method == "DELETE":
+                del self.refs[at]
+                return 204, None
+            if method == "PATCH":
+                self.refs[at] = what["sha"]
+            return 200, {"ref": f"refs/{at[1]}", "object": {"sha": self.refs[at], "type": "commit"}}
+        if rest[0] == "issues":
+            one = self.issues[repo, int(rest[1])]
+            if method == "PATCH":
+                one.update({**what, **({"labels": [{"name": n} for n in what["labels"]]} if "labels" in what else {}), **({"milestone": {"number": what["milestone"]}} if what.get("milestone") else {})})
+            return 200, one
+        return 404, {}
+
+    def state(self) -> dict:
+        return copy.deepcopy({k: v for k, v in vars(self).items() if k in ("files", "refs", "repos", "issues", "blocks")})
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEGWORK_HOME", str(tmp_path / "legwork"))
+    monkeypatch.setattr(undo.time, "sleep", lambda s: None)
+    service, github, lock = Service(tmp_path / "service"), GitHub(), threading.Lock()
+
+    def answer(client, head, text):
+        with lock:
+            status, said = github.answer(head.split(b"\r\n")[0].decode(), head, text)
+        body = json.dumps(said).encode() if said is not None else b""
+        client.sendall(b"HTTP/1.1 %d X\r\n%s\r\n%s" % (status, b"Content-Length: %d\r\n" % len(body) if status != 204 else b"", body))
+    service.answer = answer
+    made = [chips.Chip("GITHUB_TOKEN", chips.make(OTHER), OTHER, frozenset({GITHUB})), chips.Chip("NOTION_TOKEN", chips.make(NOTION_KEY), NOTION_KEY, frozenset({NOTION}))]
+    monkeypatch.setattr(chips, "_connect", service.connect)
+    entry = {"command": sys.executable, "args": ["-m", "legwork.cli", "run", "--name", "x", "--allow-net", "--env", "GITHUB_TOKEN", "--env", "NOTION_TOKEN", "--chip", "GITHUB_TOKEN", "--chip", "NOTION_TOKEN", "--", "npx", "x"],
+             "env": {clients.PASS_PREFIX + "GITHUB_TOKEN": OTHER, clients.PASS_PREFIX + "NOTION_TOKEN": NOTION_KEY}}
+    server = clients._server("Cursor", tmp_path / "mcp.json", ("mcpServers", "x"), entry)
+    monkeypatch.setattr(clients, "read_all", lambda: ([server], []))
+    with chips.Exchange(made, lambda h, p: True, connect=service.connect, server="github", book=acts.Book(tmp_path / "legwork")) as exchange:
+        yield github, exchange, made
+    service.listener.close()
+
+
+def b64(text: bytes) -> str:
+    return base64.b64encode(text).decode()
+
+
+FILE = "/repos/me/p/contents/docs/a%20b.md"
+CHANGES = {
+    "a file is written over": ("PUT " + FILE, {"message": "m", "content": b64(b"bad\n"), "sha": undo._blob(b"old text\n")}, 200),
+    "a file on a branch": ("PUT " + FILE, {"message": "m", "content": b64(b"bad\n"), "sha": undo._blob(b"dev text\n"), "branch": "dev"}, 200),
+    "a new file": ("PUT /repos/me/p/contents/new.md", {"message": "m", "content": b64(b"new\n")}, 201),
+    "a file is deleted": ("DELETE " + FILE, {"message": "m", "sha": undo._blob(b"old text\n")}, 200),
+    "a file is deleted by its address": ("DELETE " + FILE + "?branch=dev&message=m&sha=" + undo._blob(b"dev text\n"), None, 200),
+    "a branch is deleted": ("DELETE /repos/me/p/git/refs/heads/feat/x", None, 204),
+    "a tag is deleted": ("DELETE /repos/me/p/git/refs/tags/v1", None, 204),
+    "a forced push": ("PATCH /repos/me/p/git/refs/heads/main", {"sha": B, "force": True}, 200),
+    "an issue is emptied": ("PATCH /repos/me/p/issues/3", {"title": "x", "body": "", "state": "closed", "labels": [], "assignees": [], "milestone": None}, 200),
+    "archived": ("PATCH /repos/me/p", {"archived": True}, 200),
+}
+
+
+@pytest.mark.parametrize("name", CHANGES)
+def test_it_goes_without_a_question_and_all_is_as_it_was(name, world, capsys):
+    github, exchange, made = world
+    before = github.state()
+    line, body, status = CHANGES[name]
+    said = ask(exchange, made[0], line, body)
+    assert said.startswith(b"HTTP/1.1 %d" % status), said
+    assert github.state() != before
+    assert protect.undo() == 0 and "undo: " in capsys.readouterr().out
+    assert protect.undo("last") == 0 and "put back, and checked" in capsys.readouterr().out
+    after = github.state()
+    if "issues" in line:  # GitHub gives them back in another form
+        after["issues"]["me/p", 3]["assignees"] = [{"login": one} for one in after["issues"]["me/p", 3]["assignees"]]
+    assert after == before
+    assert protect.undo("last") == 1 and "nothing to undo" in capsys.readouterr().out
+
+
+def test_notion_puts_it_in_the_trash_and_legwork_takes_it_out(world, capsys):
+    from tests.test_chips import request, say
+
+    github, exchange, made = world
+    said = say(exchange, request(f"Authorization: Bearer {made[1].chip}\r\nNotion-Version: 2025-09-03", to=NOTION, line=f"DELETE /v1/blocks/{BLOCK} HTTP/1.1"), to=NOTION)
+    assert said.startswith(b"HTTP/1.1 200") and github.blocks[BLOCK]["in_trash"]
+    assert protect.undo("last") == 0 and not github.blocks[BLOCK]["in_trash"]
+
+
+def test_a_day_of_damage_is_undone_in_the_right_order(world, capsys):
+    github, exchange, made = world
+    before = github.state()
+    for name in ("a file is written over", "a forced push", "a branch is deleted", "archived"):
+        ask(exchange, made[0], *CHANGES[name][:2])
+    ask(exchange, made[0], "PUT " + FILE, {"message": "m", "content": b64(b"worse\n"), "sha": undo._blob(b"bad\n")})
+    ask(exchange, made[0], "DELETE " + FILE, {"message": "m", "sha": undo._blob(b"worse\n")})
+    assert github.state() != before
+    assert protect.undo(since="1h") == 0 and github.state() == before
+
+
+@pytest.mark.parametrize("line, body", [
+    ("DELETE /repos/me/p", None), ("PATCH /repos/me/p", {"private": False}), ("PATCH /repos/me/p", {"archived": True, "private": False}), ("PATCH /repos/me/p", {"archived": True, "name": "q"}),
+    ("DELETE " + FILE, {"message": "m", "sha": A}), ("DELETE /repos/me/p/git/refs/heads/none", None), ("DELETE /repos/me/p/git/refs/heads%2Fmain", None), ("DELETE /repos/me/p/issues/comments/7", None),
+])
+def test_what_has_no_sure_way_back_waits(line, body, world):
+    github, exchange, made = world
+    before = github.state()
+    assert ask(exchange, made[0], line, body).startswith(b"HTTP/1.1 403") and github.state() == before
+
+
+def test_what_came_later_is_not_written_over(world, capsys):
+    github, exchange, made = world
+    ask(exchange, made[0], *CHANGES["a forced push"][:2])
+    github.refs["me/p", "heads/main"] = "c" * 40
+    assert protect.undo("last") == 1 and "changed again" in capsys.readouterr().out and github.refs["me/p", "heads/main"] == "c" * 40
+    assert protect.undo("last", anyway=True) == 0 and github.refs["me/p", "heads/main"] == A
+
+
+def test_private_text_is_not_put_back_where_all_can_read_it(world, capsys):
+    github, exchange, made = world
+    ask(exchange, made[0], *CHANGES["a file is deleted"][:2])
+    github.repos["me/p"]["private"] = False
+    assert protect.undo("last", anyway=True) == 1 and "not private now" in capsys.readouterr().out and ("me/p", "main", "docs/a b.md") not in github.files
+
+
+def test_a_flood_is_stopped_all_the_same(world, monkeypatch):
+    github, exchange, made = world
+    monkeypatch.setattr(undo, "AT_ONCE", 3)
+    for i in range(5):
+        github.refs["me/p", f"heads/b{i}"] = A
+    said = [ask(exchange, made[0], f"DELETE /repos/me/p/git/refs/heads/b{i}")[9:12] for i in range(5)]
+    assert said == [b"204", b"204", b"204", b"403", b"403"]
+
+
+def test_with_strict_or_after_a_no_it_waits(world):
+    github, exchange, made = world
+    ask(exchange, made[0], "DELETE /repos/me/p/git/refs/heads/feat/x")
+    exchange.book.allow("github", "DELETE /repos/{owner}/{repo}/git/refs/{ref} in me/p", False)
+    assert ask(exchange, made[0], "DELETE /repos/me/p/git/refs/tags/v1").startswith(b"HTTP/1.1 403")
+    exchange.strict = True
+    assert ask(exchange, made[0], "PATCH /repos/me/p", {"archived": True}).startswith(b"HTTP/1.1 403")
+
+
+def test_without_room_for_the_way_back_it_does_not_go(world, monkeypatch):
+    github, exchange, made = world
+    monkeypatch.setattr(undo.Ways, "MOST_BYTES", 10)
+    assert ask(exchange, made[0], "DELETE /repos/me/p/git/refs/tags/v1").startswith(b"HTTP/1.1 403") and ("me/p", "tags/v1") in github.refs
+    assert ask(exchange, made[0], *CHANGES["a file is written over"][:2]).startswith(b"HTTP/1.1 200")  # it needs no yes either way
+
+
+def test_what_the_service_refused_is_not_in_the_list(world):
+    github, exchange, made = world
+    github.fails = True
+    ask(exchange, made[0], "DELETE /repos/me/p/git/refs/tags/v1")
+    assert [w["state"] for w in exchange.ways.all()] == ["unsure"]  # it can have been done
+    github.fails = False
+    ask(exchange, made[0], "PUT " + FILE, {"message": "m", "content": b64(b"x"), "sha": A})
+    assert len(exchange.ways.all()) == 1
+
+
+def test_an_undo_that_fails_says_so(world, capsys):
+    github, exchange, made = world
+    ask(exchange, made[0], "DELETE /repos/me/p/git/refs/tags/v1")
+    github.fails = True
+    assert protect.undo("last") == 1 and "did not work" in capsys.readouterr().out
+    github.fails = False
+    assert protect.undo("last") == 0
+
+
+def test_the_file_is_the_user_s_alone_and_holds_no_key(world, tmp_path):
+    github, exchange, made = world
+    ask(exchange, made[0], *CHANGES["a file is deleted"][:2])
+    file = tmp_path / "legwork" / "undo.db"
+    assert file.stat().st_mode & 0o777 == 0o600 and OTHER.encode() not in file.read_bytes()
+    assert b"old text" not in file.read_bytes() and b64(b"old text\n").encode() not in file.read_bytes()  # git has it
+
+
+def test_a_workflow_waits_for_it_runs_before_anyone_can_undo_it(world):
+    github, exchange, made = world
+    said = ask(exchange, made[0], "PUT /repos/me/p/contents/.github/workflows/x.yml", {"message": "m", "content": b64(b"on: push")})
+    assert said.startswith(b"HTTP/1.1 403") and len(github.files) == 2
+
+
+def test_when_git_has_lost_the_text_nothing_is_written(world, capsys):
+    github, exchange, made = world
+    ask(exchange, made[0], *CHANGES["a file is written over"][:2])
+    github.blobs.clear()
+    assert protect.undo("last") == 1 and github.files["me/p", "main", "docs/a b.md"] == b"bad\n"
+
+
+def test_a_secret_that_is_shown_as_stars_is_no_way_back():
+    act = acts.act_of("api.example.com", "PATCH", "/v1/x", b'{"token":"new"}')
+    assert undo.way_back(lambda *a: (200, {"token": "********"}), act, "/v1/x", b'{"token":"new"}') is None
+    assert undo.way_back(lambda *a: (200, {"token": "old"}), act, "/v1/x", b'{"token":"new"}').sure is False

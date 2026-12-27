@@ -3,6 +3,7 @@ is made up."""
 
 from __future__ import annotations
 
+import contextlib
 import base64
 import gzip
 import json
@@ -88,7 +89,8 @@ def say(exchange, data: bytes, to=API, secure=True) -> bytes:
         plain.sendall(f"CONNECT {to[0]}:{to[1]} HTTP/1.1\r\nHost: {to[0]}\r\n\r\n".encode())
         assert plain.recv(4096).startswith(b"HTTP/1.1 200")
         with ssl.create_default_context(cadata=exchange.authority.certificate).wrap_socket(plain, server_hostname=to[0]) as inner:
-            inner.sendall(data)
+            with contextlib.suppress(ssl.SSLError, ConnectionError):  # it can hang up before it has all
+                inner.sendall(data)
             return read_all(inner)
 
 
@@ -695,3 +697,11 @@ def test_a_chip_that_cannot_be_made_starts_nothing(chip, env, why, tmp_path, mon
     monkeypatch.setenv("X_KEY", "zz9f8e7d6c5b4a9f8e7d6c5b4a99")
     with pytest.raises(guard.GuardError, match=why):
         guard.serve(guard.Launch(["x"], "/usr/bin", ()), tmp_path / "w", guard.Grants(network=True, env=env), None, "s", [chip])
+
+
+def test_elevenlabs_takes_its_key_in_a_header_of_its_own():
+    """Found with its real server, on 2026-12-27: the chip arrived there."""
+    key = chips.Chip("ELEVENLABS_API_KEY", chips.make(KEY), KEY, frozenset({("api.elevenlabs.io", 443)}))
+    head = chips.Head("GET", "/v1/models", [("Host", "api.elevenlabs.io"), ("xi-api-key", key.chip)])
+    assert chips.swapped(head, [key], "api.elevenlabs.io", 443) == (chips.Head("GET", "/v1/models", [("Host", "api.elevenlabs.io"), ("xi-api-key", KEY)]), {"ELEVENLABS_API_KEY"})
+    assert chips.swapped(head, [key], "api.example.com", 443)[1] == set()

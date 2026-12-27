@@ -114,7 +114,7 @@ class Key:
 ISSUER = "Legwork, for one run"
 
 
-def certificate(key: Key, by: Key, host: str = "", days: int = 7) -> str:
+def certificate(key: Key, by: Key, host: str = "", days: int = 90) -> str:
     """For `host`, signed with `by`; or, without one, the one that signs."""
     import ipaddress
 
