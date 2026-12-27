@@ -270,7 +270,7 @@ def _tools_may(server: clients.Server) -> list[str]:
 
 # The first version without a known way out of the sandbox: see the table in
 # THREAT_MODEL.md, and move this with every release that closes one.
-SOUND_SINCE = "0.7.25"
+SOUND_SINCE = "0.7.26"
 
 
 def _old_version(server: clients.Server) -> str:
