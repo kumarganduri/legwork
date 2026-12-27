@@ -228,6 +228,9 @@ Each fix has a regression test that fails on the old code.
 | 2026-10-03 | security review | Linux install: open sockets through io_uring, past the Unix-socket filter | `test_filter_turns_io_uring_off` |
 | 2026-12-25 | our review | macOS: replace its own folder with a link to one of yours, and read and write that folder from its next start | `test_a_tool_cannot_leave_a_link_in_place_of_its_folder` |
 | 2026-12-26 | our review | not a sandboxed tool, but a folder: a file named `ensurepip.py` in the folder Legwork was started in ran **outside the sandbox** when it looked for a Python | `test_a_file_in_the_current_folder_is_not_run` |
+| 2026-12-27 | our review | macOS: read the environment of another program of yours that isn't Apple's own, with the API keys in it | `test_another_program_s_environment_cannot_be_read` |
+| 2026-12-27 | our review | macOS: read a line typed in an open terminal window | `test_a_line_typed_in_a_terminal_cannot_be_read` |
+| 2026-12-27 | our review | macOS: write the cache by which your own `git` and `make` find Apple's tools (closed without trying to use it) | `test_nothing_is_writable_in_the_user_temp_folder` |
 
 Found one? See [SECURITY.md](SECURITY.md). Escapes are credited in the
 release notes.

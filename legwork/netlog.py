@@ -29,6 +29,7 @@ import socketserver
 import threading
 import time
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -51,10 +52,14 @@ class HostStats:
 class _State:
     lock: threading.Lock = field(default_factory=threading.Lock)
     hosts: dict[tuple[str, int], HostStats] = field(default_factory=dict)
+    allowed: Callable[[str, int], bool] | None = None  # None: any public address
 
     def stats(self, host: str, port: int) -> HostStats:
         with self.lock:
             return self.hosts.setdefault((host.lower(), port), HostStats(host.lower(), port))
+
+
+NOT_ALLOWED = "not on the list"
 
 
 def public_address(host: str, port: int) -> str:
@@ -126,6 +131,8 @@ class _Handler(socketserver.BaseRequestHandler):
             port = int(port_text)
             if not 0 < port < 65536:
                 raise ValueError("bad port")
+            if self.server.state.allowed is not None and not self.server.state.allowed(host.lower(), port):
+                raise ValueError(NOT_ALLOWED)
             address = public_address(host, port)
             return socket.create_connection((address, port), timeout=CONNECT_TIMEOUT_SECONDS)
         except (ValueError, OSError) as exc:
@@ -191,9 +198,9 @@ class Recorder:
         recorder.hosts()
     """
 
-    def __init__(self) -> None:
+    def __init__(self, allowed: Callable[[str, int], bool] | None = None) -> None:
         self._server = _Server(("127.0.0.1", 0), _Handler)
-        self._server.state = _State()
+        self._server.state = _State(allowed=allowed)
         self.port = self._server.server_address[1]
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
