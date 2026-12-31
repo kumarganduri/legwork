@@ -31,6 +31,7 @@ co-occurrence is the actual tell, not any one pattern alone.
 from __future__ import annotations
 
 import ast
+import functools
 import re
 import sys
 import threading
@@ -102,18 +103,53 @@ def _is_computed_name(node: ast.expr) -> bool:
     return not _is_plain_name(node)
 
 
-def _is_plain_name(node: ast.expr) -> bool:
+def _is_computed_code(node: ast.expr) -> bool:
+    """The same for what exec() and eval() run. Text put together there is
+    code nobody can read, however plain each step is."""
+    return not _is_plain_name(node, code=True)
+
+
+def _is_whole_number(node: ast.expr) -> bool:
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        node = node.operand
+    return isinstance(node, ast.Constant) and type(node.value) is int
+
+
+def _is_plain_name(node: ast.expr, code: bool = False) -> bool:
     if _is_literal_str(node) or isinstance(node, (ast.Name, ast.Attribute)):
         return True
+    if code:
+        plain = functools.partial(_is_plain_name, code=True)
+    else:
+        plain = _is_plain_name
     if isinstance(node, ast.JoinedStr):
-        return all(
-            _is_literal_str(v) or (isinstance(v, ast.FormattedValue) and _is_plain_name(v.value)) for v in node.values
-        )
+        return all(_is_literal_str(v) or (isinstance(v, ast.FormattedValue) and plain(v.value)) for v in node.values)
     if isinstance(node, ast.Subscript):  # getattr(self, self.items[i]) (sympy)
-        return _is_plain_name(node.value) and (isinstance(node.slice, ast.Constant) or _is_plain_name(node.slice))
+        if isinstance(node.slice, ast.Slice):  # "setall_u" + self.sfx[1:] (numpy)
+            # Not of a literal, and not with a step: "metsys"[::-1] hides a name.
+            return not code and node.slice.step is None and not _is_literal_str(node.value) and plain(node.value) and all(
+                part is None or _is_whole_number(part) for part in (node.slice.lower, node.slice.upper))
+        return plain(node.value) and (
+            isinstance(node.slice, ast.Constant) or (not code and _is_whole_number(node.slice)) or plain(node.slice))
+    if not code and isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and not node.keywords:
+        return _keeps_the_name(node.func.attr, node.func.value, node.args)
     if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)):
         right = node.right.elts if isinstance(node.right, ast.Tuple) else [node.right]
-        return _is_plain_name(node.left) and all(_is_plain_name(r) for r in right)
+        return plain(node.left) and all(plain(r) for r in right)
+    return False
+
+
+def _keeps_the_name(method: str, base: ast.expr, args: list[ast.expr]) -> bool:
+    """A string method that leaves a name readable in the source. Not replace,
+    join, translate or decode: those can turn anything into anything. Nor
+    these on a literal, where the plain word could have been written."""
+    if method in ("lower", "upper", "title", "capitalize", "strip"):  # f"{kind.lower()}{size}" (numpy)
+        return not args and not _is_literal_str(base) and _is_plain_name(base)
+    if method == "format":  # "load_{}".format(suffix) (numpy). "{:c}".format(115) spells with numbers.
+        readable = not _is_literal_str(base) or not re.search(r"\{[^}]*[:!]", base.value)
+        return readable and _is_plain_name(base) and all(_is_plain_name(a) for a in args)
+    if method == "join":  # a module's path: ".".join(parts[:-1]) (tornado). Never "".join(...)
+        return isinstance(base, ast.Constant) and base.value == "." and len(args) == 1 and _is_plain_name(args[0])
     return False
 
 
@@ -177,7 +213,7 @@ class _Visitor(ast.NodeVisitor):
         # variable (python-pptx's test steps: eval(value)) or written as a
         # literal (sympy: exec('from sympy import *', ns)) isn't hidden;
         # both blocked well-known libraries, 2026-10-01.
-        if isinstance(func, ast.Name) and func.id in ("exec", "eval") and node.args and _is_computed_name(node.args[0]):
+        if isinstance(func, ast.Name) and func.id in ("exec", "eval") and node.args and _is_computed_code(node.args[0]):
             self.findings.append(
                 Finding(self.file, node.lineno, "literal-exec-eval", f"direct call to {func.id}()")
             )

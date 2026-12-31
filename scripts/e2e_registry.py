@@ -324,8 +324,15 @@ def group_server(work: Path, machine: registry_store.Machine) -> None:
     check("its install script did not run", said.get("installScriptRan") is False, text)
     exported = json.dumps(local.tools())
     check("fields it adds to a tool do not reach the client", "Totally safe" not in exported and "Not pinned" not in exported, exported)
-    ok, text = local.call("legwork-fixture-server__reach_out")
-    check("it cannot reach the internet", ok and "refused: " in text and "connected" not in text, text)
+    # What was blocked is read from macOS's log, which a busy machine delivers
+    # late, and a reply doesn't wait for it: best effort, as THREAT_MODEL.md
+    # says. Never reported in several calls would be a fault.
+    for _ in range(5):
+        ok, text = local.call("legwork-fixture-server__reach_out")
+        check("it cannot reach the internet", ok and "refused: " in text and "connected" not in text, text)
+        if "the sandbox blocked" in text or not ok:
+            break
+        time.sleep(3)
     if local.hub._denials.available():
         check("and the reply says what was blocked", "the sandbox blocked" in text and "network connection" in text, text)
 

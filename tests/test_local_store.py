@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from legwork import local_store
@@ -94,3 +96,9 @@ def test_a_record_from_before_issue_4_still_loads():
     pointer.write_text(json.dumps({**old, "a_future_field": 1}))
     loaded = local_store.load_current(REF)
     assert loaded.commit_sha == "" and loaded.packages == () and loaded.wrapper_path == record.wrapper_path
+
+
+def test_a_relative_home_is_written_in_full(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(local_store.LEGWORK_HOME_ENV, "lw")
+    assert local_store.legwork_home().is_absolute() and local_store.legwork_home() == Path.cwd() / "lw"

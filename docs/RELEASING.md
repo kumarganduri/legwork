@@ -61,5 +61,6 @@ their MCP config's `env`; builds then need a model key.
 
 **A sandbox escape in a released version.** Fix, release, yank the
 affected versions, and publish a GitHub security advisory naming the
-affected and fixed versions. Add it to the table in
+affected and fixed versions. Set `SOUND_SINCE` in `legwork/protect.py` to the
+fixed version in the same release: `legwork audit` warns about older ones. Add it to the table in
 [THREAT_MODEL.md](../THREAT_MODEL.md).

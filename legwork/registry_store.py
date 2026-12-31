@@ -232,12 +232,12 @@ _ADD_NODE = (
 _NODE_VERSION = re.compile(r"v?(\d{1,3}\.\d{1,3}\.\d{1,3})")
 
 
-def find_node() -> Runtime:
-    """The user's own Node. A version manager can put a small launcher on the
+def find_node(program: str = "") -> Runtime:
+    """The user's own Node: `program` if it is there, else the PATH's. A version manager can put a small launcher on the
     PATH, so the `node` found there is asked where the real program is. When
     that is under the home folder, which the sandbox hides, the sandbox is
     given read-only access to that installation's folder and nothing else."""
-    found = shutil.which("node")
+    found = program if program and os.access(program, os.X_OK) else shutil.which("node")
     if found is None:
         raise StoreError(NO_NODE, _ADD_NODE)
     # Asked outside the sandbox: it is the user's own program. From /, so no
@@ -255,6 +255,11 @@ def find_node() -> Runtime:
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, IndexError) as exc:
         last = str(getattr(exc, "stderr", "") or "").strip().splitlines()[-1:]
         raise StoreError(NODE_FAILED, clip(f"{found}: {last[0] if last else type(exc).__name__}")) from exc
+    return node_at(node, match[1])
+
+
+def node_at(node: Path, version: str) -> Runtime:
+    """The Node whose program is `node`, a real path. Starts nothing."""
     read_only: tuple[Path, ...] = ()
     if any(node.is_relative_to(d) for d in {Path.home().resolve(), *sandbox_runner._hidden_dirs()}):
         root = node.parent.parent
@@ -268,8 +273,8 @@ def find_node() -> Runtime:
             raise StoreError(NODE_HIDDEN, f"{root}; {_ADD_NODE}") from exc
     path = path_with(node.parent)
     if shutil.which("npm", path=path) is None:
-        raise StoreError(NO_NPM, f"Node {match[1]} is at {node}, without npm; install npm")
-    return Runtime(NPM, match[1], str(node), path, read_only)
+        raise StoreError(NO_NPM, f"Node {version} is at {node}, without npm; install npm".replace("  ", " "))
+    return Runtime(NPM, version, str(node), path, read_only)
 
 
 def find_python() -> Runtime:

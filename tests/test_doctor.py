@@ -19,7 +19,7 @@ def test_no_key_is_a_warning_and_secrets_never_appear(monkeypatch, tmp_path, cap
     for name in ("LEGWORK_LLM_ENDPOINT", "LEGWORK_LLM_API_KEY", "LEGWORK_LLM_MODEL"):
         monkeypatch.delenv(name, raising=False)
     code, out = _run(monkeypatch, tmp_path, capsys, [])
-    assert "! Model key" in out and "cached tools work" in out
+    assert "! Model key" in out and "cached tools, which need none, couldn't be reached" in out  # the cache is off in tests
     assert code == 0
 
     monkeypatch.setenv("LEGWORK_LLM_ENDPOINT", "https://api.example.com/v1")

@@ -59,6 +59,10 @@ jobs:
           node-version: 24
       - name: End to end (registry servers and tampering)
         run: uv run python scripts/e2e_registry.py
+      # Servers a person already has, moved into the sandbox and back, with
+      # the MCP project's own packages from npm and PyPI.
+      - name: End to end (audit and protect)
+        run: uv run python scripts/e2e_protect.py
       - name: legwork doctor
         run: uv run legwork doctor
 

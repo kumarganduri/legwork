@@ -55,8 +55,17 @@ class BuildRecord:
     install_hosts_complete: bool = False  # strict mode: the install could reach nothing else
 
 
+def command_name() -> str:
+    """Legwork as this user starts it, for messages that name a command: with
+    uvx there is no `legwork`, and `uvx legwork` is another package."""
+    from legwork import cli
+
+    return f"uvx {cli.DIST_NAME}" if cli._in_uvx_env() else "legwork"
+
+
 def legwork_home() -> Path:
-    return Path(os.environ.get(LEGWORK_HOME_ENV) or Path.home() / ".legwork")
+    # In full: a tool starts in its own folder, where a relative path is another one.
+    return Path(os.environ.get(LEGWORK_HOME_ENV) or Path.home() / ".legwork").absolute()
 
 
 def _wrapper_root(ref: RepoRef) -> Path:
@@ -106,7 +115,7 @@ def save_current(
 def load_current(ref: RepoRef) -> BuildRecord:
     pointer = _wrapper_root(ref) / "current.json"
     if not pointer.exists():
-        raise NoBuildError(f"No wrapper has been built for {ref.slug} yet — run `legwork {ref.slug}` first.")
+        raise NoBuildError(f"No wrapper has been built for {ref.slug} yet — run `{command_name()} {ref.slug}` first.")
     data = json.loads(pointer.read_text())
     known = {f.name for f in fields(BuildRecord)}
     record = BuildRecord(**{k: (tuple(v) if k in ("packages", "install_hosts") else v) for k, v in data.items() if k in known})
@@ -114,7 +123,7 @@ def load_current(ref: RepoRef) -> BuildRecord:
     if missing:
         raise NoBuildError(
             f"The saved wrapper for {ref.slug} is incomplete (missing {', '.join(missing)}) — "
-            f"rebuild it with `legwork {ref.slug}`."
+            f"rebuild it with `{command_name()} {ref.slug}`."
         )
     return record
 

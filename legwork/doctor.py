@@ -74,7 +74,8 @@ def run() -> int:
         if "can be read by other users" in text:
             add(FAIL, "Model key", text)
         else:
-            add(WARN, "Model key", f"none: the {len(_index_or_empty(cache_reader))} cached tools work; other repos need {llm_client.env_file_path()} (see the README)")
+            add(WARN, "Model key", (f"none: the {len(tools)} cached tools work" if (tools := _index_or_empty(cache_reader)) else "none, and the cached tools, which need none, couldn't be reached")
+                + f"; other repos need {llm_client.env_file_path()} (see the README)")
     add(OK if llm_client.github_token() else WARN, "GitHub token",
         "set" if llm_client.github_token() else "not set: 10 GitHub searches a minute (each find uses 2-3); add GITHUB_TOKEN to ~/.legwork.env for 30")
 
