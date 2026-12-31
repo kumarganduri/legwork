@@ -24,11 +24,12 @@ There is nothing to set up. Claude Code writes down its work on your computer, a
 
 - **It is no summary by an AI.** Commits, files, tests and pull requests are read from what the commands answered. If your AI says "all tests pass" and the last run had three failures, it says three.
 - **It never leaves your computer**, and Legwork keeps no copy.
-- Keys that you typed into a message aren't shown.
+- Keys in the usual forms that you typed into a message are blanked out. A password that looks like any other word isn't known as one.
 
 ## What it can't do
 
 - It knows Claude Code, in the terminal and in the desktop app, and no other AI app yet. Sessions in the cloud aren't on your computer.
+- Tests are counted for the usual programs, such as pytest, jest, vitest, cargo and go, when one is run by its name. A script of your own that prints its own words isn't counted.
 - What a helper of your AI did by itself isn't counted.
 - Files that a command changed are known only where Claude Code noted them.
 - One that worked last more than 15 minutes ago, and didn't finish, is called stopped. A long command can look like that.

@@ -66,7 +66,8 @@ def test_what_waits_and_what_was_done(record, capsys):
 
 @pytest.mark.parametrize("words, asks", [
     ("Done.", ""), ("Is it good? I think so.\n\nIt is.\n\nAll done.", ""), ("Which one do you want: v1.2 or the new one?", "Which one do you want: v1.2 or the new one?"),
-    ("Shall I push it?\n\nIt takes a minute.", "Shall I push it?"), ("See `a?b` in the file.", ""),
+    ("Shall I push it?\n\nIt takes a minute.", "Shall I push it?"), ("See `a?b` in the file.", ""), ('It asked "why?" and I fixed it.', ""), ("x = a ? b : c", ""), ('Do you mean "all of them?"', 'Do you mean "all of them?'),
+    ("See https://x.y/?a=b for it.", ""),
 ])
 def test_a_question_at_the_end_is_one(words, asks):
     assert back.question(words) == asks
@@ -126,3 +127,43 @@ def test_odd_lines_and_no_record_at_all(record, capsys):
     record.file.unlink()
     assert back.back() == 0 and "no record" in capsys.readouterr().out
     assert back.back(since="soon") == 2
+
+
+@pytest.mark.parametrize("command, out, shown, not_shown", [
+    ("pytest -q", "43 passed, 2 errors in 1s", "✗ 2 failed, 43 passed", "✓"), ("cd app && uv run pytest -q | tail -3", "===== 7 passed, 1 skipped in 0.31s =====", "✓ 7 passed", "✗"),
+    ("npx jest", "Test Suites: 1 failed, 2 passed, 3 total\nTests:       1 failed, 9 passed, 10 total", "✗ 1 failed, 9 passed", "11 passed"), ("cargo test", "test result: ok. 5 passed; 0 failed; 0 ignored", "✓ 5 passed", "✗"),
+    ("cat tests/README.md", "99 passed in 1s", "You said", "Tests:"), ("pytest -q", "A good run says 99 passed", "You said", "Tests:"),
+    ("cat docs/git-guide.md", "[main abc1234] All reviewed and approved", "You said", "Commits:"), ("git commit --help; git log --oneline", "abc1234 Another's commit", "You said", "Commits:"),
+    ("git -C /p commit -m x && cat a", "[main abc1234] mine\n[main abc9999] not mine", "abc1234 mine", "abc9999"),
+    ("gh pr create", "a pull request already exists: https://github.com/x/y/pull/1", "You said", "Opened:"),
+])
+def test_only_what_was_really_run_is_told(command, out, shown, not_shown, record, capsys):
+    """A stranger's file can hold the words of any program (the third review)."""
+    record.you("do it")
+    record.ran(command, out)
+    record.ai("Done.")
+    back.back()
+    said = capsys.readouterr().out
+    assert shown in said and not_shown not in said, said
+
+
+def test_a_run_that_breaks_takes_the_place_of_one_that_passed(record, capsys):
+    record.you("do it")
+    record.ran("pytest -q", "43 passed in 1s")
+    record.ran("pytest -q", "ERROR tests/test_a.py\n1 error in 0.1s")
+    record.ai("Done.")
+    back.back()
+    assert "43" not in capsys.readouterr().out
+
+
+def test_no_record_ends_the_list_or_takes_long(record, capsys):
+    record.you("\ud800 hi")
+    for odd in ({"filePath": "a", "structuredPatch": [{"lines": 5}]}, {"bashEditDiff": {"files": None}}, {"filePath": "a", "structuredPatch": [{"lines": None}]}):
+        record.add("user", [{"type": "tool_result", "tool_use_id": ["z"]}], toolUseResult=odd)
+    record.you("<system-reminder " * 40_000)
+    record.ai("a." * 40_000 + " x")
+    record.ai("The password is hunter2 and AKIA" + "ABCDEFGH12345678, ok?")
+    began = time.monotonic()
+    assert back.back() == 0 and time.monotonic() - began < 2
+    said = capsys.readouterr().out
+    assert "WAITS" in said and "hunter2" not in said and "AKIA" not in said

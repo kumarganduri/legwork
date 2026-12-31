@@ -40,7 +40,7 @@ class Turn:
     commits: list[str] = field(default_factory=list)
     pushed: list[str] = field(default_factory=list)
     links: list[str] = field(default_factory=list)
-    tests: tuple[int, int] | None = None  # passed, failed, when they last ran
+    tests: tuple[int, int] | None = None  # passed, failed or broken, when they last ran
     failed: int = 0  # commands
 
 
@@ -50,8 +50,21 @@ class Session:
     turns: list[Turn]
 
 
-_NOT_YOU = re.compile(r"<system-reminder.*?</system-reminder[^>]*>|<task-notification>.*?</task-notification>|\[Request interrupted[^\]]*\]", re.DOTALL)
+_NOT_YOU = (("<system-reminder", "</system-reminder"), ("<task-notification>", "</task-notification>"), ("[Request interrupted", "]"))
 _ALSO_NOT = ("<", "[SYSTEM", "Tool loaded", "This session is being continued", "Another Claude session", "Caveat:")
+
+
+def _yours(text: str) -> str:
+    """Without what a machine put into it."""
+    for start, end in _NOT_YOU:
+        kept, at = [], 0
+        while (here := text.find(start, at)) >= 0 and (there := text.find(end, here)) >= 0:
+            kept.append(text[at:here])
+            at = there + len(end)
+            if start.startswith("<system") and (last := text.find(">", at)) >= 0:
+                at = last + 1
+        text = "".join(kept) + text[at:]
+    return text.strip()
 
 
 def _records() -> Path:
@@ -82,14 +95,14 @@ def read(file: Path) -> Session:
                 parts = [{"type": "text", "text": parts}] if isinstance(parts, str) else [p for p in parts if isinstance(p, dict)]
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue
-            words = "\n".join(str(p.get("text", "")) for p in parts if p.get("type") == "text").strip()
+            words = _sound("\n".join(str(p.get("text", "")) for p in parts if p.get("type") == "text")).strip()
             if kind == "user":
-                words = _NOT_YOU.sub("", words).strip()
+                words = _yours(words)
                 if words and not one.get("isMeta") and not one.get("isCompactSummary") and not words.startswith(_ALSO_NOT):
                     turns.append(Turn(at, words))
                 for p in parts:
                     if p.get("type") == "tool_result" and turns:
-                        _done(turns[-1], commands.pop(p.get("tool_use_id"), ""), one.get("toolUseResult"), bool(p.get("is_error")))
+                        _done(turns[-1], commands.pop(str(p.get("tool_use_id")), ""), one.get("toolUseResult"), bool(p.get("is_error")))
             elif turns:
                 turn = turns[-1]
                 turn.ended = at
@@ -99,8 +112,29 @@ def read(file: Path) -> Session:
                     if p.get("type") == "tool_use":
                         turn.works = True
                         what = p.get("input")
-                        commands[p.get("id")] = str(what.get("command", "")) if isinstance(what, dict) else ""
+                        commands[str(p.get("id"))] = str(what.get("command", "")) if isinstance(what, dict) else ""
     return Session(folder, turns)
+
+
+def _sound(text: str) -> str:
+    """Half a letter, which JSON can hold, can't be printed."""
+    return text.encode("utf-8", "replace").decode()
+
+
+# What was run, and not what is only spoken of: `cat docs/git-guide.md` can
+# show the words of a commit that nobody made. So a command counts by what
+# stands at its beginning.
+_BEFORE = r"(?:[A-Za-z_]\w*=\S*\s+|(?:uv|poetry|pipenv|hatch|bundle) (?:run|exec)\s+(?:-\S+\s+)*|(?:npx|bunx|pnpm|yarn|time|sudo)\s+(?:-\S+\s+)*|(?:exec|dlx)\s+|python[\d.]*\s+-m\s+)*"
+_TESTS = re.compile(_BEFORE + r"(?:\S*/)?(?:(?:pytest|jest|vitest|mocha|tox|nox|rspec|phpunit|unittest)\b|(?:npm|pnpm|yarn|bun|deno|cargo|go|make|just|swift|dotnet|mix)\s+(?:run\s+)?\S*test|test:?\w*\b|\S*test\S*\.sh\b)|(?:ba|z)?sh\s+\S*test\S*\.sh\b")
+_GIT = re.compile(_BEFORE + r"git\s+(?:-[cC]\s+(?:'[^']*'|\"[^\"]*\"|\S+)\s+|-\S+\s+)*([a-z-]+)")
+_GH = re.compile(_BEFORE + r"gh\s+(?:pr|issue|release)\s+create\b")
+# The line in which a test program counts, and not any line with a number.
+_COUNTS = re.compile(r"[=\s]*(?:\d+ (?:passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?|rerun|subtests passed)(?:, |(?= in |[=\s]*$)))+(?: ?in [\d.]+s?.*)?[=\s]*|\s*Tests:?\s+(?:\d+ \w+(?:, | \| )?)+(?:\(\d+\))?\s*|test result: \w+\. .*")
+
+
+def _parts(command: str) -> list[str]:
+    """The commands in a line of them."""
+    return [part.strip(" \t(){") for part in re.split(r"&&|\|\|?|[;\n&]", command)]
 
 
 def _done(turn: Turn, command: str, result: object, failed: bool) -> None:
@@ -111,25 +145,34 @@ def _done(turn: Turn, command: str, result: object, failed: bool) -> None:
         new = result.get("type") == "create" and isinstance(result.get("content"), str)
         _count(turn, result["filePath"], result["structuredPatch"], result["content"].count("\n") if new else 0)
     edits = result.get("bashEditDiff")
-    for one in edits.get("files", []) if isinstance(edits, dict) else []:
+    edited = edits.get("files") if isinstance(edits, dict) else None
+    for one in edited if isinstance(edited, list) else []:
         if isinstance(one, dict) and isinstance(one.get("filePath"), str):
-            _count(turn, one["filePath"], one.get("hunks") or [], 0)
-    out = f"{result.get('stdout') or ''}\n{result.get('stderr') or ''}"
-    if "git" in command:
-        turn.commits += [f"{m[1]} {m[2]}" for m in re.finditer(r"^\[[^\]\n]* ([0-9a-f]{7,12})\] (.+)$", out, re.MULTILINE)]
-        if "commit" in command and not turn.commits:  # a quiet one, named by `git log --oneline`
-            turn.commits += [f"{m[1]} {m[2]}" for m in re.finditer(r"^([0-9a-f]{7,12}) (.+)$", out, re.MULTILINE)][:1]
-        if "push" in command:
-            turn.pushed += [m[1] for m in re.finditer(r"^\s*[*+ ]?\s*(?:\[new \w+\]|[0-9a-f]+\.{2,3}[0-9a-f]+)\s+\S+ -> (\S+)", out, re.MULTILINE)]
-    if re.search(r"\bgh (?:pr|issue|release) create\b", command):
-        turn.links += re.findall(r"https://github\.com/\S+/(?:pull|issues|releases)/\S+", out)[:1]
-    counted = re.findall(r"(\d+) (passed|failed)\b", out)
-    if counted and re.search(r"test|full\.sh|vitest|jest", command):
-        turn.tests = (sum(int(n) for n, k in counted if k == "passed"), sum(int(n) for n, k in counted if k == "failed"))
+            _count(turn, one["filePath"], one.get("hunks"), 0)
+    out = _sound(f"{result.get('stdout') or ''}\n{result.get('stderr') or ''}")
+    parts = _parts(command)
+    git = [match[1] for part in parts if (match := _GIT.match(part))]
+    if times := git.count("commit"):
+        # In git's own words, and no more of them than there were commits.
+        made = [f"{m[1]} {m[2]}" for m in re.finditer(r"^\[[^\]\n]* ([0-9a-f]{7,12})\] (.+)$", out, re.MULTILINE)][:times]
+        if not made and not failed and "log" in git and any(re.search(r"\bcommit\b.*\s(?:-[a-z]*q|--quiet)", part) for part in parts):  # a quiet one, named by `git log --oneline`
+            made = [f"{m[1]} {m[2]}" for m in re.finditer(r"^([0-9a-f]{7,12}) (.+)$", out, re.MULTILINE)][:1]
+        turn.commits += made
+    if "push" in git:
+        turn.pushed += [m[1] for m in re.finditer(r"^\s*[*+ ]?\s*(?:\[new \w+\]|[0-9a-f]+\.{2,3}[0-9a-f]+)\s+\S+ -> (\S+)", out, re.MULTILINE)]
+    if not failed and any(map(_GH.match, parts)):
+        # It prints the address alone in a line. In an error it stands in one.
+        turn.links += re.findall(r"^https://github\.com/\S+/(?:pull|issues|releases)/\S+$", out, re.MULTILINE)[:1]
+    if any(map(_TESTS.match, parts)):
+        counted = [pair for line in out.splitlines() if len(line) < 400 and _COUNTS.fullmatch(line) for pair in re.findall(r"(\d+) (passed|failed|errors?)\b", line)]
+        if counted:
+            turn.tests = (sum(int(n) for n, k in counted if k == "passed"), sum(int(n) for n, k in counted if k != "passed"))
+        elif failed:
+            turn.tests = None  # it ran again and said nothing that counts: the last number is no longer true
 
 
-def _count(turn: Turn, path: str, hunks: list, new: int) -> None:
-    lines = [str(line) for h in hunks if isinstance(h, dict) for line in h.get("lines") or []]
+def _count(turn: Turn, path: str, hunks: object, new: int) -> None:
+    lines = [str(line) for h in (hunks if isinstance(hunks, list) else []) if isinstance(h, dict) and isinstance(h.get("lines"), list) for line in h["lines"]]
     have = turn.files.setdefault(path, [0, 0])
     have[0] += new + sum(line.startswith("+") for line in lines)
     have[1] += sum(line.startswith("-") for line in lines)
@@ -145,8 +188,11 @@ def question(words: str) -> str:
     """What it asks at the end, or ""."""
     last = [p.strip() for p in re.split(r"\n\s*\n", words) if p.strip()][-2:]
     for part in reversed(last):
-        if found := re.findall(r"""[^.!?\n]*(?:[.!?][^\s"')][^.!?\n]*)*\?(?=[\s"')]|$)""", _plain(part)):
-            return " ".join(" ".join(found[-2:]).split())
+        # A new sentence begins with no small letter: `a ? b : c` is none, nor
+        # is what was asked in the middle of another.
+        said = re.split(r"""(?<=[.!?])["')]*(?=\s+[^a-z\s]|\s*$)|\n""", _plain(part[-4000:]))
+        if found := [one for one in said if one and one.endswith("?")]:
+            return " ".join(" ".join(found[-2:]).split()).lstrip("\"') ")
     return ""
 
 
@@ -164,11 +210,15 @@ def _ago(at: float, now: float) -> str:
 
 
 def _short(text: str, most: int) -> str:
-    """One line of it, and no key in it."""
+    """One line of it, and no key in it that has one of the known forms."""
     from legwork.chips import _HOLDS_ONE
 
     text = _HOLDS_ONE.sub("(a key)", " ".join(text.split()))
+    text = _MORE_KEYS.sub("(a key)", text)
     return _shown(text if len(text) <= most else text[: most - 1].rstrip() + "…", most)
+
+
+_MORE_KEYS = re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*|(?<=://)[^/\s:@]*:[^/\s@]+(?=@)|(?i:(?<=password is )|(?<=password: )|(?<=password=))\S+")
 
 
 def summed(turns: list[Turn]) -> dict:
