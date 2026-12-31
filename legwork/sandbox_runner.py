@@ -99,6 +99,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NoReturn
 
+from legwork import denials
+
 # AI repos often pull PyTorch: 5.3 GB on Linux (CUDA build). That took 66s
 # on a GitHub runner's network and would take minutes on a home connection
 # (measured 2026-09-26), so installs get 15 minutes.
@@ -597,7 +599,10 @@ def _generate_profile(
     local_network: bool = False,
     proxy_port: int | None = None,
     proxy_only: bool = False,
+    mark: str | None = None,
 ) -> MacProfile:
+    """`mark` is written by the kernel on the line of everything this sandbox
+    refuses by default, so that denials.py can tell whose line it is."""
     real_workdir = str(workdir.resolve())
     home = str(Path.home().resolve())
     params = {"HOME_DIR": home, "WORKDIR": real_workdir}
@@ -609,7 +614,7 @@ def _generate_profile(
 
     lines = [
         "(version 1)",
-        "(deny default)",
+        f'(deny default (with message "{mark}"))' if mark and denials.is_mark(mark) else "(deny default)",
         "(allow process-fork)",
         "(allow process-exec)",
         "(allow sysctl-read)",
@@ -1021,7 +1026,7 @@ def start_behind_proxy(command: list[str], workdir: Path, port: int, extra_env: 
     _refuse_link(workdir)
     profile = None
     if platform.system() == "Darwin":
-        profile = _generate_profile(workdir, allow_network=True, extra_writable=allow_write, read_only=allow_read, proxy_port=port, proxy_only=True)
+        profile = _generate_profile(workdir, allow_network=True, extra_writable=allow_write, read_only=allow_read, proxy_port=port, proxy_only=True, mark=os.environ.pop(denials.MARK_ENV, None))
     with contextlib.ExitStack() as stack:
         seccomp_fd = None
         program = no_unix_sockets_filter() if platform.system() == "Linux" else None
@@ -1068,7 +1073,7 @@ def exec_serve(
     profile = None
     if platform.system() == "Darwin":  # inline: no file in the writable workdir to tamper with
         profile = _generate_profile(workdir, allow_network=allow_network, extra_writable=allow_write,
-                                    read_only=allow_read, local_network=True)
+                                    read_only=allow_read, local_network=True, mark=os.environ.pop(denials.MARK_ENV, None))
     seccomp_fd = None
     if platform.system() == "Linux" and allow_network:
         program = no_unix_sockets_filter()

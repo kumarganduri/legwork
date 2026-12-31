@@ -8,6 +8,7 @@ The kernel logs each sandbox denial live, e.g.
 It doesn't keep them for `log show` later, and it hides network destinations
 (only the port is shown). So the hub runs one `log stream` while it serves
 tools, keeps only denials from each tool's own processes (found through the
+mark each tool's sandbox puts on its lines, or else through the
 parent-process chain), and drops the noise every sandboxed program makes
 (a debugging device, shared-memory and preference lookups). What's left, a
 network attempt, a read or write outside what the tool may touch, a signal
@@ -15,9 +16,12 @@ to another process, goes into the reply and the tool's record.
 
 A denial's line arrives after the process that was denied may have exited
 (a blocked `curl` is gone about 10 ms later), so while a call is in flight
-the watcher notes each tool's child processes as they come and go. It's
-still best effort: a child that lives less than a few milliseconds can be
-missed. Linux has no such log: SeccompWatcher below records network
+the watcher notes each tool's child processes as they come and go. A child
+that lived less than a few milliseconds was missed that way, and a slow
+machine made it worse (the 0.8.0 release run, 2026-12-31). So each sandbox
+also has a mark of its own, which the kernel writes on the lines of
+everything inside it: a marked line needs no process to be found alive.
+Linux has no such log: SeccompWatcher below records network
 attempts there instead (seccomp_notify.py).
 """
 
@@ -30,6 +34,7 @@ import os
 import platform
 import pty
 import re
+import secrets
 import subprocess
 import threading
 import time
@@ -43,6 +48,20 @@ _PREDICATE = 'process == "kernel" AND (eventMessage BEGINSWITH "Sandbox: " OR ev
 _NOISE_WRITES = ("/dev/dtracehelper", "/dev/tty", "/dev/null")
 _NOISE_READ_PARTS = ("/.CFUserTextEncoding", "/Library/Preferences/")
 RECORD_ENV = "LEGWORK_RECORD_DENIALS"  # "off" to not watch
+MARK_ENV = "LEGWORK_DENIAL_MARK"  # to `legwork serve` and `run`, which take it out before the tool starts
+_MARK_RE = re.compile(r"legwork-[0-9a-f]{16}")
+
+
+def new_mark() -> str:
+    """A word for one sandbox, which no other tool can guess."""
+    return f"legwork-{secrets.token_hex(8)}"
+
+
+def is_mark(text: str) -> bool:
+    """It is pasted into the sandbox's rules, so it is exactly this or nothing."""
+    return _MARK_RE.fullmatch(text) is not None
+
+
 # While a call is in flight, how often a tool's child processes are noted,
 # and how long a noted one is believed after it was last seen. Lines arrive
 # up to about 1.5 s late; process ids are reused eventually, and a stale one
@@ -178,6 +197,7 @@ class Watcher(_Events):
         self._parent: dict[int, int] = {}
         self._snapshot_at = 0.0
         self._foreign: set[int] = set()
+        self._marks: dict[str, int] = {}
         self._foreign_since = time.monotonic()
         self._proc: subprocess.Popen | None = None
         self._stream = None
@@ -214,6 +234,11 @@ class Watcher(_Events):
         # lost: a tool's very first call wasn't reported (2026-10-13). It
         # prints a "Filtering the log data..." line once it's listening.
         self._ready.wait(timeout=5)
+
+    def expect(self, mark: str, pid: int) -> None:
+        """Lines with `mark` are from the tool whose process is `pid`."""
+        with self._lock:
+            self._marks[mark] = pid
 
     def watch(self, pid: int) -> None:
         """A call to the tool whose process is `pid` is starting."""
@@ -298,18 +323,34 @@ class Watcher(_Events):
             message = json.loads(line).get("eventMessage", "")
         except (ValueError, AttributeError):
             return
-        match = DENIAL_RE.match(message or "")
+        match, mark = self._parse(message)
         if not match:
             return
         text = describe(match["op"], match["target"] or "")
         if text is None:
             return
-        root = self._root_of(int(match["pid"]))
+        root = self._whose(match, mark)
         if root is None:
             return
         with self._lock:
             for _ in range(int(match["repeat"] or 1)):
                 self._events.append((time.monotonic(), root, text))
+
+    @staticmethod
+    def _parse(message: object) -> tuple[re.Match | None, str | None]:
+        """A line's denial, and the mark of the sandbox it came from. The
+        kernel puts the mark last, on a line of its own; a program that puts
+        one in its own name comes before that."""
+        text, _, last = str(message or "").rpartition("\n")
+        mark = last if text and is_mark(last) else None
+        return DENIAL_RE.match(text if mark else str(message or "")), mark
+
+    def _whose(self, match: re.Match, mark: str | None) -> int | None:
+        """The watched tool process a line is from, if any."""
+        if mark is None:
+            return self._root_of(int(match["pid"]))
+        with self._lock:
+            return self._marks.get(mark)  # another hub's tool has a mark we don't know
 
     def _root_of(self, pid: int) -> int | None:
         """The watched tool process that `pid` descends from, if any. Other

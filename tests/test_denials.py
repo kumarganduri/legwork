@@ -124,3 +124,48 @@ def test_a_child_noted_long_ago_is_not_believed():
         watcher._seen[gone] = (4242, time.monotonic())
     watcher._handle(_denied(gone))
     assert watcher.collect(4242, 0.0) == [("a network connection (port 443)", 1)]
+
+
+def _marked(mark: str, name: str = "curl") -> str:
+    return json.dumps({"eventMessage": f"Sandbox: {name}(999999) deny(1) network-outbound remote:*:443\n{mark}"})
+
+
+def test_a_marked_line_needs_no_process_to_be_found():
+    """No process has this number: only the mark says whose line it is."""
+    watcher, ours, other = denials.Watcher(), denials.new_mark(), denials.new_mark()
+    watcher.expect(ours, 4242)
+    watcher._handle(_marked(ours))
+    assert watcher.collect(4242, 0.0) == [("a network connection (port 443)", 1)]
+    watcher._handle(_marked(other))  # another hub's tool
+    watcher._handle(_marked(other, name=f"x\n{ours}"))  # it can put our mark in its name, and not at the end
+    assert watcher.collect(4242, 0.0) == [("a network connection (port 443)", 1)]
+
+
+@pytest.mark.parametrize("mark", ["legwork-123", 'legwork-0123456789abcdef"))(allow default)', "legwork-0123456789abcdef\n", ""])
+def test_only_a_mark_goes_into_the_rules(tmp_path, mark):
+    assert sandbox_runner._generate_profile(tmp_path, False, mark=mark).text == sandbox_runner._generate_profile(tmp_path, False).text
+
+
+@pytest.mark.skipif(platform.system() != "Darwin", reason="the live sandbox log is macOS")
+def test_a_child_nobody_saw_alive_is_reported_and_the_tool_never_gets_the_mark(tmp_path, monkeypatch):
+    """The 0.8.0 release run missed one on a slow Mac (2026-12-31). Here
+    nobody looks for child processes at all."""
+    monkeypatch.delenv(denials.RECORD_ENV, raising=False)
+    monkeypatch.setattr(denials.Watcher, "_sample", lambda self: None)
+    monkeypatch.setattr(denials.Watcher, "_refresh", lambda self: False)
+    watcher, mark = denials.Watcher(), denials.new_mark()
+    watcher.start()
+    serve = (
+        "from pathlib import Path; from legwork import sandbox_runner\n"
+        "sandbox_runner.exec_serve(['/bin/sh', '-c', '/usr/bin/nc -z -w 1 203.0.113.9 443; /usr/bin/env'],"
+        f" Path({str(tmp_path)!r}))\n"
+    )
+    try:
+        since = time.monotonic()
+        tool = subprocess.Popen([sys.executable, "-c", serve], env={**os.environ, denials.MARK_ENV: mark}, stdout=subprocess.PIPE, text=True)
+        watcher.expect(mark, tool.pid)
+        said = tool.communicate(timeout=60)[0]
+        assert "PATH=" in said and mark not in said and denials.MARK_ENV not in said
+        assert ("a network connection (port 443)", 1) in watcher.wait_for(tool.pid, since, 10)
+    finally:
+        watcher.close()

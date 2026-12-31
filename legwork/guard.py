@@ -1165,13 +1165,16 @@ def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIME
     recording = watcher.available()
     trial = Trial()
     pass_fds: tuple[int, ...] = ()
-    hub_end = sandbox_end = None
+    hub_end = sandbox_end = mark = None
     if recording:
         watcher.start()
         if isinstance(watcher, denials.SeccompWatcher):
             hub_end, sandbox_end = seccomp_notify.socketpair()
             pass_fds = (sandbox_end.fileno(),)
             env = {**env, seccomp_notify.FD_ENV: str(sandbox_end.fileno())}
+        else:
+            mark = denials.new_mark()
+            env = {**env, denials.MARK_ENV: mark}
     since = time.monotonic()
     try:
         client = StdioMCPClient(command, env, pass_fds=pass_fds)
@@ -1184,6 +1187,8 @@ def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIME
         if sandbox_end is not None:
             sandbox_end.close()
     root = client.proc.pid
+    if mark is not None:
+        watcher.expect(mark, root)
     if hub_end is not None:
         def adopt() -> None:
             with hub_end:

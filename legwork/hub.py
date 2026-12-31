@@ -507,6 +507,11 @@ class Hub:
             command = self._serve_registry(item.install, item.allow_read)
         else:
             command = self._serve_command(item.slug, item.allow_read, item.allow_net)
+        if isinstance(self._denials, denials.Watcher) and self._denials.available():
+            mark = denials.new_mark()
+            client = StdioMCPClient(command, {**_child_env(), denials.MARK_ENV: mark})
+            self._denials.expect(mark, client.proc.pid)
+            return client
         if not isinstance(self._denials, denials.SeccompWatcher) or item.allow_net or not self._denials.available():
             return StdioMCPClient(command, _child_env())
         hub_end, sandbox_end = seccomp_notify.socketpair()

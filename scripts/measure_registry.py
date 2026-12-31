@@ -820,13 +820,13 @@ class MacNetwork(denials.Watcher):
         super()._handle(line)
         try:
             event = json.loads(line)
-            match = denials.DENIAL_RE.match(event.get("eventMessage") or "")
+            match, mark = self._parse(event.get("eventMessage"))
             if not match or match["op"] != "network-outbound":
                 return
             when = datetime.datetime.strptime(event["timestamp"], "%Y-%m-%d %H:%M:%S.%f%z").timestamp()
         except (ValueError, AttributeError, KeyError, TypeError):
             return
-        root = self._root_of(int(match["pid"]))
+        root = self._whose(match, mark)
         if root is None:
             return
         target = (match["target"] or "").strip()
@@ -883,14 +883,14 @@ class Server:
     On macOS the sandbox's own log is read (MacNetwork)."""
 
     def __init__(self, command: list[str], app: Path, path: str, trace: Path, pids: list[int] | None = None):
-        self.watcher = None
+        self.watcher = mark = None
         if platform.system() == "Darwin":
-            self.watcher = mac_network()
+            self.watcher, mark = mac_network(), denials.new_mark()
             # The profile `legwork serve` gives a tool with network off. It
             # refuses a connection to this machine too, and the log can't
             # tell that from one to the internet: both are counted here,
             # where Linux leaves out connections to the machine itself.
-            profile = sandbox_runner._generate_profile(app, allow_network=False, local_network=True)
+            profile = sandbox_runner._generate_profile(app, allow_network=False, local_network=True, mark=mark)
             argv = sandbox_runner._sandboxed_argv(command, app, allow_network=False, profile=profile)
         else:
             strace = shutil.which("strace", path="/usr/bin:/bin:/usr/local/bin")
@@ -905,6 +905,7 @@ class Server:
         if pids is not None:
             pids.append(self.pid)  # before initialize: one that never answers is counted too
         if self.watcher is not None:
+            self.watcher.expect(mark, self.pid)
             self.watcher.watch(self.pid)  # for its whole life, not per call: starting counts too
         try:
             self.client.initialize(client_name="registry-measure", timeout=START_TIMEOUT)
