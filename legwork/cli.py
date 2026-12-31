@@ -527,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] == "serve-registry":
         return cmd_serve_registry(argv[1:])
     commands = ("build", "serve", "contribute", "clean", "find", "hub", "doctor", "show", "log", "scan",
-                "audit", "check", "clone", "try", "lock", "dev", "acts", "allow", "undo", "protect", "unprotect", "run")
+                "audit", "check", "clone", "try", "lock", "dev", "acts", "allow", "undo", "back", "protect", "unprotect", "run")
     if argv and argv[0] not in (*commands, "-h", "--help", "-V", "--version"):
         if not argv[0].startswith("-") and "/" not in argv[0]:
             # "legwork doctr" said "Invalid repo URL: 'doctr'" (fresh QA, 2026-10-03)
@@ -577,6 +577,10 @@ def main(argv: list[str] | None = None) -> int:
     acts_parser = sub.add_parser("acts", help="what your MCP servers have done with their keys, and what was stopped")
     acts_parser.add_argument("server", nargs="?", help="only this one")
     acts_parser.add_argument("--json", action="store_true", help="print it as JSON")
+    back_parser = sub.add_parser("back", help="you are back: what waits for you, and what your AI did meanwhile")
+    back_parser.add_argument("--since", metavar="TIME", help="all of the last 30m, 2h or 1d, and not only since you last wrote")
+    back_parser.add_argument("--all", action="store_true", help="in every folder, and not only in this one")
+    back_parser.add_argument("--json", action="store_true", help="print it as JSON")
     undo_parser = sub.add_parser("undo", help="put back what a server changed with your key")
     undo_parser.add_argument("which", nargs="?", help="a number from the list, or `last`; without it, the list")
     undo_parser.add_argument("--since", metavar="TIME", help="all of the last 30m, 2h or 1d, the newest first")
@@ -687,6 +691,10 @@ def main(argv: list[str] | None = None) -> int:
         from legwork import check
 
         return check.check(args.project, args.json, args.new_since)
+    if args.command == "back":
+        from legwork import back
+
+        return back.back(args.since, args.all, args.json)
     if args.command == "undo":
         from legwork import protect as existing
 
