@@ -460,10 +460,13 @@ class Choices:
     strict: bool = False
 
 
+_OF_RUN = (("--allow-net", "--strict"), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using", "--chip": "chip", "--only": "only"})
+
+
 def _run_flags(server: clients.Server) -> tuple[Grants, str, str]:
     """The grants, the name and the program an entry `protect` wrote has."""
     words = _filled(server, [server.command, *server.args])[legwork_role(server)[1] + 1:]
-    options, _ = guard._options(words, ("--allow-net", "--strict"), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using", "--chip": "chip"}, "legwork run")
+    options, _ = guard._options(words, *_OF_RUN, "legwork run")
     before = words[: words.index("--")]
     return guard.check(options["read"], options["write"], "--allow-net" in before, options["env"]), (options["name"] or [""])[-1], (options["using"] or [""])[-1]
 
@@ -471,7 +474,7 @@ def _run_flags(server: clients.Server) -> tuple[Grants, str, str]:
 def _run_chips(server: clients.Server) -> list[str]:
     """The keys that an entry `protect` wrote gives as chips."""
     words = _filled(server, [server.command, *server.args])[legwork_role(server)[1] + 1:]
-    options, _ = guard._options(words, ("--allow-net", "--strict"), {"--allow-read": "read", "--allow-write": "write", "--env": "env", "--name": "name", "--using": "using", "--chip": "chip"}, "legwork run")
+    options, _ = guard._options(words, *_OF_RUN, "legwork run")
     return list(options["chip"] or [])
 
 
@@ -653,7 +656,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     if fresh:
         env[TRY_BUILD_ENV] = state["build"]
     trial = guard.try_out([*command, *filled], env)
-    command += words
+    command = [*command[:-1], *_kept_only(server, keep), "--", *words]
     if trial.error or not trial.tools:
         print(f"  ✗ it does not work in the sandbox: {guard.registry_store.clip(guard.what_went_wrong(guard.hide_values(server, plan, trial.error)), 500) or 'it lists no tools'}")
         if guard.writes_its_own_code(trial.error, folder):
@@ -732,7 +735,18 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     else:
         print("\n  Done. The config already had this entry.")
     print(f"  Restart {server.client} to use it.")
+    if len(trial.tools) > 5 and not _kept_only(server, keep):
+        print(f"  Which of its tools you use, and to switch the others off: {_command('tools', server.name)}")
     return 0
+
+
+def _kept_only(server: clients.Server, keep: bool) -> list[str]:
+    """The user's choice of its tools (tools.py) stays when it is protected
+    again. The trial before has all of them, to tell what an update changed."""
+    from legwork import tools
+
+    only = tools._only(server) if keep else None
+    return ["--only", ",".join(only)] if only is not None else []
 
 
 TRY_BUILD_ENV = "LEGWORK_TRY_BUILD"
@@ -819,9 +833,15 @@ def unprotect(name: str, app: str | None, apply: bool) -> int:
 
 
 def run(name: str | None, using: str, read: list[str], write: list[str], network: bool, env: list[str], command: list[str],
-        notify_fd: Callable[[], int | None], chipped: list[str] = [], strict: bool = False) -> int:  # noqa: B006
+        notify_fd: Callable[[], int | None], chipped: list[str] = [], strict: bool = False, only: str | None = None) -> int:  # noqa: B006
     """Start a server in the sandbox: what an AI app launches. Standard output
     is the server's from here on, so everything of Legwork's goes to stderr."""
+    if only is not None:
+        from legwork import relay, tools
+
+        shown = name or (command[-1] if command else "")
+        return relay.beside(relay.Filter((t for t in only.split(",") if t), _shown(shown, 60), tools.how_to_add(_shown(shown, 60))),
+                            lambda: run(name, using, read, write, network, env, command, notify_fd, chipped, strict))
     try:
         if not command:
             raise GuardError("name the server's command after --, for example: " + command_name() + " run -- npx -y some-mcp-server")

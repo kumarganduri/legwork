@@ -527,7 +527,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] == "serve-registry":
         return cmd_serve_registry(argv[1:])
     commands = ("build", "serve", "contribute", "clean", "find", "hub", "doctor", "show", "log", "scan",
-                "audit", "check", "clone", "try", "lock", "dev", "acts", "allow", "undo", "back", "protect", "unprotect", "run")
+                "audit", "check", "clone", "try", "lock", "dev", "acts", "allow", "undo", "back", "tools", "protect", "unprotect", "run")
     if argv and argv[0] not in (*commands, "-h", "--help", "-V", "--version"):
         if not argv[0].startswith("-") and "/" not in argv[0]:
             # "legwork doctr" said "Invalid repo URL: 'doctr'" (fresh QA, 2026-10-03)
@@ -639,6 +639,18 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--env", action="append", metavar="NAME", default=[], help="pass it this environment variable (repeatable)")
     run_parser.add_argument("--chip", action="append", metavar="NAME[=ADDRESS]", default=[], help="give it a chip for this key and never the key itself; the key goes only to ADDRESS (repeatable)")
     run_parser.add_argument("--strict", action="store_true", help="with a chip: also stop every new act that writes, until you allow it")
+    run_parser.add_argument("--only", metavar="NAME,NAME", help="switch on only these of its tools: the others are neither shown to the AI nor run")
+    tools_parser = sub.add_parser("tools", allow_abbrev=False, help="which tools of your MCP servers you use, what the others cost, and to switch them off",
+                                  description="Without a name: what was used, of every server; starts nothing. With one: starts it in the sandbox and lists its tools. Your config changes only with --apply.")
+    tools_parser.add_argument("name", nargs="?", help="the server's name, as `legwork audit` shows it")
+    tools_parser.add_argument("--app", metavar="APP", help="the AI app, when two have a server of that name")
+    tools_parser.add_argument("--days", type=int, default=30, help="how far back to count (default: 30)")
+    tools_parser.add_argument("--used", action="store_true", help="keep those that were used, and switch the others off")
+    tools_parser.add_argument("--only", metavar="NAME,NAME", help="keep these, and switch the others off")
+    tools_parser.add_argument("--add", action="append", metavar="NAME", default=[], help="switch this one on (repeatable)")
+    tools_parser.add_argument("--drop", action="append", metavar="NAME", default=[], help="switch this one off (repeatable)")
+    tools_parser.add_argument("--all", action="store_true", help="switch all on again")
+    tools_parser.add_argument("--apply", action="store_true", help="change the config, after keeping a copy")
     build = sub.add_parser("build", help="build an MCP wrapper for a GitHub repo (also: legwork <repo>)")
     build.add_argument("repo", help="github.com URL or owner/repo")
     build.add_argument("--no-cache", action="store_true", help="always write a fresh wrapper, even if the repo is in the Legwork cache")
@@ -717,6 +729,10 @@ def main(argv: list[str] | None = None) -> int:
         from legwork import check
 
         return check.clone(args.repo, args.folder, args.anyway)
+    if args.command == "tools":
+        from legwork import tools
+
+        return tools.tools(args.name, args.app, max(1, args.days), args.only, args.used, args.add, args.drop, args.all, args.apply)
     if args.command in ("audit", "protect", "unprotect", "run"):
         from legwork import protect as existing
 
@@ -725,7 +741,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "unprotect":
             return existing.unprotect(args.name, args.app, args.apply)
         if args.command == "run":
-            return existing.run(args.name, args.using, args.allow_read, args.allow_write, args.allow_net, args.env, server_command, _notify_fd, args.chip, args.strict)
+            return existing.run(args.name, args.using, args.allow_read, args.allow_write, args.allow_net, args.env, server_command, _notify_fd, args.chip, args.strict, args.only)
         if bool(args.name) == args.all:
             protect.error("name one server, or use --all")
         choices = existing.Choices(tuple(args.allow_read), tuple(args.allow_write), args.network, args.install_scripts, args.update, args.apply, args.chips, tuple(args.chip), args.strict)
