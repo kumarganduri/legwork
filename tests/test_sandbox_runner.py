@@ -760,20 +760,22 @@ def test_legworks_own_files_in_the_workdir_are_written_without_following_links(t
 
 def test_a_child_that_leaves_the_session_and_keeps_stdout_cant_stall_the_wait(tmp_path):
     """A child that moved to its own process group and kept stdout open made
-    the post-timeout cleanup wait indefinitely (Codex and pre-launch review, 2026-10-03)."""
+    the post-timeout cleanup wait indefinitely (Codex and pre-launch review, 2026-10-03).
+    The child stays for 90 s and 45 are allowed: an Intel runner took 17.7 s
+    for this alone, where 10 were (2026-12-31)."""
     import time
 
-    detached = "import os, sys, time\nif os.fork() == 0:\n    os.setpgid(0, 0); time.sleep(30)\nprint('parent done')\n"
+    detached = "import os, sys, time\nif os.fork() == 0:\n    os.setpgid(0, 0); time.sleep(90)\nprint('parent done')\n"
     started = time.monotonic()
-    result = invoke([SYSTEM_PYTHON, "-c", detached], tmp_path, timeout=20)
+    result = invoke([SYSTEM_PYTHON, "-c", detached], tmp_path, timeout=60)
     assert "parent done" in result.stdout
-    assert time.monotonic() - started < 10  # didn't wait for the detached child
+    assert time.monotonic() - started < 45  # didn't wait for the detached child
 
-    hang = "import os, time\nif os.fork() == 0:\n    os.setpgid(0, 0); time.sleep(30)\ntime.sleep(30)\n"
+    hang = "import os, time\nif os.fork() == 0:\n    os.setpgid(0, 0); time.sleep(90)\ntime.sleep(90)\n"
     started = time.monotonic()
     with pytest.raises(TimeoutExceeded):
         invoke([SYSTEM_PYTHON, "-c", hang], tmp_path, timeout=1)
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < 45
 
 
 def test_a_launcher_planted_by_install_code_is_never_run(tmp_path):
