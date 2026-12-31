@@ -44,6 +44,8 @@ from pathlib import Path
 from legwork import seccomp_notify
 
 DENIAL_RE = re.compile(r"^(?:(?P<repeat>\d+) duplicate reports? for )?Sandbox: (?P<name>.+?)\((?P<pid>\d+)\) deny\(\d+\) (?P<op>\S+)(?: (?P<target>.*))?$")
+_SAYS = re.compile(r"\(\d+\) deny\(\d+\) ")
+ODD = "something, by a program or for a file whose name is made to look like one of the system's own lines"
 _PREDICATE = 'process == "kernel" AND (eventMessage BEGINSWITH "Sandbox: " OR eventMessage CONTAINS "duplicate report")'
 _NOISE_WRITES = ("/dev/dtracehelper", "/dev/tty", "/dev/null")
 _NOISE_READ_PARTS = ("/.CFUserTextEncoding", "/Library/Preferences/")
@@ -324,6 +326,13 @@ class Watcher(_Events):
         except (ValueError, AttributeError):
             return
         match, mark = self._parse(message)
+        if mark and len(_SAYS.findall(str(message))) != 1 or (mark and not match):
+            # The line has the words of two, or can't be read: a program
+            # chooses its own name, and the names of files it asks for.
+            with self._lock:
+                if mark in self._marks:
+                    self._events.append((time.monotonic(), self._marks[mark], ODD))
+            return
         if not match:
             return
         text = describe(match["op"], match["target"] or "")

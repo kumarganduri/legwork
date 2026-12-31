@@ -141,6 +141,15 @@ def test_a_marked_line_needs_no_process_to_be_found():
     assert watcher.collect(4242, 0.0) == [("a network connection (port 443)", 1)]
 
 
+@pytest.mark.parametrize("name, op", [("new\nline", "network-outbound remote:*:443"), ("x(99) deny(1) y", "network-outbound remote:*:443"), ("cat", "file-read-data /Users/x/a\nb"), ("cat", "file-read-data /x (9) deny(1) y")])
+def test_a_name_hides_no_denial(name, op):
+    """It was refused all the same, and the user wasn't told (the third review)."""
+    watcher, mark = denials.Watcher(), denials.new_mark()
+    watcher.expect(mark, 4242)
+    watcher._handle(json.dumps({"eventMessage": f"Sandbox: {name}(12) deny(1) {op}\n{mark}"}))
+    assert watcher.collect(4242, 0.0) == [(denials.ODD, 1)]
+
+
 @pytest.mark.parametrize("mark", ["legwork-123", 'legwork-0123456789abcdef"))(allow default)', "legwork-0123456789abcdef\n", ""])
 def test_only_a_mark_goes_into_the_rules(tmp_path, mark):
     assert sandbox_runner._generate_profile(tmp_path, False, mark=mark).text == sandbox_runner._generate_profile(tmp_path, False).text
