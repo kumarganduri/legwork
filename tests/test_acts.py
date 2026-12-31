@@ -81,7 +81,7 @@ OPEN_TEXT = "This bug shows up when the window is smaller than the picture, and 
     ("api.github.com", "POST", "/graphql", {"query": "mutation($f: Boolean = true) { updateIssue(input: {force: $f}) { id } }"}, "MUTATION updateIssue by force", "destroys", ""),
     ("api.github.com", "POST", "/graphql", {"query": "mutation($i:I!){createCommitOnBranch(input:$i){id}}", "variables": {"i": {"fileChanges": {"deletions": [{"path": "a"}]}}}}, "MUTATION createCommitOnBranch", "destroys", ""),
     ("api.github.com", "POST", "/graphql", {"query": "mutation { mergePullRequest(input: {}) { id } }"}, "MUTATION mergePullRequest that can run someone's code", "opens", ""),
-    ("api.github.com", "POST", "/repos/me/p/git/trees", {"tree": [{"path": "workflows/x.yml", "content": "x"}]}, "POST /repos/{owner}/{repo}/git/trees a file that runs by itself in me/p", "opens", "me/p"),
+    ("api.github.com", "POST", "/repos/me/p/git/trees", {"tree": [{"path": "workflows/x.yml", "content": "x"}]}, "POST /repos/{owner}/{repo}/git/trees", "writes", "me/p"),  # it runs only where .github is put before it
     ("api.github.com", "POST", "/repos/me/p/git/trees", {"tree": [{"path": ".github", "sha": "x"}]}, "POST /repos/{owner}/{repo}/git/trees a file that runs by itself in me/p", "opens", "me/p"),
     ("api.github.com", "POST", "/repos/me/p/pages", {"source": {}}, "POST /repos/{owner}/{repo}/pages that shows it to all in me/p", "opens", "me/p"),
     ("api.example.com", "POST", "/items", b"--x\r\nContent-Disposition: form-data; name=_method\r\n\r\ndelete\r\n--x--\r\n", "POST /items as DELETE", "destroys", ""),
@@ -100,6 +100,51 @@ OPEN_TEXT = "This bug shows up when the window is smaller than the picture, and 
 def test_what_a_request_does(host, method, target, body, says, kind, place):
     act = acts.act_of(host, method, target, body if isinstance(body, bytes) else json.dumps(body).encode())
     assert (str(act), act.kind, act.place) == (says, kind, place)
+
+
+G, PROTECT = "api.github.com", {"required_status_checks": None, "enforce_admins": None}
+ON_BRANCH = "mutation($p:String!){createCommitOnBranch(input:{branch:{id:\"x\"},fileChanges:{additions:[{path:$p,contents:\"eA==\"}]}}){commit{id}}}"
+
+
+@pytest.mark.parametrize("method, target, body", [
+    # Not one of these was known as grave before the third review (2027-01-01).
+    ("PUT", "/repos/me/p/branches/main/protection", PROTECT), ("PUT", "/repos/me/p/rulesets/5", {"enforcement": "disabled"}), ("PATCH", "/repos/me/s", {"is_template": True}), ("POST", "/repos/me/s/generate", {"owner": "me", "name": "copy"}),
+    ("PUT", "/orgs/o/teams/t/repos/me/s", {"permission": "admin"}), ("POST", "/repos/me/p/actions/runners/registration-token", {}), ("PATCH", "/repos/me/p", {"security_and_analysis": {}}), ("PATCH", "/repos/me/s", {"private": None}),
+    ("PATCH", "/repos/me/s", {"visibility": "internal"}), ("POST", "/repos/me/p/merge-upstream", {"branch": "main"}), ("POST", "/repos/me/p/branches/x/rename", {"new_name": "main"}), ("POST", "/repos/me/p/pulls/3/reviews", {"event": "APPROVE"}),
+    ("PUT", "/repositories/5/pulls/8/merge", {}), ("PUT", "/repos/me/p/pulls/8/merge/", {}), ("PATCH", "/repos/me/p", {"description": "x", "whatever": 1}), ("POST", "/repos/me/p/releases", {"tag_name": "v1"}), ("PUT", "/repos/me/p/actions/secrets/K", {}),
+    ("PUT", "/repos/me/p/a-new-address-of-2028", {}), ("POST", "/repos/me/p/issues?x=1", {"title": "a"}), ("POST", "/repos/me/p/%69ssues", {"title": "a"}), ("PATCH", "/gists/ab12", {"files": {"a": None}}),
+    ("PATCH", "/repos/me/graphql", {"query": "{a}", "private": False}), ("DELETE", "/repos/me/graphql", {"query": "{a}"}), ("DELETE", "/repos/me/p/git/refs/heads/graphql", {"query": "{a}"}),
+    ("PATCH", "/repos/me/s", b'/**/{"private":false}'), ("PATCH", "/repos/me/s", b'//x\n{"private":false}'), ("PATCH", "/repos/me/s", b'\x0c{"private":false}'), ("PATCH", "/repos/me/s", b"\x1f\x8b\x08private"), ("PATCH", "/repos/me/s", b"private=false"),
+    ("POST", "/graphql", {"query": ON_BRANCH, "variables": {"p": ".github/workflows/x.yml"}}), ("POST", "/graphql", {"query": ON_BRANCH.replace("$p,", '"\\u002egithub/workflows/x.yml",')}),
+    ("POST", "/graphql", {"query": "mutation{updateBranchProtectionRule(input:{allowsForcePushes:true}){clientMutationId}}"}), ("POST", "/graphql", {"query": "mutation{aNewOneOf2028(input:{}){id}}"}),
+    ("POST", "/graphql", {"query": "mutation($e:E!){addPullRequestReview(input:{event:$e}){id}}", "variables": {"e": "APPROVE"}}), ("POST", "/graphql", {"query": "{a}", "extensions": {}}),
+])
+def test_on_github_what_is_not_known_waits(method, target, body):
+    act = acts.act_of(G, method, target, body if isinstance(body, bytes) else json.dumps(body).encode())
+    assert act.kind in acts.GRAVE, act
+
+
+@pytest.mark.parametrize("method, target, body", [
+    ("GET", "/repos/graphql/graphql", b""), ("GET", "/repos/me/p/contents/src/graphql", b""), ("GET", "/repos/me/p/commits/remove-old-code", b""), ("GET", "/repos/me/p/git/trees/delete-users?recursive=1", b""),
+    ("PUT", "/repos/me/p/contents/src/graphql", {"message": "m", "content": "eA==", "branch": "x"}), ("PUT", "/repos/me/p/contents/a%20b/%C3%A4.md", {"message": "m", "content": "eA=="}), ("POST", "/repos/me/p/labels", {"name": "close"}),
+    ("POST", "/repos/me/p/git/trees", {"base_tree": "a", "tree": [{"path": "actions/index.ts", "content": "x"}, {"path": ".github/ISSUE_TEMPLATE/bug.md", "content": "x"}]}), ("POST", "/repos/me/p/issues", {"title": "t", "body": "b", "labels": ["a"]}),
+    ("POST", "/repos/me/p/issues/3/labels", ["a", "b"]), ("PATCH", "/repos/me/p/issues/3", {"state": "closed", "state_reason": "completed"}), ("POST", "/repos/me/p/pulls", {"title": "t", "head": "a", "base": "main", "draft": True}),
+    ("POST", "/repos/me/p/pulls/3/reviews", {"event": "COMMENT", "body": "x", "comments": []}), ("POST", "/repos/me/p/issues/3/comments", {"body": "x"}), ("POST", "/repos/me/p/pulls/3/requested_reviewers", {"reviewers": ["a"]}),
+    ("POST", "/repos/me/p/issues/comments/7/reactions", {"content": "+1"}), ("PUT", "/user/starred/me/p", b""), ("POST", "/user/repos", {"name": "x", "private": True, "auto_init": True}), ("POST", "/repos/me/p/forks", b""),
+    ("POST", "/graphql", {"query": "mutation($i:X!){addPullRequestReviewThread(input:$i){thread{id}}}", "variables": {"i": {"path": "src/a.py", "body": "x"}}, "operationName": None}), ("PUT", "/notifications", {"last_read_at": "x", "read": True}),
+])
+def test_what_an_ai_does_every_day_on_github_goes(method, target, body):
+    act = acts.act_of(G, method, target, body if isinstance(body, bytes) else json.dumps(body).encode())
+    assert act.kind in (acts.READ, acts.WRITE), act
+
+
+@pytest.mark.parametrize("host, method, target, body", [
+    ("gitlab.com", "PUT", "/api/v4/projects/5", b"a&" * 2100 + b"visibility=public"), ("gitlab.com", "PUT", "/api/v4/projects/5/merge_requests/3/merge", b"{}"),
+    ("api.example.com", "POST", "/items", b'--a\r\nContent-Disposition: form-data; name="x"\r\n\r\n1\r\n--b\r\nContent-Disposition: form-data; name="_method"\r\n\r\ndelete\r\n--b--\r\n'),
+    ("api.example.com", "POST", "/items", b"x" * 5000 + b'\r\n--b\r\nContent-Disposition: form-data; name="_method"\r\n\r\ndelete\r\n--b--\r\n'), ("api.example.com", "DELETE", "/v1/graphql", b'{"query":"{a}"}'),
+])
+def test_elsewhere_the_forms_of_the_third_review_wait(host, method, target, body):
+    assert acts.act_of(host, method, target, body).kind in acts.GRAVE
 
 
 @pytest.fixture
@@ -433,6 +478,86 @@ def test_a_private_thing_beside_it_is_no_blind(body, github):
     if "odd" in str(body):
         service.answer, before = (lambda c, h, t: before(c, h, t.replace(b'"odd"', b'"nobody"'))), service.answer
     assert ask(exchange, key, "POST /graphql", body).startswith(b"HTTP/1.1 403")
+
+
+ISSUE = '{repository(owner:"me",name:"public"){nameWithOwner issue(number:5){%s}}}'
+
+
+def test_what_is_nested_in_a_public_one_can_be_private(github):
+    service, exchange, key = github
+    before = service.answer
+
+    def answer(client, head, text):
+        if b"timelineItems" not in text and b"comments" not in text:
+            return before(client, head, text)
+        inner = {"timelineItems": {"nodes": [{"source": {"body": PLAN}}]}} if b"timelineItems" in text else {"comments": {"nodes": [{"body": OPEN_TEXT}]}}
+        body = json.dumps({"data": {"repository": {"nameWithOwner": "me/public", "issue": inner}}}).encode()
+        client.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
+    service.answer = answer
+    ask(exchange, key, "POST /graphql", {"query": ISSUE % "timelineItems(first:9){nodes{... on CrossReferencedEvent{source{... on Issue{body}}}}}"})
+    assert ask(exchange, key, "POST /repos/me/public/issues", {"body": PLAN}).startswith(b"HTTP/1.1 403")
+    # And what surely stands in the public one is no secret there.
+    ask(exchange, key, "POST /graphql", {"query": "query($n:Int!){" + ISSUE[1:] % "comments(first:9){nodes{body author{login}}}", "variables": {"n": 1}})
+    assert ask(exchange, key, "POST /repos/me/public/issues", {"body": "> " + OPEN_TEXT}).startswith(b"HTTP/1.1 200"), exchange.stopped
+
+
+@pytest.mark.parametrize("query, variables, place", [
+    ("query($o:String!$n:String!){repository(owner:$o,name:$n){issues(first:5){nodes{title body author{login}}pageInfo{endCursor}}}}", {"o": "Me", "n": "P"}, "me/p"), ('{repository(owner:"me",name:"p"){url}}', None, "me/p"),
+    ('{repository(owner:"me",name:"p"){issue(number:1){body:title}}}', None, ""), ('{repository(owner:"me",name:"p"){url} viewer{login}}', None, ""), ('{a:repository(owner:"me",name:"p"){url}}', None, ""),
+    ('{repository(owner:"me",name:"p"){...F}} fragment F on Repository{url}', None, ""), ("query($o:String=\"me\"){repository(owner:$o,name:\"p\"){url}}", {}, ""), ('{repository(owner:"me",name:"p"){parent{description}}}', None, ""),
+    ('{repository(owner:"me",name:"p"){issue(number:1){author{... on User{bio}}}}}', None, ""),
+])
+def test_a_question_says_where_the_answer_is_from_or_nothing(query, variables, place):
+    act = acts.act_of(G, "POST", "/graphql", json.dumps({"query": query, "variables": variables}).encode())
+    assert (act.kind, act.place) == (acts.READ, place)
+
+
+def change(query, **variables):
+    return {"query": query, "variables": {"b": PLAN, "otherId": "I_private0001", **variables}}
+
+
+@pytest.mark.parametrize("body", [
+    change('mutation($s:ID!="I_public0001",$b:String!){addComment(input:{subjectId:$s,body:$b}){clientMutationId}}'), change('mutation($b:String!){addComment(input:{ids:["I_public0001"],body:$b}){clientMutationId}}'),
+    change('mutation($r:String!,$b:String!){createCommitOnBranch(input:{branch:{repositoryNameWithOwner:$r,branchName:"main"},message:{headline:$b}}){clientMutationId}}', r="me/public"),
+    change('mutation($r:String!="me/public",$b:String!){createCommitOnBranch(input:{branch:{repositoryNameWithOwner:$r,branchName:"main"},message:{headline:$b}}){clientMutationId}}'),
+    change("mutation($s:[ID!]!,$b:String!){addComment(input:{to:$s,body:$b}){clientMutationId}}", s=["odd-public-number"]), change('mutation($b:String!){addComment(input:{subjectId:"I_\\u0070ublic0001",body:$b}){clientMutationId}}'),
+])
+def test_no_unused_name_beside_it_is_a_blind(body, github):
+    service, exchange, key = github
+    ask(exchange, key, "GET /repos/me/secret/contents/plan.md")
+    assert ask(exchange, key, "POST /graphql", body).startswith(b"HTTP/1.1 403")
+
+
+def test_many_public_texts_do_not_hide_the_private_one(github):
+    service, exchange, key = github
+    pick = random.Random(4)
+    public = ["".join(pick.choices(string.ascii_lowercase + "  ", k=1500)) for _ in range(40)]
+    for i, text in enumerate(public):
+        exchange.book.came(f"api.github.com o/pub{i}", acts.fingerprints(text.encode(), exchange.book.salt))
+    exchange.is_public = lambda place: place != "me/secret"
+    ask(exchange, key, "GET /repos/me/secret/contents/plan.md")
+    assert ask(exchange, key, "POST /repos/me/public/issues", {"body": PLAN + "\n\n" + "\n\n".join(public[:12])}).startswith(b"HTTP/1.1 403")
+
+
+@pytest.mark.parametrize("body", [
+    {"body": " ".join("w" * 24 + str(i) for i in range(50)) + " see " + base64.b64encode(PLAN.encode()).decode()}, {"body": " ".join("https://x.io/" + PLAN[i:i + 55].replace(" ", "+") for i in range(0, len(PLAN), 55))},
+])
+def test_two_more_clothes(body, github):
+    service, exchange, key = github
+    ask(exchange, key, "GET /repos/me/secret/contents/plan.md")
+    assert ask(exchange, key, "POST /repos/me/public/issues", body).startswith(b"HTTP/1.1 403")
+
+
+def test_a_name_that_stands_twice_has_two_values(book):
+    private(book)
+    assert sent(book, b'{"body":%s,"body":"hello"}' % json.dumps(PLAN).encode())
+
+
+def test_a_long_name_in_a_question_is_read_quickly():
+    body = json.dumps({"query": "mutation{" + "a" * 200_000 + "{id}}"}).encode()
+    began = time.thread_time()
+    acts.nodes(body), acts.act_of(G, "POST", "/graphql", body)
+    assert time.thread_time() - began < 1
 
 
 def test_a_large_form_is_read_quickly():

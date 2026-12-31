@@ -37,11 +37,13 @@ import time
 import urllib.parse
 from collections.abc import Iterable, Iterator
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-READ, WRITE, DESTROY, OPEN = "reads", "writes", "destroys", "opens"
-GRAVE = (DESTROY, OPEN)  # can't be taken back: gone, or seen by others
+from legwork import github
+
+READ, WRITE, DESTROY, OPEN, UNKNOWN = "reads", "writes", "destroys", "opens", "unknown"
+GRAVE = (DESTROY, OPEN, UNKNOWN)  # can't be taken back: gone, or seen by others; or nobody knows
 LOOKED_AT = 2 * 1024 * 1024  # of an answer, before that part of it goes on
 HELD = 32 * 1024 * 1024  # of a request, before any of it goes out
 
@@ -72,7 +74,7 @@ _SLACK_READS = re.compile(r"(?:.*\.)?(?:list|info|history|replies|members|test|g
 # Parts of an address that name one thing among many, where that can't be seen
 # from the part itself. A {name} in braces stands for one.
 _ADDRESSES = {
-    "api.github.com": ("/repos/{owner}/{repo}/contents/{path*}", "/repos/{owner}/{repo}/git/refs/{ref*}", "/repos/{owner}/{repo}/git/ref/{ref*}", "/repos/{owner}/{repo}/branches/{branch*}", "/repos/{owner}/{repo}/compare/{range*}",
+    "api.github.com": ("/repos/{owner}/{repo}/contents/{path*}", "/repos/{owner}/{repo}/git/refs/{ref*}", "/repos/{owner}/{repo}/git/ref/{ref*}", "/repos/{owner}/{repo}/compare/{range*}",
                        "/repos/{owner}/{repo}/collaborators/{user*}", "/repos/{owner}/{repo}/{*}", "/repos/{owner}/{repo}", "/repositories/{repository}/{*}", "/repositories/{repository}", "/users/{user}/{*}", "/users/{user}", "/orgs/{org}/{*}", "/orgs/{org}"),
     "slack.com": ("/api/{method!}",),
     "gitlab.com": ("/api/v4/projects/{project}/repository/files/{path*}", "/api/v4/projects/{project}/{*}", "/api/v4/projects/{project}", "/api/v4/groups/{group}/{*}"),
@@ -226,14 +228,8 @@ def _asked(target: str, body: bytes, method: str) -> list[dict]:
         return [{"query": given["query"][0]}]
     if "query" in given:
         raise ValueError("two places")
-    several = json.loads(body, object_pairs_hook=_once)
+    several = github.read(body)
     return several if isinstance(several, list) else [several]
-
-
-def _once(pairs: list[tuple[str, object]]) -> dict:
-    if len(dict(pairs)) != len(pairs):
-        raise ValueError("the same name twice")
-    return dict(pairs)
 
 
 def _graphql(host: str, method: str, target: str, body: bytes) -> Act:
@@ -242,21 +238,32 @@ def _graphql(host: str, method: str, target: str, body: bytes) -> Act:
         names = sorted({n for one in asked for n in _changes(one["query"])})
     except (ValueError, KeyError, TypeError, RecursionError):
         return Act(host, "MUTATION", "something that can't be read", DESTROY)
+    ours = host == github.HOST
+    if ours and (len(asked) != 1 or not set(asked[0]) <= {"query", "variables", "operationName"} or not isinstance(asked[0].get("variables") or {}, dict)):
+        return Act(host, "MUTATION", "something that can't be read", DESTROY)
     if not names:
         # Which repository it is about is said by the answer, and not by the
         # question: that can name one and ask for another. With names of its
         # own for the fields, the answer doesn't say it either.
-        return Act(host, "QUERY", "/graphql", READ, "", OTHER_NAMES if any(map(_renames, (one["query"] for one in asked))) else "")
+        return Act(host, "QUERY", "/graphql", READ, github.asked_of(asked[0], _tokens(asked[0]["query"])) if ours else "", OTHER_NAMES if any(map(_renames, (one["query"] for one in asked))) else "")
     given = _fields(body, "")
     kind, why = _graver(given + [pair for one in asked for pair in _written(one)])
     heavy = [n for n in names if n not in _LIGHT]
-    if any(_runs(v) for n, v in _fields(body, "") if n.lower() == "path") or any(_runs(t) for one in asked for t in re.findall(r'"([^"\\]{1,300})"', one["query"])):
+    try:
+        texts = [t for one in asked for t in github.strings(one.get("variables")) + [github.written(t) for t in _tokens(one["query"]) if t[0] == '"']]
+    except ValueError:
+        return Act(host, "MUTATION", "something that can't be read", DESTROY)
+    if any(map(_runs, texts)):  # which of them is a path isn't always to be seen
         kind, why = OPEN, RUNS_IT
     if set(names) & _BRINGS:
         kind, why = OPEN, "that can run someone's code"
     if any(n == "deletions" for n, _ in given) or any("deletions" in _tokens(one["query"]) for one in asked):
         kind = DESTROY if kind not in GRAVE else kind
     kind = DESTROY if any(map(_goes, heavy)) else kind if kind in GRAVE else OPEN if any(map(_lets_in, heavy)) else WRITE
+    if ours and kind == WRITE and "APPROVE" in _tokens(" ".join(one["query"] for one in asked)) + texts:
+        kind, why = OPEN, "that approves it"
+    if ours and kind == WRITE and not set(names) <= github.DAILY:
+        kind = UNKNOWN
     return Act(host, "MUTATION", _short(", ".join(names)), kind, "", why)
 
 
@@ -296,7 +303,7 @@ def _short(text: str) -> str:
 
 
 def looks_like_json(body: bytes) -> bool:
-    return body.lstrip(b" \t\r\n\0\xef\xbb\xbf\xfe\xff")[:1] in (b"{", b"[", b"")
+    return body.lstrip(b" \t\r\n\x0b\x0c\0\xef\xbb\xbf\xfe\xff")[:1] in (b"{", b"[", b"")
 
 
 def _fields(body: bytes, query: str) -> list[tuple[str, str]]:
@@ -306,7 +313,7 @@ def _fields(body: bytes, query: str) -> list[tuple[str, str]]:
     found = urllib.parse.parse_qsl(query)
     if body and looks_like_json(body):
         def keep(pairs: list) -> dict:
-            found.extend((n, str(v).lower()) for n, v in pairs if isinstance(v, (str, bool, int)) and len(str(v)) < 20_000)
+            found.extend((n, "null" if v is None else str(v).lower()) for n, v in pairs if v is None or isinstance(v, (str, bool, int)) and len(str(v)) < 20_000)
             found.extend((n, "") for n, v in pairs if isinstance(v, (list, dict)) and v)
             return dict(pairs)
 
@@ -314,16 +321,14 @@ def _fields(body: bytes, query: str) -> list[tuple[str, str]]:
             json.loads(body, object_pairs_hook=keep)
         except RecursionError:
             raise ValueError("too deep") from None
-    elif re.search(rb"content-disposition", body[:4096], re.IGNORECASE):
-        start = body.find(b"--")
-        line = body[start:start + 200].partition(b"\r\n")[0].partition(b"\n")[0]
-        if start < 0 or len(line) < 3:
-            raise ValueError("no parts")
-        for part in body.split(line)[1:]:
-            top, _, value = part.partition(b"\r\n\r\n" if b"\r\n\r\n" in part[:2000] else b"\n\n")
-            if name := re.search(rb'\bname="?([^";\r\n]{1,100})', top[:2000]):
-                found.append((name[1].decode("latin-1").strip(), value[:1000].strip().decode("latin-1").lower()))
-    elif b"=" in body[:4096]:
+    elif re.match(rb"\s*(?:/[*/]|\x1f\x8b)", body):  # a remark before JSON, which some readers skip; or packed
+        raise ValueError("another form")
+    elif re.search(rb"content-disposition", body, re.IGNORECASE):
+        # By the names and not by the line between the parts: which line that
+        # is stands elsewhere, and another can be there as a blind.
+        for part in re.finditer(rb'content-disposition:[^\r\n]{0,300}?\bname="?([^";\r\n]{1,100})[^\r\n]{0,500}((?:\r?\n[^\r\n]{1,500}){0,5})\r?\n\r?\n([^\r\n]{0,1000})', body, re.IGNORECASE):
+            found.append((part[1].decode("latin-1").strip(), part[3].strip().decode("latin-1").lower()))
+    elif b"=" in body:
         for piece in body.split(b"&"):
             name, _, value = piece.partition(b"=")
             if len(name) < 300:
@@ -335,7 +340,7 @@ def _graver(fields: list[tuple[str, str]]) -> tuple[str, str]:
     """A change by which something goes, or is opened to all."""
     for name, value in fields:
         name, value = name.lower(), value.lower()
-        if (name, value) in (("private", "false"), ("private", "0"), ("visibility", "public")):
+        if name == "private" and value in ("false", "0", "null", "", "no", "off") or name == "visibility" and value not in ("private", ""):
             return OPEN, "making it public"
         if name == "_method" and value not in ("get", "post", "put", "patch"):
             return DESTROY, "as DELETE"
@@ -348,8 +353,9 @@ def _graver(fields: list[tuple[str, str]]) -> tuple[str, str]:
 # project: to write one is to run a program. No undoing brings that back.
 _RUNS = re.compile(r"(?:^|/)(?:\.(?:github|gitea|forgejo)/(?:workflows|actions)(?:/|$)|action\.ya?ml$|\.gitlab-ci\.ya?ml$|\.circleci(?:/|$)|\.travis\.ya?ml$|azure-pipelines\.ya?ml$|jenkinsfile$|\.buildkite(?:/|$)|bitbucket-pipelines\.ya?ml$|\.drone\.ya?ml$|\.woodpecker(?:/|\.ya?ml$))", re.IGNORECASE)
 RUNS_IT = "a file that runs by itself"
-# In a tree a folder can be made first and given its place later.
-_IN_A_TREE = re.compile(r"(?:^|/)\.(?:github|gitea|forgejo|circleci|buildkite|woodpecker)(?:/|$)|^(?:workflows|actions)(?:/|$)", re.IGNORECASE)
+# In a tree a folder can be made first and given its place later: then what is
+# in it isn't seen.
+_IN_A_TREE = re.compile(r"(?:^|/)\.(?:github|gitea|forgejo)/?", re.IGNORECASE)
 
 
 def _runs(path: str) -> bool:
@@ -360,7 +366,16 @@ _SQL = re.compile(r"\b(?:drop|truncate|delete|alter|grant|revoke|do|execute|call
 
 
 def act_of(host: str, method: str, target: str, body: bytes = b"", whole: bool = True) -> Act:
-    """What a request does. When in doubt it is the graver of two."""
+    """What a request does. When in doubt it is the graver of two; and on
+    GitHub all that isn't known as an everyday change is in doubt."""
+    act = _by_its_form(host, method, target, body, whole)
+    if host != github.HOST or act.kind != WRITE or act.method == "MUTATION":
+        return act
+    why = github.not_daily(act.method, target, body) if whole else github.UNREAD
+    return act if why is None else replace(act, kind=UNKNOWN, why=why)
+
+
+def _by_its_form(host: str, method: str, target: str, body: bytes, whole: bool) -> Act:
     raw, _, query = target.partition("?")
     parts = [p for p in urllib.parse.unquote(raw).split("/") if p not in ("", ".")]
     if ".." in parts:  # a service may read it one way and we another
@@ -368,7 +383,7 @@ def act_of(host: str, method: str, target: str, body: bytes = b"", whole: bool =
     method = method.upper()
     if method not in _METHODS:
         return Act(host, "ANY", "/", DESTROY)
-    if parts and parts[-1].lower() == "graphql":
+    if raw == "/graphql" if host == github.HOST else parts and parts[-1].lower() == "graphql" and (method == "POST" or (method == "GET" and "query=" in query)):
         return _graphql(host, method, target, body)
     known = _known_address(host, parts)
     said, place = known if known else ([_part(p) for p in parts], "")
@@ -385,7 +400,7 @@ def act_of(host: str, method: str, target: str, body: bytes = b"", whole: bool =
         return Act(host, method, address, kind, place)
     if method in ("GET", "HEAD", "OPTIONS"):
         last = _words(telling[-1]) if telling else []
-        grave = any(n == "_method" for n, _ in urllib.parse.parse_qsl(query)) or bool(last and last[0] in _GONE_BY_GET)
+        grave = any(n == "_method" for n, _ in urllib.parse.parse_qsl(query)) or bool(host != github.HOST and last and last[0] in _GONE_BY_GET)
         return Act(host, method, address, DESTROY if grave else READ, place)
     if method == "POST" and (asks := _ASKS.get(host)) and re.fullmatch(asks, "/" + "/".join(parts)):
         return Act(host, method, address, READ, place)
@@ -404,10 +419,12 @@ def act_of(host: str, method: str, target: str, body: bytes = b"", whole: bool =
         return Act(host, method, address, DESTROY, place, "with SQL that can delete")
     if any(map(_runs, ["/".join(parts), *(v for n, v in fields if n.lower() in ("path", "file_path", "filename", "previous_path"))])):
         return Act(host, method, address, OPEN, place, RUNS_IT)
-    if telling and telling[-1] == "trees" and any(_IN_A_TREE.search(v) for n, v in fields if n == "path"):
+    if telling and telling[-1] == "trees" and any(_IN_A_TREE.fullmatch(v) for n, v in fields if n == "path"):
         return Act(host, method, address, OPEN, place, RUNS_IT)
     if host == "api.github.com" and telling and (telling[-1] == "pages" or telling[-1] in ("approve", "pending_deployments", "deployment_protection_rule") and "runs" in telling):
         return Act(host, method, address, OPEN, place, "that shows it to all" if telling[-1] == "pages" else "that runs something")
+    if host == "gitlab.com" and method == "PUT" and telling and telling[-1] == "merge":
+        return Act(host, method, address, OPEN, place, "that can run someone's code")
     if telling and telling[-1] in ("dispatches", "rerun", "rerun-failed-jobs", "deployments", "deploy", "trigger"):
         return Act(host, method, address, OPEN, place, "that runs something")
     if _LIGHT_ADDRESS.fullmatch(address) and host == "api.github.com":
@@ -452,6 +469,7 @@ class Book:
                 CREATE TABLE IF NOT EXISTS acts (server TEXT, host TEXT, act TEXT, kind TEXT, first REAL, last REAL, times INTEGER, allowed INTEGER, PRIMARY KEY (server, host, act));
                 CREATE TABLE IF NOT EXISTS prints (print BLOB, source TEXT, at REAL, PRIMARY KEY (print, source)) WITHOUT ROWID;
                 CREATE INDEX IF NOT EXISTS prints_at ON prints (at);
+                CREATE TABLE IF NOT EXISTS commits (sha TEXT PRIMARY KEY, at REAL);
             """)
             if not db.execute("SELECT 1 FROM salt").fetchone():
                 db.execute("INSERT INTO salt VALUES (?)", (secrets.token_bytes(16),))
@@ -497,6 +515,16 @@ class Book:
             rows = db.execute("SELECT server, host, act, kind, first, last, times, allowed FROM acts" + (" WHERE server=?" if server else "") + " ORDER BY server, host, kind, act", (server,) if server else ()).fetchall()
         return [dict(zip(("server", "host", "act", "kind", "first", "last", "times", "allowed"), row)) for row in rows]
 
+    def made(self, commit: str) -> None:
+        """A commit was made on GitHub through Legwork."""
+        with self._lock, closing(self._open()) as db, db:
+            db.execute("INSERT OR REPLACE INTO commits VALUES (?,?)", (commit, time.time()))
+            db.execute("DELETE FROM commits WHERE at < ?", (time.time() - 30 * 24 * 3600,))
+
+    def is_made(self, commit: str) -> bool:
+        with self._lock, closing(self._open()) as db:
+            return db.execute("SELECT 1 FROM commits WHERE sha=?", (commit,)).fetchone() is not None
+
     def came(self, source: str, prints: Iterable[bytes]) -> None:
         """Private text came from `source`. Of a large one a part is kept,
         and when there are too many every second one goes, by chance: so long
@@ -537,14 +565,14 @@ def texts(data: bytes) -> Iterator[str]:
     and not its names, which are the same in every answer of a service."""
     text = data.decode("utf-8", "replace")
     try:
-        waiting = [json.loads(text)]
+        waiting = [json.loads(text, object_pairs_hook=_every)]
     except (ValueError, RecursionError):
         # Events, one a line; form fields; or simply text.
         parts = [line.partition("data:")[2] if line.startswith("data:") else line for line in text.splitlines()]
         waiting = []
         for part in parts:
             try:
-                waiting.append(json.loads(part))
+                waiting.append(json.loads(part, object_pairs_hook=_every))
             except (ValueError, RecursionError):
                 waiting.append(urllib.parse.unquote_plus(part) if "%" in part or "=" in part else part)
         waiting = ["\n".join(w for w in waiting if isinstance(w, str)), *(w for w in waiting if not isinstance(w, str))]
@@ -557,6 +585,12 @@ def texts(data: bytes) -> Iterator[str]:
             waiting += one
         elif isinstance(one, str) and len(one) >= 20:
             yield from _unpacked(one)
+
+
+def _every(pairs: list[tuple[str, object]]) -> dict:
+    """A name that stands twice has two values, and a service takes one."""
+    found = dict(pairs)
+    return found if len(found) == len(pairs) else {**found, "": [value for _, value in pairs]}
 
 
 def _is_text(data: bytes) -> bool:
@@ -582,10 +616,11 @@ def _unpacked(text: str) -> Iterator[str]:
     yield text
 
 
-def by_place(data: bytes, place: str = "") -> dict[str, list[str]]:
+def by_place(data: bytes, place: str = "", goes_down: bool = True) -> dict[str, list[str]]:
     """The texts in an answer of GitHub's, by the repository each came from:
     in what is said of one there can be a piece of another. `place` is where
-    it is from if it doesn't say, or ""."""
+    it is from if it doesn't say, or "". `goes_down`: what stands in a thing
+    is from where that is."""
     found: dict[str, list[str]] = {}
     try:
         waiting = [(json.loads(data), place)]
@@ -594,8 +629,8 @@ def by_place(data: bytes, place: str = "") -> dict[str, list[str]]:
     while waiting:
         one, place = waiting.pop()
         if isinstance(one, dict):
-            place = _says_where(one) or place
-            waiting += [(value, place) for value in one.values()]
+            here = _says_where(one) or place
+            waiting += [(value, here if goes_down or isinstance(value, str) else place) for value in one.values()]
         elif isinstance(one, list):
             waiting += [(value, place) for value in one]
         elif isinstance(one, str) and len(one) >= 20:
@@ -626,8 +661,9 @@ def _pieces(text: str) -> str:
     In a long one something can be written."""
     def link(match: re.Match) -> str:
         rest = urllib.parse.unquote_plus(match[1])
-        return rest if len(rest) > 60 else " "
+        return rest if len(rest) > 60 or many else " "
 
+    many = sum(len(one) for one in re.findall(r"https?://[^\s/?#]*(\S*)", text)) > 200  # and in many short ones
     return re.sub(r"[\W_]+", "", re.sub(r"https?://[^\s/?#]*(\S*)", link, text).casefold())
 
 
@@ -640,7 +676,9 @@ def looked_through(data: bytes, salt: bytes) -> tuple[set[bytes], bool]:
     that is all of it. A small package can hold very much."""
     from legwork.chips import layers
 
-    return _prints_of((text for layer in layers(data) if _is_text(layer) for text in texts(layer)), salt)
+    left_out: list[str] = []
+    found, whole = _prints_of((text for layer in layers(data, left_out) if _is_text(layer) for text in texts(layer)), salt)
+    return found, whole and not left_out
 
 
 def _prints_of(every: Iterable[str], salt: bytes) -> tuple[set[bytes], bool]:
@@ -684,7 +722,7 @@ def _rolling(data: bytes) -> list[int]:
     return found
 
 
-_HOW = {DESTROY: "it destroys something", OPEN: "it opens something to others", WRITE: "it writes something", READ: "it reads something"}
+_HOW = {DESTROY: "it destroys something", OPEN: "it opens something to others", UNKNOWN: "Legwork doesn't know what it does", WRITE: "it writes something", READ: "it reads something"}
 
 
 def _to_allow(server: str, act: Act) -> str:
@@ -724,7 +762,7 @@ def keep(book: Book, act: Act, data: bytes) -> list[str]:
     """Remembers the text of an answer, and says from which places it was."""
     # A file is what its writer wrote: it says nothing about where it is.
     if act.host == "api.github.com" and not re.search(r"/contents/|/blobs/|/readme|/tarball|/zipball", act.address) and act.why != OTHER_NAMES:
-        found = by_place(data, act.place)
+        found = by_place(data, act.place, act.method != "QUERY" or bool(act.place))
         for place, several in found.items():
             book.came(f"{act.host} {place}".strip(), _prints_of(several, book.salt)[0])
         return [p for p in found if p]
@@ -752,33 +790,11 @@ def leaving(book: Book, here: str, body: bytes, target: str = "") -> tuple[dict[
     return {source: left for source, several in found.items() if (left := several - ours)}, whole
 
 
-_NODE = re.compile(r"[A-Z][A-Za-z]{0,7}_[A-Za-z0-9_-]{8,80}|MD[A-Za-z0-9+/]{10,80}={0,2}")
-
-
 def nodes(body: bytes) -> tuple[list[str], list[str]]:
     """The things that a change by GraphQL names on GitHub: by number, and
-    repositories by name. What is called an id is one, whatever its form."""
-    ids, names = [], []
+    repositories by name."""
     try:
-        asked = json.loads(body)
-        several = asked if isinstance(asked, list) else [asked]
-        pairs = [pair for one in several for pair in re.findall(r'(\w+)\s*:\s*"([^"]*)"', " ".join(_tokens(one["query"])))]
-    except (ValueError, KeyError, TypeError, RecursionError):
+        asked = github.read(body)
+        return github.named_in(asked, _tokens(asked["query"]))
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
         return [], []
-    waiting = [("", one.get("variables")) for one in several]
-    while waiting:
-        name, one = waiting.pop()
-        if isinstance(one, dict):
-            waiting += one.items()
-        elif isinstance(one, list):
-            waiting += [(name, value) for value in one]
-        elif isinstance(one, str):
-            pairs.append((name, one))
-    for name, value in pairs:
-        if name == "clientMutationId":
-            continue
-        if re.search(r"(?:^i|I)ds?$", name) or _NODE.fullmatch(value):
-            ids.append(value)
-        elif name.lower().endswith("namewithowner"):
-            names.append(value.lower())
-    return list(dict.fromkeys(ids)), list(dict.fromkeys(names))

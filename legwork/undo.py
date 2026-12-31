@@ -38,7 +38,7 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from legwork import acts
+from legwork import acts, github
 
 # (method, target, what to send) -> (status, the JSON that came, or None)
 Ask = Callable[[str, str, "dict | None"], "tuple[int, object]"]
@@ -170,7 +170,12 @@ def _github(ask: Ask, method: str, path: str, query: str, asked: dict) -> Back |
     if method == "PATCH" and re.fullmatch(r"/repos/[^/]+/[^/]+", path):
         return _changed(ask, path, asked, True, set(asked) <= {"archived", "description", "homepage", "has_issues", "has_wiki", "has_projects", "default_branch"})
     if method == "PATCH" and re.fullmatch(r"/repos/[^/]+/[^/]+/(?:issues|pulls)/(?:comments/)?\d+", path):
-        return _changed(ask, path, asked, True, True)
+        back = _changed(ask, path, asked, True, True)
+        if back.was.get("state") == "open":
+            # Of one that was opened again GitHub says that it was, and there
+            # is no way to have it say nothing.
+            back.was.pop("state_reason", None)
+        return back
     return None
 
 
@@ -196,18 +201,18 @@ def _blob(data: bytes) -> str:
 
 def wanted(act: acts.Act) -> bool:
     """Whether the user counts on a way back from it: docs/undo.md says so."""
-    return act.host == "api.github.com" and act.method in ("PUT", "PATCH", "DELETE") and bool(re.search(r"/contents/|/git/refs/|/(?:issues|pulls)/(?:comments/)?\{id\}$|^/repos/\{owner\}/\{repo\}$", act.address))
+    return act.host == "api.github.com" and act.method in ("PUT", "PATCH", "DELETE") and bool(re.search(r"/contents/|/git/refs/|/(?:issues|pulls)/(?:comments/)?\{id\}$|^/repos/\{owner\}/\{repo\}$|^/repositories/\{repository\}$", act.address))
 
 
 def way_back(ask: Ask, act: acts.Act, target: str, body: bytes) -> Back | None:
     """How to undo a request that wasn't sent yet, or None."""
-    if act.kind not in (acts.WRITE, acts.DESTROY) or act.method not in ("PATCH", "PUT", "DELETE") or len(body) > 2 * 1024 * 1024:
+    if act.kind not in (acts.WRITE, acts.DESTROY, acts.UNKNOWN) or act.method not in ("PATCH", "PUT", "DELETE") or len(body) > 2 * 1024 * 1024:
         return None
     path, _, query = target.partition("?")
-    if re.search(r"%00|//|/\.{1,2}(?:/|$)|%2e", path, re.IGNORECASE) or (act.host != "api.github.com" and "%2f" in path.lower()) or "webhook" in path or "/hooks" in path:
+    if re.search(r"%00|//|/$|/\.{1,2}(?:/|$)|%2e", path, re.IGNORECASE) or (act.host != "api.github.com" and "%2f" in path.lower()) or "webhook" in path or "/hooks" in path:
         return None  # one address for us and another for the service
     try:
-        asked = json.loads(body, object_pairs_hook=acts._once) if body.strip() else {}
+        asked = json.loads(body, object_pairs_hook=github.once) if body.strip() else {}
         if not isinstance(asked, dict):
             return None
         found = _github(ask, act.method, path, query, asked) if act.host == "api.github.com" else _notion(ask, act.method, path) if act.host == "api.notion.com" else None
@@ -333,15 +338,20 @@ def undo(ask: Ask, way: dict, anyway: bool = False) -> str:
 # --- what a change brings along ------------------------------------------------------------------
 
 
-STRANGER, NOT_READ = "that brings in a stranger's code", "that brings in what can't be looked through"
+STRANGER, NOT_READ, NOT_KNOWN = "that brings in a stranger's code", "that brings in what can't be looked through", "that brings in commits that are on no branch"
 
 
-def brings(ask: Ask, act: acts.Act, target: str, body: bytes) -> str:
+def brings(ask: Ask, act: acts.Act, target: str, body: bytes, made: Callable[[str], bool] = lambda commit: False) -> str:
     """Merging, or moving a branch, is one small request, and can bring in a
     program that runs at once with the project's secrets. What it is that it
-    brings, or "" for nothing of that kind."""
+    brings, or "" for nothing of that kind.
+
+    On GitHub a commit of a stranger's fork can be named in the repository it
+    was forked from, as if it were there; and its writer's name can be made
+    up. So a commit that is named by its number has to be on a branch here,
+    or be one that was made through Legwork (`made`)."""
     path = urllib.parse.unquote(target.partition("?")[0])
-    merge = re.fullmatch(r"(/repos/[^/]+/[^/]+)/pulls/(\d+)/(?:merge|update-branch)", path)
+    merge = re.fullmatch(r"(/repos/[^/]+/[^/]+)/pulls/(\d+)/(merge|update-branch)", path)
     ref = re.fullmatch(r"(/repos/[^/]+/[^/]+)/git/refs(?:/(.+))?", path)
     branches = re.fullmatch(r"(/repos/[^/]+/[^/]+)/merges", path)
     try:
@@ -352,37 +362,62 @@ def brings(ask: Ask, act: acts.Act, target: str, body: bytes) -> str:
                 return NOT_READ
             if not one["head"]["repo"] or one["head"]["repo"]["full_name"] != one["base"]["repo"]["full_name"]:
                 return STRANGER
-            return _look(ask, merge[1], one["base"]["sha"], one["head"]["sha"])
+            # The other way round it brings what the project has already.
+            return _look(ask, merge[1], one["base"]["sha"], one["head"]["sha"]) if merge[3] == "merge" else ""
         if branches and act.method == "POST":
-            return _look(ask, branches[1], str(asked["base"]), str(asked["head"]))
+            home, base, head = branches[1], str(asked["base"]), str(asked["head"])
+            on_a_branch = not _A_HASH.fullmatch(head)
+            if on_a_branch:  # and not another name, such as that of a pull request
+                status, now = ask("GET", f"{home}/git/ref/heads/{urllib.parse.quote(head)}", None)
+                if status != 200:
+                    return NOT_READ
+                head = now["object"]["sha"]
+            return _look(ask, home, base, head, None if on_a_branch else made)
         if ref and act.method in ("POST", "PATCH"):
-            new = str(asked["sha"])
+            home, new = ref[1], str(asked["sha"])
             if not _A_HASH.fullmatch(new):
                 return NOT_READ
             if ref[2]:
-                status, now = ask("GET", f"{ref[1]}/git/ref/{urllib.parse.quote(ref[2])}", None)
-                old = now["object"]["sha"] if status == 200 else ""
-            else:
-                status, home = ask("GET", ref[1], None)
-                old = home["default_branch"] if status == 200 else ""
-            status, several = ask("GET", f"{ref[1]}/commits/{new}/pulls", None)
-            if status != 200 or not old:
+                status, now = ask("GET", f"{home}/git/ref/{urllib.parse.quote(ref[2])}", None)
+                return _look(ask, home, now["object"]["sha"], new, made, True) if status == 200 else NOT_READ
+            status, now = ask("GET", home, None)
+            if status != 200:
                 return NOT_READ
-            if any(not one["head"]["repo"] or one["head"]["repo"]["full_name"] != one["base"]["repo"]["full_name"] for one in several):
-                return STRANGER
-            return _look(ask, ref[1], old, new)
-    except (OSError, ValueError, KeyError, TypeError, IndexError):
+            if _on_a_branch(ask, home, new):
+                return ""  # a second name for what is there
+            return _look(ask, home, now["default_branch"], new, made)
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
         return NOT_READ
     return ""
 
 
-def _look(ask: Ask, home: str, old: str, new: str) -> str:
-    # Both ways: an old state can have a file that runs, and that was taken
-    # away since, for a reason.
-    for one, other in ((old, new), (new, old)):
-        status, said = ask("GET", f"{home}/compare/{urllib.parse.quote(one, safe='')}...{urllib.parse.quote(other, safe='')}", None)
-        if status != 200 or not isinstance(said["files"], list) or len(said["files"]) >= 300:  # it shows no more
+def _on_a_branch(ask: Ask, home: str, commit: str) -> bool:
+    status, said = ask("GET", f"{home}/commits/{commit}/branches-where-head", None)
+    return status == 200 and isinstance(said, list) and bool(said)
+
+
+def _look(ask: Ask, home: str, old: str, new: str, made: Callable[[str], bool] | None = None, moved: bool = False) -> str:
+    """What comes to `old` with `new`. With `made`, each commit has to be a
+    known one. `moved`: and it takes the place of the old one, so that what
+    was taken away since can come back."""
+    said = _compared(ask, home, old, new)
+    if said is None:
+        return NOT_READ
+    if made and said["commits"] and not all(made(str(one["sha"])) for one in said["commits"]) and not _on_a_branch(ask, home, new):
+        return NOT_KNOWN
+    every = [said]
+    if moved and said["status"] not in ("ahead", "identical"):
+        every.append(_compared(ask, home, new, old))
+    for one in every:
+        if one is None:
             return NOT_READ
-        if any(acts._runs(str(f["filename"])) or acts._runs(str(f.get("previous_filename") or "")) for f in said["files"]):
+        if any(acts._runs(str(f["filename"])) or acts._runs(str(f.get("previous_filename") or "")) for f in one["files"]):
             return acts.RUNS_IT
     return ""
+
+
+def _compared(ask: Ask, home: str, one: str, other: str) -> dict | None:
+    status, said = ask("GET", f"{home}/compare/{urllib.parse.quote(one, safe='')}...{urllib.parse.quote(other, safe='')}", None)
+    if status != 200 or not isinstance(said["files"], list) or len(said["files"]) >= 300 or said["total_commits"] != len(said["commits"]):  # it shows no more
+        return None
+    return said

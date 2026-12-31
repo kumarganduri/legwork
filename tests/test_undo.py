@@ -34,7 +34,8 @@ class GitHub:
         self.fails = False
         self.hidden = False  # the key has lost its access
         self.pulls = {7: ("me/p", ["src/a.py"]), 8: ("stranger/p", ["src/a.py"]), 9: ("me/p", ["src/a.py", ".github/workflows/x.yml"])}
-        self.brought: dict[str, list[str]] = {}  # commit -> files that differ from the branch
+        # A commit: the one before it, and the files it changes. main is at A.
+        self.commits = {"0" * 40: (None, [".github/workflows/old.yml"]), A: ("0" * 40, ["src/a.py"]), B: (A, ["src/b.py"])}
         self.merged: list[int] = []
 
     def answer(self, line: str, head: bytes, text: bytes) -> tuple[int, object]:
@@ -59,11 +60,26 @@ class GitHub:
         if rest[:1] == ["pulls"] and rest[2:] == ["merge"]:
             self.merged.append(int(rest[1]))
             return 200, {}
+        if rest[:1] == ["pulls"] and rest[2:] == ["update-branch"]:
+            return 202, {}
         if rest[:1] == ["compare"]:
-            files = next((self.pulls[int(e[4:])][1] for e in rest[1].split("...") if e.startswith("head")), None) or next((self.brought[e] for e in rest[1].split("...") if e in self.brought), [])
-            return 200, {"files": [{"filename": f} for f in files]}
-        if rest[:1] == ["commits"] and rest[2:] == ["pulls"]:
-            return 200, [{"head": {"repo": {"full_name": "stranger/p"}}, "base": {"repo": {"full_name": repo}}}] if rest[1] == "e" * 40 else []
+            if rest[1].startswith("base...head"):  # of a pull request
+                files = self.pulls[int(rest[1][11:])][1]
+                return 200, {"status": "diverged", "files": [{"filename": f} for f in files], "commits": [{"sha": "9" * 40}], "total_commits": 1}
+            # What the second one has that the first hasn't, as with three dots.
+            old, new = ([*self.line(self.refs.get((repo, f"heads/{one}"), one))] for one in rest[1].split("..."))
+            more = [c for c in new if c not in old]
+            return 200, {"status": "identical" if old == new else "ahead" if old[0] in new else "behind" if new[0] in old else "diverged", "files": [{"filename": f} for c in more for f in self.commits[c][1]],
+                         "commits": [{"sha": c} for c in reversed(more)], "total_commits": len(more)}
+        if rest[:1] == ["commits"] and rest[2:] == ["branches-where-head"]:
+            return 200, [{"name": n[6:]} for (r, n), at in self.refs.items() if r == repo and at == rest[1] and n.startswith("heads/")]
+        if rest == ["merges"]:
+            self.merged.append(what["head"])
+            return 201, {}
+        if rest == ["git", "commits"]:
+            made = f"{len(self.commits):040x}"
+            self.commits[made] = (what["parents"][0], ["src/new.py"])
+            return 201, {"sha": made}
         if repo not in self.repos:
             return 404, {}
         if not rest:
@@ -111,6 +127,11 @@ class GitHub:
                 one.update({**what, **({"labels": [{"name": n} for n in what["labels"]]} if "labels" in what else {}), **({"milestone": {"number": what["milestone"]}} if what.get("milestone") else {})})
             return 200, one
         return 404, {}
+
+    def line(self, commit: str | None):
+        while commit:
+            yield commit
+            commit = self.commits[commit][0]
 
     def state(self) -> dict:
         return copy.deepcopy({k: v for k, v in vars(self).items() if k in ("files", "refs", "repos", "issues", "blocks")})
@@ -203,11 +224,15 @@ def test_a_day_of_damage_is_undone_in_the_right_order(world, capsys):
     ("DELETE " + FILE + "?branch=dev", {"message": "m", "sha": undo._blob(b"dev text\n")}),  # which branch?
     ("PUT /repos/me/p/pulls/8/merge", {}), ("PUT /repos/me/p/pulls/9/merge", {}), ("PUT /repos/me/p/pulls/8/update-branch", {}),
     ("PATCH /repos/me/p/git/refs/heads/main", {"sha": "e" * 40, "force": True}), ("PATCH /repos/me/p/git/refs/heads/main", {"sha": "d" * 40}), ("POST /repos/me/p/git/refs", {"ref": "refs/heads/n", "sha": "e" * 40}),
-    ("POST /repos/me/p/merges", {"base": "main", "head": "d" * 40}), ("POST /repos/me/p/actions/runs/5/approve", None), ("POST /repos/me/p/actions/runs/5/pending_deployments", {"state": "approved"}),
+    ("POST /repos/me/p/merges", {"base": "main", "head": "d" * 40}), ("POST /repos/me/p/merges", {"base": "main", "head": "e" * 40}), ("POST /repos/me/p/merges", {"base": "main", "head": "ci"}),
+    ("POST /repos/me/p/merges", {"base": "main", "head": "refs/pull/8/head"}), ("PATCH /repos/me/p/git/refs/heads/main", {"sha": "f" * 40}), ("PATCH /repos/me/p/git/refs/heads/main", {"sha": "0" * 40, "force": True}),
+    ("PUT /repositories/5/pulls/8/merge", {}), ("PUT /repos/me/p/pulls/8/merge/", {}), ("PATCH /repositories/5/git/refs/heads/main", {"sha": B}), ("POST /repositories/5/merges", {"base": "main", "head": B}),
+    ("POST /repos/me/p/git/refs", {"ref": "refs/tags/v2", "sha": A}), ("DELETE /repos/me/p/git/refs/heads/main/", None), ("POST /repos/me/p/actions/runs/5/approve", None), ("POST /repos/me/p/actions/runs/5/pending_deployments", {"state": "approved"}),
 ])
 def test_what_has_no_sure_way_back_waits(line, body, world):
     github, exchange, made = world
-    github.brought["d" * 40] = [".github/workflows/x.yml"]
+    github.commits |= {"d" * 40: (A, [".github/workflows/x.yml"]), "e" * 40: (A, ["src/evil.py"]), "f" * 40: ("e" * 40, ["src/a.py"]), A: ("0" * 40, [".github/workflows/old.yml"])}  # main took one away
+    github.refs["me/p", "heads/ci"] = "d" * 40
     before = github.state()
     assert ask(exchange, made[0], line, body).startswith(b"HTTP/1.1 403") and github.state() == before and not github.merged
 
@@ -310,9 +335,43 @@ def test_a_secret_that_is_shown_as_stars_is_no_way_back():
     assert undo.way_back(lambda *a: (200, {"token": "old"}), act, "/v1/x", b'{"token":"new"}').sure is False
 
 
-def test_a_merge_of_one_s_own_goes(world):
+def test_what_one_does_every_day_with_branches_goes(world):
+    """The third review found that the first rules stopped much of this."""
     github, exchange, made = world
-    assert ask(exchange, made[0], "PUT /repos/me/p/pulls/7/merge", {}).startswith(b"HTTP/1.1 200") and github.merged == [7]
+    github.refs["me/p", "heads/main"] = "c" * 40
+    github.commits["c" * 40] = (A, [".github/workflows/old.yml"])  # and the workflow was changed on main since
+    for line, body in (("PUT /repos/me/p/pulls/7/merge", {}), ("PUT /repos/me/p/pulls/7/update-branch", {}), ("POST /repos/me/p/merges", {"base": "main", "head": "feat/x"}),
+                       ("POST /repos/me/p/git/refs", {"ref": "refs/heads/new", "sha": "c" * 40}), ("POST /repos/me/p/git/refs", {"ref": "refs/heads/from-an-older-one", "sha": A})):
+        assert ask(exchange, made[0], line, body)[9:11] == b"20", line
+    assert github.merged == [7, "feat/x"] and not exchange.stopped
+
+
+def test_a_commit_that_was_made_here_may_go_on_a_branch(world):
+    """As a server does it that sends several files at once."""
+    github, exchange, made = world
+    said = ask(exchange, made[0], "POST /repos/me/p/git/commits", {"message": "m", "tree": "t", "parents": [A]})
+    new = json.loads(said.partition(b"\r\n\r\n")[2])["sha"] if b"chunked" not in said else said[said.index(b'"sha": "') + 8:][:40].decode()
+    assert ask(exchange, made[0], "PATCH /repos/me/p/git/refs/heads/main", {"sha": new}).startswith(b"HTTP/1.1 200") and github.refs["me/p", "heads/main"] == new
+    github.commits["e" * 40] = (A, ["src/evil.py"])
+    said = ask(exchange, made[0], "POST /repos/me/p/git/commits", {"message": "m", "tree": "t", "parents": ["e" * 40]})  # and on top of a stranger's
+    new = said[said.index(b'"sha": "') + 8:][:40].decode()
+    assert ask(exchange, made[0], "PATCH /repos/me/p/git/refs/heads/main", {"sha": new}).startswith(b"HTTP/1.1 403")
+
+
+def test_an_issue_that_was_closed_with_a_reason_is_open_again(monkeypatch):
+    issue = {"state": "open", "state_reason": None}
+
+    def service(method, target, what):
+        if method == "PATCH":
+            issue.update(what)
+            if what["state"] == "open":
+                issue["state_reason"] = "reopened"
+        return 200, dict(issue)
+    monkeypatch.setattr(undo.time, "sleep", lambda s: None)
+    body = b'{"state":"closed","state_reason":"not_planned"}'
+    way = undo.way_back(service, acts.act_of("api.github.com", "PATCH", "/repos/me/p/issues/3", body), "/repos/me/p/issues/3", body)
+    issue.update(json.loads(body))
+    assert undo.undo(service, {"back": way, "host": "api.github.com", "public": 1, "place": "me/p"}) == undo.DONE and issue["state"] == "open"
 
 
 def test_out_of_sight_is_not_gone(world, capsys):

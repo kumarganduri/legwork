@@ -32,6 +32,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+import heapq
 import io
 import itertools
 import json
@@ -402,15 +403,22 @@ class Search:
         self._tail = text[-self._longest:]
 
 
-def layers(data: bytes) -> Iterator[bytes]:
+MOST_RUNS = 40
+
+
+def layers(data: bytes, left_out: list[str] | None = None) -> Iterator[bytes]:
     """The data, and what is packed in it, three deep: gzip, zlib, zip,
     base64, hex, and text of two bytes a letter. All together no more than a
-    few times MAX_KEPT: a small package can hold gigabytes."""
+    few times MAX_KEPT: a small package can hold gigabytes. When that wasn't
+    all, `left_out` says so."""
+    left_out = left_out if left_out is not None else []
     waiting, left = [(data, 0)], 4 * MAX_KEPT
     for one, depth in waiting:
         yield one
         left -= len(one)
-        if depth == 3 or left <= 0 or len(waiting) > 60:
+        if depth == 3 or left <= 0 or len(waiting) > 160:
+            if depth < 3:
+                left_out.append("deeper")
             continue
         inside: list[bytes] = []
         if b"\0" in one[:4096]:
@@ -423,8 +431,14 @@ def layers(data: bytes) -> Iterator[bytes]:
                 for member in box.infolist()[:20]:
                     if sum(map(len, inside)) < MAX_KEPT:
                         inside.append(box.open(member).read(MAX_KEPT // 8))
-        for run in itertools.islice(re.finditer(rb"[A-Za-z0-9+/_=-]{24,}", one), 20):
-            text = run[0].rstrip(b"=")
+        # The longest of them: twenty long words before it hid a packed text.
+        runs = [m.span() for m in re.finditer(rb"[A-Za-z0-9+/_=-]{24,}", one)]
+        if len(runs) > MOST_RUNS:
+            if sum(end - start >= 100 for start, end in runs) > MOST_RUNS:
+                left_out.append("runs")
+            runs = sorted(heapq.nlargest(MOST_RUNS, runs, key=lambda span: span[1] - span[0]))
+        for start, end in runs:
+            text = one[start:end].rstrip(b"=")
             with contextlib.suppress(ValueError):
                 inside.append(base64.b64decode(text.replace(b"-", b"+").replace(b"_", b"/") + b"=" * (-len(text) % 4)))
             with contextlib.suppress(ValueError):
@@ -741,11 +755,15 @@ class _Handler(socketserver.BaseRequestHandler):
         head = "\r\n".join([data.split(b"\r\n", 1)[0].decode("latin-1").replace("HTTP/1.0", "HTTP/1.1", 1), *ours, "Connection: close", *([] if empty else ["Transfer-Encoding: chunked"]), "", ""]).encode("latin-1")
         said = Head("", "", [("content-length", v) for v in lengths] + [("transfer-encoding", v) for v in parts])
         pieces: Iterable[bytes] = () if empty else body(came, said, True) if lengths or parts else came.until_the_end()
-        if guard and lengths and int(lengths[0]) <= 256 * 1024:
+        commits = act is not None and act.host == "api.github.com" and act.method == "POST" and act.address.endswith("/git/commits") and status == 201
+        if guard and (lengths and int(lengths[0]) <= 256 * 1024 or commits):
             # A short one is looked at whole, for an error that says so. A
             # longer one goes on as it comes, and is cut.
             whole = b"".join(pieces)
             self._came(act, status, whole)
+            if commits and self.server.exchange.book:
+                with contextlib.suppress(ValueError, KeyError, TypeError):
+                    self.server.exchange.book.made(str(json.loads(whole)["sha"]))
             if guard.sees(whole):
                 stopped(SHOWED_IT)
                 return self._say(client, 502)
@@ -998,8 +1016,10 @@ class Exchange:
             here = f"{act.host} {to}" if to else act.host
         shown = (to or "a place that GitHub doesn't name") if act.host == "api.github.com" else act.host
         found, all_of_it = acts.leaving(book, here, text, target)
-        sources = sorted(found, key=lambda s: -len(found[s]))[:12]
-        public = {s: self.is_public(s.partition(" ")[2]) if s.startswith("api.github.com ") else None for s in sources}
+        # All of them, or many public ones would hide the one that isn't. Of
+        # those that there is no time to ask about nothing is known.
+        sources = sorted(found, key=lambda s: -len(found[s]))
+        public = {s: self.is_public(s.partition(" ")[2]) if i < 30 and s.startswith("api.github.com ") else None for i, s in enumerate(sources)}
         known = set().union(*(found[s] for s in sources if public[s]))  # it stands in a public place as well
         for source in sources:
             left = found[source] - known
@@ -1044,7 +1064,7 @@ class Exchange:
         if act.host != "api.github.com" or act.kind not in (acts.WRITE, acts.DESTROY):
             return act
         key = next(c.key for c in self.chips if c.name in done)
-        why = undo.brings(asker(self.connect, act.host, key, _kept_headers(head)), act, head.target, text)
+        why = undo.brings(asker(self.connect, act.host, key, _kept_headers(head)), act, head.target, text, self.book.is_made if self.book else lambda commit: False)
         return acts.Act(act.host, act.method, act.address, acts.OPEN, act.place, why) if why else act
 
     def went(self, way: int, status: int, act: acts.Act | None) -> None:
@@ -1127,7 +1147,7 @@ class Exchange:
         if not ids:
             return {}
         where = "nameWithOwner isPrivate"
-        asked = json.dumps({"query": "query($ids:[ID!]!){nodes(ids:$ids){... on Repository{%s} ... on RepositoryNode{repository{%s}} ... on PullRequestReviewThread{repository{%s}}}}" % ((where,) * 3), "variables": {"ids": ids}})
+        asked = json.dumps({"query": "query($ids:[ID!]!){nodes(ids:$ids){... on Repository{%s} ... on RepositoryNode{repository{%s}} ... on PullRequestReviewThread{repository{%s}} ... on Label{repository{%s}} ... on Milestone{repository{%s}}}}" % ((where,) * 5), "variables": {"ids": ids}})
         said = self._ask_github("POST /graphql", asked.encode())
         found: dict[str, bool | None] = {}
         try:
