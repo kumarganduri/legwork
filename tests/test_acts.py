@@ -70,10 +70,23 @@ OPEN_TEXT = "This bug shows up when the window is smaller than the picture, and 
     ("api.github.com", "POST", "/graphql", {"query": "mutation M($x: In = {a: addStar}) { deleteRef(input: $x) { id } }"}, "MUTATION deleteRef", "destroys", ""),
     ("api.github.com", "POST", "/graphql", {"query": '{ a(b: """\\""" """) } mutation { deleteRef { id } }'}, "MUTATION deleteRef", "destroys", ""),
     ("api.github.com", "POST", "/graphql", {"query": "mutation { closeIssue(input: {}) { id } }"}, "MUTATION closeIssue", "writes", ""),
-    ("api.github.com", "POST", "/graphql", {"query": "mutation { updateRef(input: {force: true}) { id } }"}, "MUTATION updateRef by force", "destroys", ""),
+    ("api.github.com", "POST", "/graphql", {"query": "mutation { updateRef(input: {force: true}) { id } }"}, "MUTATION updateRef that can run someone's code", "opens", ""),
     ("api.github.com", "POST", "/graphql", b'{"query":"{a}","query":"mutation{deleteRef{id}}"}', "MUTATION something that can't be read", "destroys", ""),
     ("api.github.com", "POST", "/graphql?query=mutation{deleteRef{id}}", {"query": "{a}"}, "MUTATION something that can't be read", "destroys", ""),
-    ("api.github.com", "POST", "/graphql", {"query": "query($owner:String!){a}", "variables": {"owner": "Me", "name": "s"}}, "QUERY /graphql", "reads", "me/s"),
+    ("api.github.com", "POST", "/graphql", {"query": "query($owner:String!){a}", "variables": {"owner": "Me", "name": "s"}}, "QUERY /graphql", "reads", ""),
+    # And the third (2026-12-27).
+    ("api.github.com", "POST", "/graphql", {"query": "mutation { #c\r deleteRef(input: {}) { id } }"}, "MUTATION deleteRef", "destroys", ""),
+    ("api.github.com", "POST", "/graphql", {"query": "mutation { updateIssue(input: {force #c\n : true}) { id } }"}, "MUTATION updateIssue by force", "destroys", ""),
+    ("api.github.com", "POST", "/graphql", {"query": "mutation($f: Boolean) { updateIssue(input: {force: $f}) { id } }", "variables": {"f": True}}, "MUTATION updateIssue by force", "destroys", ""),
+    ("api.github.com", "POST", "/graphql", {"query": "mutation($f: Boolean = true) { updateIssue(input: {force: $f}) { id } }"}, "MUTATION updateIssue by force", "destroys", ""),
+    ("api.github.com", "POST", "/graphql", {"query": "mutation($i:I!){createCommitOnBranch(input:$i){id}}", "variables": {"i": {"fileChanges": {"deletions": [{"path": "a"}]}}}}, "MUTATION createCommitOnBranch", "destroys", ""),
+    ("api.github.com", "POST", "/graphql", {"query": "mutation { mergePullRequest(input: {}) { id } }"}, "MUTATION mergePullRequest that can run someone's code", "opens", ""),
+    ("api.github.com", "POST", "/repos/me/p/git/trees", {"tree": [{"path": "workflows/x.yml", "content": "x"}]}, "POST /repos/{owner}/{repo}/git/trees a file that runs by itself in me/p", "opens", "me/p"),
+    ("api.github.com", "POST", "/repos/me/p/git/trees", {"tree": [{"path": ".github", "sha": "x"}]}, "POST /repos/{owner}/{repo}/git/trees a file that runs by itself in me/p", "opens", "me/p"),
+    ("api.github.com", "POST", "/repos/me/p/pages", {"source": {}}, "POST /repos/{owner}/{repo}/pages that shows it to all in me/p", "opens", "me/p"),
+    ("api.example.com", "POST", "/items", b"--x\r\nContent-Disposition: form-data; name=_method\r\n\r\ndelete\r\n--x--\r\n", "POST /items as DELETE", "destroys", ""),
+    ("api.example.com", "POST", "/items", b"a=" + b"b" * 2_200_000 + b"&_method=delete", "POST /items as DELETE", "destroys", ""),
+    ("slack.com", "POST", "/api/x%1b[31mred", {}, "POST /api/{text}", "writes", ""),
     # Undoing it brings no secret back that it has sent away.
     ("api.github.com", "PUT", "/repos/me/p/contents/.github/workflows/ci.yml", {"content": "eA=="}, "PUT /repos/{owner}/{repo}/contents/{path} a file that runs by itself in me/p", "opens", "me/p"),
     ("api.github.com", "PUT", "/repos/me/p/contents/.github//workflows/ci.yml", {"content": "eA=="}, "PUT /repos/{owner}/{repo}/contents/{path} a file that runs by itself in me/p", "opens", "me/p"),
@@ -180,7 +193,12 @@ def github(tmp_path, monkeypatch):
         elif line.startswith("GET /repositories/77"):
             said = {"full_name": "me/secret", "private": True, "body": PLAN}
         elif b"RepositoryNode" in text:
-            said = {"data": {"nodes": [{"repository": {"nameWithOwner": "Me/Public" if b"I_public1234" in text else "me/secret", "isPrivate": b"I_public1234" not in text}}]}}
+            ids = json.loads(text)["variables"]["ids"]
+            said = {"data": {"nodes": [None if "nobody" in i else {"repository": {"nameWithOwner": "Me/Public" if "public" in i else "me/secret", "isPrivate": "public" not in i}} for i in ids]}}
+        elif line.startswith("POST /graphql") and b"mutation" not in text:
+            said = {"data": {"repository": {"url": "https://github.com/me/public/issues/1", "body": PLAN}}} if b"url: body" in text else {"data": {"repository": {"nameWithOwner": "me/secret", "body": PLAN}}}
+        elif line.startswith("GET /repos/me/public/issues/5/timeline"):
+            said = [{"source": {"issue": {"repository": {"full_name": "me/secret"}, "body": PLAN}}}]
         elif line.startswith("GET /repos/me/secret/issues/1"):
             part = json.dumps({"body": PLAN}).encode()
             client.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n" % (len(part), part))
@@ -389,3 +407,45 @@ def test_small_parts_add_up(github):
     ask(exchange, key, "GET /repos/me/secret/contents/plan.md")
     said = [ask(exchange, key, "POST /repos/me/public/issues", {"body": PLAN[i:i + 75]}) for i in range(0, len(PLAN) - 40, 40)]
     assert any(one.startswith(b"HTTP/1.1 403") for one in said)
+
+
+@pytest.mark.parametrize("read, asked", [
+    ("POST /graphql", {"query": "query($owner:String!,$name:String!){repository(owner:\"me\",name:\"secret\"){nameWithOwner body}}", "variables": {"owner": "me", "name": "public"}}),
+    ("POST /graphql", {"query": "{repository(owner:\"me\",name:\"secret\"){url: body}}"}), ("GET /repos/me/public/issues/5/timeline", None),
+])
+def test_private_text_is_not_taken_for_public(read, asked, github):
+    service, exchange, key = github
+    ask(exchange, key, read, asked)
+    assert ask(exchange, key, "POST /repos/me/public/issues", {"body": PLAN}).startswith(b"HTTP/1.1 403")
+
+
+def commit(**more):
+    return {"query": "mutation($i: I!) { createCommitOnBranch(input: $i) { commit { id } } }", "variables": {"i": {"message": {"headline": PLAN}, **more}}}
+
+
+@pytest.mark.parametrize("body", [
+    commit(branch={"repositoryNameWithOwner": "me/public", "branchName": "main"}, clientMutationId="PR_private0001"), commit(subjectId="I_public0001", ids=[f"I_private{n:04}" for n in range(30)]),
+    commit(subjectId="I_nobody0001", otherId="I_private0001"), commit(subjectId="odd", otherId="I_private0001"), commit(clientMutationId="PR_private0001"),
+])
+def test_a_private_thing_beside_it_is_no_blind(body, github):
+    service, exchange, key = github
+    ask(exchange, key, "GET /repos/me/secret/contents/plan.md")
+    if "odd" in str(body):
+        service.answer, before = (lambda c, h, t: before(c, h, t.replace(b'"odd"', b'"nobody"'))), service.answer
+    assert ask(exchange, key, "POST /graphql", body).startswith(b"HTTP/1.1 403")
+
+
+def test_a_large_form_is_read_quickly():
+    body = b"--x\r\n" + b'Content-Disposition: form-data; name="a"\r\nX: y\r\n' * 20_000
+    began = time.thread_time()
+    acts.act_of("api.example.com", "POST", "/items", body)
+    assert time.thread_time() - began < 1
+
+
+def test_many_large_requests_wait_for_one_another(github):
+    service, exchange, key = github
+    body = {"content": base64.b64encode(random.Random(2).randbytes(1_200_000)).decode()}
+    threads = [threading.Thread(target=ask, args=(exchange, key, f"PUT /repos/me/public/contents/{i}.bin", body)) for i in range(12)]
+    [t.start() for t in threads]
+    [t.join(60) for t in threads]
+    assert sum(b"PUT" in head[:4] for head, _ in service.got) == 12 and all(exchange.large.acquire(blocking=False) for _ in range(8))

@@ -131,7 +131,7 @@ def _known_address(host: str, parts: list[str]) -> tuple[list[str], str] | None:
             if want.endswith("*}"):
                 return said + [f"{{{want[1:-2]}}}"], "/".join(place)
             if want.endswith("!}"):  # the operation itself: kept
-                said.append(parts[number])
+                said.append(_part(parts[number]))
             elif want.startswith("{"):
                 said.append(want)
                 place.append(parts[number])
@@ -145,7 +145,7 @@ def _known_address(host: str, parts: list[str]) -> tuple[list[str], str] | None:
     return None
 
 
-_TOKEN = re.compile(r'"""(?:[^"\\]|\\"""|\\|"(?!""))*"""|"(?:[^"\\\n]|\\.)*"|#[^\n]*|\.\.\.|[A-Za-z_]\w*|-?\d[\w.+-]*|[{}()\[\]:!=$@|&]|[\s,\ufeff]+')
+_TOKEN = re.compile(r'"""(?:[^"\\]|\\"""|\\|"(?!""))*"""|"(?:[^"\\\n]|\\.)*"|#[^\n\r]*|\.\.\.|[A-Za-z_]\w*|-?\d[\w.+-]*|[{}()\[\]:!=$@|&]|[\s,\ufeff]+')
 _ENDS = {"(": ")", "[": "]", "{": "}"}
 
 
@@ -243,22 +243,49 @@ def _graphql(host: str, method: str, target: str, body: bytes) -> Act:
     except (ValueError, KeyError, TypeError, RecursionError):
         return Act(host, "MUTATION", "something that can't be read", DESTROY)
     if not names:
-        places = {p for one in asked if (p := _place_in(one))}
-        return Act(host, "QUERY", "/graphql", READ, places.pop() if len(places) == 1 and len(asked) == 1 and host == "api.github.com" else "")
-    kind, why = _graver(_fields(body, "") + [(n, v) for one in asked for n, v in re.findall(r"\b(visibility|force|private|archived)\s*:\s*(\w+)", one["query"])])
+        # Which repository it is about is said by the answer, and not by the
+        # question: that can name one and ask for another. With names of its
+        # own for the fields, the answer doesn't say it either.
+        return Act(host, "QUERY", "/graphql", READ, "", OTHER_NAMES if any(map(_renames, (one["query"] for one in asked))) else "")
+    given = _fields(body, "")
+    kind, why = _graver(given + [pair for one in asked for pair in _written(one)])
     heavy = [n for n in names if n not in _LIGHT]
     if any(_runs(v) for n, v in _fields(body, "") if n.lower() == "path") or any(_runs(t) for one in asked for t in re.findall(r'"([^"\\]{1,300})"', one["query"])):
         kind, why = OPEN, RUNS_IT
+    if set(names) & _BRINGS:
+        kind, why = OPEN, "that can run someone's code"
+    if any(n == "deletions" for n, _ in given) or any("deletions" in _tokens(one["query"]) for one in asked):
+        kind = DESTROY if kind not in GRAVE else kind
     kind = DESTROY if any(map(_goes, heavy)) else kind if kind in GRAVE else OPEN if any(map(_lets_in, heavy)) else WRITE
     return Act(host, "MUTATION", _short(", ".join(names)), kind, "", why)
 
 
-def _place_in(asked: dict) -> str:
-    """The one repository that a question is about, if its variables say it."""
-    given = asked.get("variables")
-    given = given if isinstance(given, dict) else {}
-    owner, name = given.get("owner"), given.get("name") or given.get("repo")
-    return f"{owner}/{name}".lower() if isinstance(owner, str) and isinstance(name, str) and _REPOSITORY.fullmatch(f"{owner}/{name}") else ""
+OTHER_NAMES = "with other names"
+_BRINGS = {"mergePullRequest", "enablePullRequestAutoMerge", "enqueuePullRequest", "mergeBranch", "updateRef", "updateRefs", "createRef", "createLinkedBranch", "updatePullRequestBranch", "approveDeployments"}
+
+
+def _renames(text: str) -> bool:
+    """Whether a question gives a field another name: `url: body`."""
+    deep = 0
+    for one in _tokens(text):
+        deep += (one == "(") - (one == ")")
+        if one == ":" and not deep:
+            return True
+    return False
+
+
+def _written(asked: dict) -> list[tuple[str, str]]:
+    """What a GraphQL document sets itself, or by a variable of its own."""
+    tokens, found = _tokens(asked["query"]), []
+    given = asked.get("variables") if isinstance(asked.get("variables"), dict) else {}
+    for i, one in enumerate(tokens[:-2]):
+        if one in ("visibility", "force", "private", "archived") and tokens[i + 1] == ":":
+            value = tokens[i + 2]
+            if value == "$":
+                name = "".join(tokens[i + 3:i + 4])
+                value = str(given[name]) if name in given else {"visibility": "public", "private": "false"}.get(one, "true")  # its default isn't looked for
+            found.append((one, value))
+    return found
 
 
 _REPOSITORY = re.compile(r"[\w.-]{1,100}/[\w.-]{1,100}", re.ASCII)
@@ -280,16 +307,27 @@ def _fields(body: bytes, query: str) -> list[tuple[str, str]]:
     if body and looks_like_json(body):
         def keep(pairs: list) -> dict:
             found.extend((n, str(v).lower()) for n, v in pairs if isinstance(v, (str, bool, int)) and len(str(v)) < 20_000)
+            found.extend((n, "") for n, v in pairs if isinstance(v, (list, dict)) and v)
             return dict(pairs)
 
         try:
             json.loads(body, object_pairs_hook=keep)
         except RecursionError:
             raise ValueError("too deep") from None
-    elif b"form-data" in body[:4096] or b"\r\nContent-Disposition" in body[:4096]:
-        found += [(n.decode("latin-1"), v.decode("latin-1").lower()) for n, v in re.findall(rb'name="([^"\r\n]{1,100})"(?:\r\n[^\r\n]+)*\r\n\r\n([^\r\n]{0,1000})\r\n', body)]
-    elif b"=" in body[:4096] and len(body) < LOOKED_AT:
-        found += [(n, v.lower()) for n, v in urllib.parse.parse_qsl(body.decode("latin-1"))]
+    elif re.search(rb"content-disposition", body[:4096], re.IGNORECASE):
+        start = body.find(b"--")
+        line = body[start:start + 200].partition(b"\r\n")[0].partition(b"\n")[0]
+        if start < 0 or len(line) < 3:
+            raise ValueError("no parts")
+        for part in body.split(line)[1:]:
+            top, _, value = part.partition(b"\r\n\r\n" if b"\r\n\r\n" in part[:2000] else b"\n\n")
+            if name := re.search(rb'\bname="?([^";\r\n]{1,100})', top[:2000]):
+                found.append((name[1].decode("latin-1").strip(), value[:1000].strip().decode("latin-1").lower()))
+    elif b"=" in body[:4096]:
+        for piece in body.split(b"&"):
+            name, _, value = piece.partition(b"=")
+            if len(name) < 300:
+                found.append((urllib.parse.unquote_plus(name.decode("latin-1")).strip(), urllib.parse.unquote_plus(value[:20_000].decode("latin-1")).strip().lower()))
     return found
 
 
@@ -301,15 +339,17 @@ def _graver(fields: list[tuple[str, str]]) -> tuple[str, str]:
             return OPEN, "making it public"
         if name == "_method" and value not in ("get", "post", "put", "patch"):
             return DESTROY, "as DELETE"
-        if value in ("true", "1") and name in ("force", "archived", "in_trash", "deleted"):
+        if value in ("true", "1") and name in ("force", "archived", "in_trash", "deleted", "erase_content"):
             return DESTROY, "by force" if name == "force" else "putting it away"
     return WRITE, ""
 
 
 # Files that a service runs as soon as they are there, with the secrets of the
 # project: to write one is to run a program. No undoing brings that back.
-_RUNS = re.compile(r"(?:^|/)(?:\.github/(?:workflows|actions)(?:/|$)|\.gitlab-ci\.ya?ml$|\.circleci(?:/|$)|\.travis\.ya?ml$|azure-pipelines\.ya?ml$|jenkinsfile$|\.buildkite(?:/|$)|bitbucket-pipelines\.ya?ml$|\.drone\.ya?ml$|\.woodpecker(?:/|\.ya?ml$))", re.IGNORECASE)
+_RUNS = re.compile(r"(?:^|/)(?:\.(?:github|gitea|forgejo)/(?:workflows|actions)(?:/|$)|action\.ya?ml$|\.gitlab-ci\.ya?ml$|\.circleci(?:/|$)|\.travis\.ya?ml$|azure-pipelines\.ya?ml$|jenkinsfile$|\.buildkite(?:/|$)|bitbucket-pipelines\.ya?ml$|\.drone\.ya?ml$|\.woodpecker(?:/|\.ya?ml$))", re.IGNORECASE)
 RUNS_IT = "a file that runs by itself"
+# In a tree a folder can be made first and given its place later.
+_IN_A_TREE = re.compile(r"(?:^|/)\.(?:github|gitea|forgejo|circleci|buildkite|woodpecker)(?:/|$)|^(?:workflows|actions)(?:/|$)", re.IGNORECASE)
 
 
 def _runs(path: str) -> bool:
@@ -364,6 +404,10 @@ def act_of(host: str, method: str, target: str, body: bytes = b"", whole: bool =
         return Act(host, method, address, DESTROY, place, "with SQL that can delete")
     if any(map(_runs, ["/".join(parts), *(v for n, v in fields if n.lower() in ("path", "file_path", "filename", "previous_path"))])):
         return Act(host, method, address, OPEN, place, RUNS_IT)
+    if telling and telling[-1] == "trees" and any(_IN_A_TREE.search(v) for n, v in fields if n == "path"):
+        return Act(host, method, address, OPEN, place, RUNS_IT)
+    if host == "api.github.com" and telling and (telling[-1] == "pages" or telling[-1] in ("approve", "pending_deployments", "deployment_protection_rule") and "runs" in telling):
+        return Act(host, method, address, OPEN, place, "that shows it to all" if telling[-1] == "pages" else "that runs something")
     if telling and telling[-1] in ("dispatches", "rerun", "rerun-failed-jobs", "deployments", "deploy", "trigger"):
         return Act(host, method, address, OPEN, place, "that runs something")
     if _LIGHT_ADDRESS.fullmatch(address) and host == "api.github.com":
@@ -538,14 +582,15 @@ def _unpacked(text: str) -> Iterator[str]:
     yield text
 
 
-def by_place(data: bytes) -> dict[str, list[str]]:
-    """The texts in an answer of GitHub's that is about many repositories, by
-    the repository each came from; "" where it doesn't say."""
+def by_place(data: bytes, place: str = "") -> dict[str, list[str]]:
+    """The texts in an answer of GitHub's, by the repository each came from:
+    in what is said of one there can be a piece of another. `place` is where
+    it is from if it doesn't say, or ""."""
     found: dict[str, list[str]] = {}
     try:
-        waiting = [(json.loads(data), "")]
+        waiting = [(json.loads(data), place)]
     except (ValueError, RecursionError):
-        return {"": list(texts(data))}
+        return {place: list(texts(data))}
     while waiting:
         one, place = waiting.pop()
         if isinstance(one, dict):
@@ -677,8 +722,9 @@ def is_text_kept(act: Act) -> bool:
 
 def keep(book: Book, act: Act, data: bytes) -> list[str]:
     """Remembers the text of an answer, and says from which places it was."""
-    if act.host == "api.github.com" and not act.place:
-        found = by_place(data)
+    # A file is what its writer wrote: it says nothing about where it is.
+    if act.host == "api.github.com" and not re.search(r"/contents/|/blobs/|/readme|/tarball|/zipball", act.address) and act.why != OTHER_NAMES:
+        found = by_place(data, act.place)
         for place, several in found.items():
             book.came(f"{act.host} {place}".strip(), _prints_of(several, book.salt)[0])
         return [p for p in found if p]
@@ -709,16 +755,30 @@ def leaving(book: Book, here: str, body: bytes, target: str = "") -> tuple[dict[
 _NODE = re.compile(r"[A-Z][A-Za-z]{0,7}_[A-Za-z0-9_-]{8,80}|MD[A-Za-z0-9+/]{10,80}={0,2}")
 
 
-def nodes(body: bytes) -> list[str]:
-    """The things a GraphQL request of GitHub's names, by their numbers."""
+def nodes(body: bytes) -> tuple[list[str], list[str]]:
+    """The things that a change by GraphQL names on GitHub: by number, and
+    repositories by name. What is called an id is one, whatever its form."""
+    ids, names = [], []
     try:
-        waiting, found = [json.loads(body)], []
-    except (ValueError, RecursionError):
-        return []
+        asked = json.loads(body)
+        several = asked if isinstance(asked, list) else [asked]
+        pairs = [pair for one in several for pair in re.findall(r'(\w+)\s*:\s*"([^"]*)"', " ".join(_tokens(one["query"])))]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return [], []
+    waiting = [("", one.get("variables")) for one in several]
     while waiting:
-        one = waiting.pop()
-        if isinstance(one, (dict, list)):
-            waiting += one.values() if isinstance(one, dict) else one
+        name, one = waiting.pop()
+        if isinstance(one, dict):
+            waiting += one.items()
+        elif isinstance(one, list):
+            waiting += [(name, value) for value in one]
         elif isinstance(one, str):
-            found += [one] if _NODE.fullmatch(one) else [t[1:-1] for t in re.findall(r'"[^"\s]{10,90}"', one) if _NODE.fullmatch(t[1:-1])] if "{" in one else []
-    return list(dict.fromkeys(found))
+            pairs.append((name, one))
+    for name, value in pairs:
+        if name == "clientMutationId":
+            continue
+        if re.search(r"(?:^i|I)ds?$", name) or _NODE.fullmatch(value):
+            ids.append(value)
+        elif name.lower().endswith("namewithowner"):
+            names.append(value.lower())
+    return list(dict.fromkeys(ids)), list(dict.fromkeys(names))

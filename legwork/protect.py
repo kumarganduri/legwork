@@ -918,10 +918,13 @@ def undo(which: str | None = None, since: str | None = None, anyway: bool = Fals
         return 1 if which or since else 0
     if not which and not since:
         print("What your servers changed, the newest first. Each can be put back:\n")
-        for w in found[:30]:
+        shown = [w for i, w in enumerate(found) if i < 30 or (w["grave"] and w["state"] != "undone")]
+        for w in shown:
             ago = int(now - w["at"])
             when = f"{ago // 60} min" if ago < 7200 else f"{ago // 3600} h" if ago < 172800 else f"{ago // 86400} days"
-            print(f"  {w['id']:4}  {when:>8} ago  {_shown(w['server'], 50)}: {_shown(w['act'], 120)}\n        " + ("undone" if w["state"] == "undone" else f"undo: {_shown(w['back'].says, 160)}"))
+            print(f"  {w['id']:4}  {when:>8} ago  {'! ' if w['grave'] else ''}{_shown(w['server'], 50)}: {_shown(w['act'], 120)}\n        " + ("undone" if w["state"] == "undone" else f"undo: {_shown(w['back'].says, 160)}"))
+        if len(shown) < len(found):
+            print(f"\nand {len(found) - len(shown)} older ones, none of them a deletion")
         print("\nlegwork undo NUMBER, legwork undo last, or legwork undo --since 2h")
         return 0
     keys = {}

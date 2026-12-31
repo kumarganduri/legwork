@@ -26,12 +26,16 @@ A, B = "a" * 40, "b" * 40
 class GitHub:
     def __init__(self) -> None:
         self.files = {("me/p", "main", "docs/a b.md"): b"old text\n", ("me/p", "dev", "docs/a b.md"): b"dev text\n"}
-        self.refs = {("me/p", "heads/main"): A, ("me/p", "heads/feat/x"): B, ("me/p", "tags/v1"): A}
-        self.repos = {"me/p": {"private": True, "description": "the old one", "archived": False, "name": "p"}, "me/open": {"private": False, "description": "x", "archived": False, "name": "open"}}
+        self.refs = {("me/p", "heads/main"): A, ("me/p", "heads/feat/x"): B, ("me/p", "heads/dev"): A, ("me/p", "tags/v1"): A}
+        self.repos = {"me/p": {"private": True, "description": "the old one", "archived": False, "name": "p", "default_branch": "main"}, "me/open": {"private": False, "description": "x", "archived": False, "name": "open"}}
         self.issues = {("me/p", 3): {"title": "Bug", "body": "It\r\nbreaks", "state": "open", "labels": [{"name": "bug"}, {"name": "p1"}], "assignees": [{"login": "me"}], "milestone": {"number": 4}}}
         self.blocks = {BLOCK: {"object": "block", "in_trash": False, "archived": False}}
         self.blobs = {undo._blob(t): t for t in self.files.values()}
         self.fails = False
+        self.hidden = False  # the key has lost its access
+        self.pulls = {7: ("me/p", ["src/a.py"]), 8: ("stranger/p", ["src/a.py"]), 9: ("me/p", ["src/a.py", ".github/workflows/x.yml"])}
+        self.brought: dict[str, list[str]] = {}  # commit -> files that differ from the branch
+        self.merged: list[int] = []
 
     def answer(self, line: str, head: bytes, text: bytes) -> tuple[int, object]:
         method, target = line.split()[:2]
@@ -48,6 +52,18 @@ class GitHub:
                 block.update(in_trash=what["in_trash"], archived=what["in_trash"])
             return 200, block
         repo, rest = "/".join(parts[1:3]), parts[3:]
+        if self.hidden:
+            return 404, {}
+        if rest[:1] == ["pulls"] and len(rest) == 2:
+            return 200, {"head": {"sha": f"head{rest[1]}", "repo": {"full_name": self.pulls[int(rest[1])][0]}}, "base": {"sha": "base", "repo": {"full_name": repo}}}
+        if rest[:1] == ["pulls"] and rest[2:] == ["merge"]:
+            self.merged.append(int(rest[1]))
+            return 200, {}
+        if rest[:1] == ["compare"]:
+            files = next((self.pulls[int(e[4:])][1] for e in rest[1].split("...") if e.startswith("head")), None) or next((self.brought[e] for e in rest[1].split("...") if e in self.brought), [])
+            return 200, {"files": [{"filename": f} for f in files]}
+        if rest[:1] == ["commits"] and rest[2:] == ["pulls"]:
+            return 200, [{"head": {"repo": {"full_name": "stranger/p"}}, "base": {"repo": {"full_name": repo}}}] if rest[1] == "e" * 40 else []
         if repo not in self.repos:
             return 404, {}
         if not rest:
@@ -58,7 +74,7 @@ class GitHub:
                 self.repos[repo].update(what)
             return 200, self.repos[repo]
         if rest[0] == "contents":
-            at = (repo, given.get("ref") or what.get("branch") or given.get("branch") or "main", "/".join(rest[1:]))
+            at = (repo, given.get("ref", "").removeprefix("refs/heads/") or what.get("branch") or given.get("branch") or "main", "/".join(rest[1:]))
             old = self.files.get(at)
             now = undo._blob(old) if old is not None else None
             if method == "GET":
@@ -135,7 +151,8 @@ CHANGES = {
     "a file is deleted": ("DELETE " + FILE, {"message": "m", "sha": undo._blob(b"old text\n")}, 200),
     "a file is deleted by its address": ("DELETE " + FILE + "?branch=dev&message=m&sha=" + undo._blob(b"dev text\n"), None, 200),
     "a branch is deleted": ("DELETE /repos/me/p/git/refs/heads/feat/x", None, 204),
-    "a tag is deleted": ("DELETE /repos/me/p/git/refs/tags/v1", None, 204),
+    "a file with a dot": ("PUT /repos/me/p/contents/.eslintrc", {"message": "m", "content": b64(b"new\n")}, 201),
+    "a file by another spelling": ("PUT /repos/me/p/contents/docs%2Fa%20b.md", {"message": "m", "content": b64(b"bad\n"), "sha": undo._blob(b"old text\n")}, 200),
     "a forced push": ("PATCH /repos/me/p/git/refs/heads/main", {"sha": B, "force": True}, 200),
     "an issue is emptied": ("PATCH /repos/me/p/issues/3", {"title": "x", "body": "", "state": "closed", "labels": [], "assignees": [], "milestone": None}, 200),
     "archived": ("PATCH /repos/me/p", {"archived": True}, 200),
@@ -182,11 +199,17 @@ def test_a_day_of_damage_is_undone_in_the_right_order(world, capsys):
 @pytest.mark.parametrize("line, body", [
     ("DELETE /repos/me/p", None), ("PATCH /repos/me/p", {"private": False}), ("PATCH /repos/me/p", {"archived": True, "private": False}), ("PATCH /repos/me/p", {"archived": True, "name": "q"}),
     ("DELETE " + FILE, {"message": "m", "sha": A}), ("DELETE /repos/me/p/git/refs/heads/none", None), ("DELETE /repos/me/p/git/refs/heads%2Fmain", None), ("DELETE /repos/me/p/issues/comments/7", None),
+    ("DELETE /repos/me/p/git/refs/tags/v1", None),  # its release would stay a draft
+    ("DELETE " + FILE + "?branch=dev", {"message": "m", "sha": undo._blob(b"dev text\n")}),  # which branch?
+    ("PUT /repos/me/p/pulls/8/merge", {}), ("PUT /repos/me/p/pulls/9/merge", {}), ("PUT /repos/me/p/pulls/8/update-branch", {}),
+    ("PATCH /repos/me/p/git/refs/heads/main", {"sha": "e" * 40, "force": True}), ("PATCH /repos/me/p/git/refs/heads/main", {"sha": "d" * 40}), ("POST /repos/me/p/git/refs", {"ref": "refs/heads/n", "sha": "e" * 40}),
+    ("POST /repos/me/p/merges", {"base": "main", "head": "d" * 40}), ("POST /repos/me/p/actions/runs/5/approve", None), ("POST /repos/me/p/actions/runs/5/pending_deployments", {"state": "approved"}),
 ])
 def test_what_has_no_sure_way_back_waits(line, body, world):
     github, exchange, made = world
+    github.brought["d" * 40] = [".github/workflows/x.yml"]
     before = github.state()
-    assert ask(exchange, made[0], line, body).startswith(b"HTTP/1.1 403") and github.state() == before
+    assert ask(exchange, made[0], line, body).startswith(b"HTTP/1.1 403") and github.state() == before and not github.merged
 
 
 def test_what_came_later_is_not_written_over(world, capsys):
@@ -213,11 +236,23 @@ def test_a_flood_is_stopped_all_the_same(world, monkeypatch):
     assert said == [b"204", b"204", b"204", b"403", b"403"]
 
 
+def test_nor_does_a_flood_pass_when_it_comes_at_once(world, monkeypatch):
+    github, exchange, made = world
+    monkeypatch.setattr(undo, "AT_ONCE", 3)
+    for i in range(12):
+        github.refs["me/p", f"heads/b{i}"] = A
+    said: list[bytes] = []
+    threads = [threading.Thread(target=lambda i=i: said.append(ask(exchange, made[0], f"DELETE /repos/me/p/git/refs/heads/b{i}")[9:12])) for i in range(12)]
+    [t.start() for t in threads]
+    [t.join(30) for t in threads]
+    assert sorted(said) == [b"204"] * 3 + [b"403"] * 9
+
+
 def test_with_strict_or_after_a_no_it_waits(world):
     github, exchange, made = world
     ask(exchange, made[0], "DELETE /repos/me/p/git/refs/heads/feat/x")
     exchange.book.allow("github", "DELETE /repos/{owner}/{repo}/git/refs/{ref} in me/p", False)
-    assert ask(exchange, made[0], "DELETE /repos/me/p/git/refs/tags/v1").startswith(b"HTTP/1.1 403")
+    assert ask(exchange, made[0], "DELETE /repos/me/p/git/refs/heads/feat/x").startswith(b"HTTP/1.1 403")
     exchange.strict = True
     assert ask(exchange, made[0], "PATCH /repos/me/p", {"archived": True}).startswith(b"HTTP/1.1 403")
 
@@ -225,14 +260,14 @@ def test_with_strict_or_after_a_no_it_waits(world):
 def test_without_room_for_the_way_back_it_does_not_go(world, monkeypatch):
     github, exchange, made = world
     monkeypatch.setattr(undo.Ways, "MOST_BYTES", 10)
-    assert ask(exchange, made[0], "DELETE /repos/me/p/git/refs/tags/v1").startswith(b"HTTP/1.1 403") and ("me/p", "tags/v1") in github.refs
+    assert ask(exchange, made[0], "DELETE /repos/me/p/git/refs/heads/feat/x").startswith(b"HTTP/1.1 403") and ("me/p", "heads/feat/x") in github.refs
     assert ask(exchange, made[0], *CHANGES["a file is written over"][:2]).startswith(b"HTTP/1.1 200")  # it needs no yes either way
 
 
 def test_what_the_service_refused_is_not_in_the_list(world):
     github, exchange, made = world
     github.fails = True
-    ask(exchange, made[0], "DELETE /repos/me/p/git/refs/tags/v1")
+    ask(exchange, made[0], "DELETE /repos/me/p/git/refs/heads/feat/x")
     assert [w["state"] for w in exchange.ways.all()] == ["unsure"]  # it can have been done
     github.fails = False
     ask(exchange, made[0], "PUT " + FILE, {"message": "m", "content": b64(b"x"), "sha": A})
@@ -241,7 +276,7 @@ def test_what_the_service_refused_is_not_in_the_list(world):
 
 def test_an_undo_that_fails_says_so(world, capsys):
     github, exchange, made = world
-    ask(exchange, made[0], "DELETE /repos/me/p/git/refs/tags/v1")
+    ask(exchange, made[0], "DELETE /repos/me/p/git/refs/heads/feat/x")
     github.fails = True
     assert protect.undo("last") == 1 and "did not work" in capsys.readouterr().out
     github.fails = False
@@ -273,3 +308,39 @@ def test_a_secret_that_is_shown_as_stars_is_no_way_back():
     act = acts.act_of("api.example.com", "PATCH", "/v1/x", b'{"token":"new"}')
     assert undo.way_back(lambda *a: (200, {"token": "********"}), act, "/v1/x", b'{"token":"new"}') is None
     assert undo.way_back(lambda *a: (200, {"token": "old"}), act, "/v1/x", b'{"token":"new"}').sure is False
+
+
+def test_a_merge_of_one_s_own_goes(world):
+    github, exchange, made = world
+    assert ask(exchange, made[0], "PUT /repos/me/p/pulls/7/merge", {}).startswith(b"HTTP/1.1 200") and github.merged == [7]
+
+
+def test_out_of_sight_is_not_gone(world, capsys):
+    github, exchange, made = world
+    ask(exchange, made[0], *CHANGES["a new file"][:2])
+    github.hidden = True
+    assert protect.undo("last") == 1 and "✓" not in capsys.readouterr().out
+    github.hidden = False
+    assert protect.undo("last") == 0 and ("me/p", "main", "new.md") not in github.files
+
+
+def test_a_text_that_was_cut_off_is_no_way_back():
+    act = acts.act_of("api.github.com", "PATCH", "/gists/abc", b'{"description":"x"}')
+    assert undo.way_back(lambda *a: (200, {"description": "y", "files": {"a": {"truncated": True}}}), act, "/gists/abc", b'{"description":"x"}') is None
+
+
+def test_a_change_with_no_way_back_is_told(world):
+    github, exchange, made = world
+    github.repos["me/p"]["description"] = {"odd": 1}
+    assert ask(exchange, made[0], "PATCH /repos/me/p", {"description": "x"}).startswith(b"HTTP/1.1 200")
+    assert exchange.stopped == ["github did PATCH /repos/{owner}/{repo} in me/p, and there is no way back from it"]
+
+
+def test_a_deletion_is_not_hidden_behind_small_changes(world, capsys):
+    github, exchange, made = world
+    ask(exchange, made[0], *CHANGES["a branch is deleted"][:2])
+    for i in range(33):
+        ask(exchange, made[0], "PATCH /repos/me/p/issues/3", {"title": str(i)})
+    protect.undo()
+    said = capsys.readouterr().out
+    assert "make feat/x again" in said and "3 older ones" in said

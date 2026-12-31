@@ -57,6 +57,7 @@ class Back:
     was: dict  # and before it
     steps: list[tuple[str, str, dict | None]] = field(default_factory=list)
     sure: bool = False
+    near: str = ""  # what has to be readable for "it is gone" to be true
 
 
 class NoWay(Exception):
@@ -94,26 +95,49 @@ def _old(before: object, asked: dict, github: bool) -> dict:
     return found
 
 
+def _whole(before: object) -> None:
+    """A service can show the start of a long text, and say so."""
+    waiting = [before]
+    while waiting:
+        one = waiting.pop()
+        if isinstance(one, dict):
+            if one.get("truncated") or one.get("incomplete_results"):
+                raise NoWay
+            waiting += one.values()
+        elif isinstance(one, list):
+            waiting += one
+
+
 def _changed(ask: Ask, target: str, asked: dict, github: bool, sure: bool = False) -> Back:
     if not asked or _NAMES_IT & set(asked):
         raise NoWay
     status, before = ask("GET", target, None)
     if status != 200:
         raise NoWay
+    _whole(before)
     old = _old(before, asked, github)
     new = {k: v for k, v in asked.items()}
     return Back(f"set {', '.join(sorted(asked))[:80]} back", target, new, old, [("PATCH", target, old)], sure)
 
 
 def _github(ask: Ask, method: str, path: str, query: str, asked: dict) -> Back | None:
+    if "/contents/" in path:
+        path = re.sub("%2f", "/", path, flags=re.IGNORECASE)  # the same to GitHub
+    if re.search("%2f", path, re.IGNORECASE):
+        raise NoWay
     file = re.fullmatch(r"(/repos/[^/]+/[^/]+/contents/)(.+)", path)
     ref = re.fullmatch(r"(/repos/[^/]+/[^/]+/git/)refs/((?:heads|tags)/.+)", path)
     if file and method in ("PUT", "DELETE"):
-        given = {**dict(urllib.parse.parse_qsl(query)), **asked}
+        if query and asked:
+            raise NoWay  # which of them counts?
+        given = asked or dict(urllib.parse.parse_qsl(query))
         branch = given.get("branch")
         if branch is not None and not isinstance(branch, str):
             raise NoWay
-        look = path + (f"?ref={urllib.parse.quote(branch, safe='')}" if branch else "")
+        home = file[1].removesuffix("/contents/")
+        # In full, for a tag can have the same name.
+        look = path + (f"?ref={urllib.parse.quote(f'refs/heads/{branch}', safe='')}" if branch else "")
+        near = f"{home}/git/ref/heads/{urllib.parse.quote(branch)}" if branch else home
         where = {"branch": branch} if branch else {}
         status, before = ask("GET", look, None)
         name = urllib.parse.unquote(file[2])
@@ -125,12 +149,12 @@ def _github(ask: Ask, method: str, path: str, query: str, asked: dict) -> Back |
             again = {"message": f"Undo: {name}"[:200], "content": {OF_GIT: f"{file[1].removesuffix('contents/')}git/blobs/{before['sha']}"}, **where}
             was = {"sha": before["sha"]}
             if method == "DELETE":
-                return Back(f"put the file {name} back", look, GONE, was, [("PUT", path, again)], True)
+                return Back(f"put the file {name} back", look, GONE, was, [("PUT", path, again)], True, near)
             new = _blob(base64.b64decode("".join(str(given["content"]).split())))
             return Back(f"put the old text of {name} back", look, {"sha": new}, was, [("PUT", path, {**again, "sha": new})], True)
-        if status == 404 and method == "PUT":
+        if status == 404 and method == "PUT" and not given.get("sha") and ask("GET", near, None)[0] == 200:
             new = _blob(base64.b64decode("".join(str(given["content"]).split())))
-            return Back(f"take the new file {name} away", look, {"sha": new}, GONE, [("DELETE", path, {"message": f"Undo: {name}"[:200], "sha": new, **where})], True)
+            return Back(f"take the new file {name} away", look, {"sha": new}, GONE, [("DELETE", path, {"message": f"Undo: {name}"[:200], "sha": new, **where})], True, near)
         raise NoWay
     if ref and method in ("PATCH", "DELETE"):
         look = f"{ref[1]}ref/{ref[2]}"
@@ -138,9 +162,11 @@ def _github(ask: Ask, method: str, path: str, query: str, asked: dict) -> Back |
         if status != 200 or not isinstance(before, dict) or not _A_HASH.fullmatch(str(before["object"]["sha"])):
             raise NoWay
         old, name = before["object"]["sha"], urllib.parse.unquote(ref[2]).partition("/")[2]
+        # A release whose tag goes becomes a draft, and stays one.
+        branch, near = ref[2].startswith("heads/"), ref[1].removesuffix("/git/")
         if method == "DELETE":
-            return Back(f"make {name} again, at {old[:7]}", look, GONE, {"object": {"sha": old}}, [("POST", f"{ref[1]}refs", {"ref": f"refs/{urllib.parse.unquote(ref[2])}", "sha": old})], True)
-        return Back(f"set {name} back to {old[:7]}", look, {"object": {"sha": asked["sha"]}}, {"object": {"sha": old}}, [("PATCH", path, {"sha": old, "force": True})], True)
+            return Back(f"make {name} again, at {old[:7]}", look, GONE, {"object": {"sha": old}}, [("POST", f"{ref[1]}refs", {"ref": f"refs/{urllib.parse.unquote(ref[2])}", "sha": old})], branch, near)
+        return Back(f"set {name} back to {old[:7]}", look, {"object": {"sha": asked["sha"]}}, {"object": {"sha": old}}, [("PATCH", path, {"sha": old, "force": True})], branch)
     if method == "PATCH" and re.fullmatch(r"/repos/[^/]+/[^/]+", path):
         return _changed(ask, path, asked, True, set(asked) <= {"archived", "description", "homepage", "has_issues", "has_wiki", "has_projects", "default_branch"})
     if method == "PATCH" and re.fullmatch(r"/repos/[^/]+/[^/]+/(?:issues|pulls)/(?:comments/)?\d+", path):
@@ -168,12 +194,17 @@ def _blob(data: bytes) -> str:
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
+def wanted(act: acts.Act) -> bool:
+    """Whether the user counts on a way back from it: docs/undo.md says so."""
+    return act.host == "api.github.com" and act.method in ("PUT", "PATCH", "DELETE") and bool(re.search(r"/contents/|/git/refs/|/(?:issues|pulls)/(?:comments/)?\{id\}$|^/repos/\{owner\}/\{repo\}$", act.address))
+
+
 def way_back(ask: Ask, act: acts.Act, target: str, body: bytes) -> Back | None:
     """How to undo a request that wasn't sent yet, or None."""
     if act.kind not in (acts.WRITE, acts.DESTROY) or act.method not in ("PATCH", "PUT", "DELETE") or len(body) > 2 * 1024 * 1024:
         return None
     path, _, query = target.partition("?")
-    if re.search(r"%2f|%00|//|/\.", path, re.IGNORECASE) or "webhook" in path or "/hooks" in path:
+    if re.search(r"%00|//|/\.{1,2}(?:/|$)|%2e", path, re.IGNORECASE) or (act.host != "api.github.com" and "%2f" in path.lower()) or "webhook" in path or "/hooks" in path:
         return None  # one address for us and another for the service
     try:
         asked = json.loads(body, object_pairs_hook=acts._once) if body.strip() else {}
@@ -209,15 +240,18 @@ class Ways:
         db.execute("PRAGMA secure_delete=ON")
         return db
 
-    def keep(self, server: str, act: acts.Act, public: bool | None, key: str, mark: bytes, headers: dict[str, str], back: Back) -> int:
+    def keep(self, server: str, act: acts.Act, public: bool | None, key: str, mark: bytes, headers: dict[str, str], back: Back, limit: int = 0) -> int:
         """Written down before the request goes: `sent` says that it went."""
         text = json.dumps(vars(back))
         now = time.time()
         with closing(self._open()) as db, db:
+            db.execute("BEGIN IMMEDIATE")  # many at once are counted one by one
             db.execute("DELETE FROM ways WHERE at < ?", (now - self.KEEP_SECONDS,))
             over = (db.execute("SELECT total(size) FROM ways").fetchone()[0] or 0) + len(text) - self.MOST_BYTES
             if over > 0:
                 raise OSError("there is no room for more ways back")  # an old one is not given up for a new one
+            if limit and act.kind == acts.DESTROY and db.execute("SELECT count(*) FROM ways WHERE server=? AND grave=1 AND at > ? AND state != 'undone'", (server, now - 3600)).fetchone()[0] >= limit:
+                raise OSError(f"it was the {limit + 1}th deletion in an hour")
             made = db.execute("INSERT INTO ways (at, server, host, act, place, public, key, mark, headers, back, size, grave, state) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'waiting')",
                               (now, server, act.host, str(act), act.place, None if public is None else int(public), key, mark, json.dumps(headers), text, len(text), int(act.kind == acts.DESTROY)))
         return int(made.lastrowid or 0)
@@ -229,13 +263,9 @@ class Ways:
             else:
                 db.execute("UPDATE ways SET state=? WHERE id=?", (state, number))
 
-    def grave_lately(self, server: str) -> int:
-        with closing(self._open()) as db:
-            return db.execute("SELECT count(*) FROM ways WHERE server=? AND grave=1 AND at > ? AND state != 'undone'", (server, time.time() - 3600)).fetchone()[0]
-
     def all(self, since: float = 0) -> list[dict]:
         """The newest first: the way back is gone in that order."""
-        names = ("id", "at", "server", "host", "act", "place", "public", "key", "mark", "headers", "back", "state")
+        names = ("id", "at", "server", "host", "act", "place", "public", "key", "mark", "headers", "back", "grave", "state")
         with closing(self._open()) as db:
             rows = db.execute(f"SELECT {', '.join(names)} FROM ways WHERE at > ? ORDER BY id DESC", (since,)).fetchall()
         found = [dict(zip(names, row)) for row in rows]
@@ -249,10 +279,10 @@ class Ways:
 # --- going it --------------------------------------------------------------------------------
 
 
-def _is(ask: Ask, target: str, wanted: dict) -> bool:
-    status, now = ask("GET", target, None)
-    if wanted == GONE:
-        return status == 404
+def _is(ask: Ask, back: Back, wanted: dict) -> bool:
+    status, now = ask("GET", back.target, None)
+    if wanted == GONE:  # and not only out of sight
+        return status == 404 and (not back.near or ask("GET", back.near, None)[0] == 200)
     if status != 200:
         return False
     try:
@@ -280,9 +310,9 @@ def undo(ask: Ask, way: dict, anyway: bool = False) -> str:
         status, now = ask("GET", f"/{'repositories' if way['place'].isdigit() else 'repos'}/{way['place']}", None)
         if status != 200 or not isinstance(now, dict) or now.get("private") is not True:
             return OPENED  # the old text was private, and would now be read by all
-    if _is(ask, back.target, back.was):
+    if _is(ask, back, back.was):
         return ALREADY
-    if not anyway and not _is(ask, back.target, back.left):
+    if not anyway and not _is(ask, back, back.left):
         return CHANGED
     for method, target, what in back.steps:
         if what and isinstance(what.get("content"), dict):
@@ -295,6 +325,64 @@ def undo(ask: Ask, way: dict, anyway: bool = False) -> str:
             return FAILED
     for wait in (0, 1, 2):  # a service can take a moment to show it
         time.sleep(wait)
-        if _is(ask, back.target, back.was):
+        if _is(ask, back, back.was):
             return DONE
     return FAILED
+
+
+# --- what a change brings along ------------------------------------------------------------------
+
+
+STRANGER, NOT_READ = "that brings in a stranger's code", "that brings in what can't be looked through"
+
+
+def brings(ask: Ask, act: acts.Act, target: str, body: bytes) -> str:
+    """Merging, or moving a branch, is one small request, and can bring in a
+    program that runs at once with the project's secrets. What it is that it
+    brings, or "" for nothing of that kind."""
+    path = urllib.parse.unquote(target.partition("?")[0])
+    merge = re.fullmatch(r"(/repos/[^/]+/[^/]+)/pulls/(\d+)/(?:merge|update-branch)", path)
+    ref = re.fullmatch(r"(/repos/[^/]+/[^/]+)/git/refs(?:/(.+))?", path)
+    branches = re.fullmatch(r"(/repos/[^/]+/[^/]+)/merges", path)
+    try:
+        asked = json.loads(body) if body.strip() else {}
+        if merge and act.method == "PUT":
+            status, one = ask("GET", f"{merge[1]}/pulls/{merge[2]}", None)
+            if status != 200:
+                return NOT_READ
+            if not one["head"]["repo"] or one["head"]["repo"]["full_name"] != one["base"]["repo"]["full_name"]:
+                return STRANGER
+            return _look(ask, merge[1], one["base"]["sha"], one["head"]["sha"])
+        if branches and act.method == "POST":
+            return _look(ask, branches[1], str(asked["base"]), str(asked["head"]))
+        if ref and act.method in ("POST", "PATCH"):
+            new = str(asked["sha"])
+            if not _A_HASH.fullmatch(new):
+                return NOT_READ
+            if ref[2]:
+                status, now = ask("GET", f"{ref[1]}/git/ref/{urllib.parse.quote(ref[2])}", None)
+                old = now["object"]["sha"] if status == 200 else ""
+            else:
+                status, home = ask("GET", ref[1], None)
+                old = home["default_branch"] if status == 200 else ""
+            status, several = ask("GET", f"{ref[1]}/commits/{new}/pulls", None)
+            if status != 200 or not old:
+                return NOT_READ
+            if any(not one["head"]["repo"] or one["head"]["repo"]["full_name"] != one["base"]["repo"]["full_name"] for one in several):
+                return STRANGER
+            return _look(ask, ref[1], old, new)
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return NOT_READ
+    return ""
+
+
+def _look(ask: Ask, home: str, old: str, new: str) -> str:
+    # Both ways: an old state can have a file that runs, and that was taken
+    # away since, for a reason.
+    for one, other in ((old, new), (new, old)):
+        status, said = ask("GET", f"{home}/compare/{urllib.parse.quote(one, safe='')}...{urllib.parse.quote(other, safe='')}", None)
+        if status != 200 or not isinstance(said["files"], list) or len(said["files"]) >= 300:  # it shows no more
+            return NOT_READ
+        if any(acts._runs(str(f["filename"])) or acts._runs(str(f.get("previous_filename") or "")) for f in said["files"]):
+            return acts.RUNS_IT
+    return ""
