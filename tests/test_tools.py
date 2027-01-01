@@ -192,6 +192,23 @@ def test_the_choice_stays_when_it_is_protected_again_and_goes_with_unprotect(hom
     assert protect.unprotect("s", None, True) == 0 and json.loads(path.read_text())["mcpServers"]["s"] == entry
 
 
+def test_the_audit_names_what_is_switched_on(home, protected, capsys):
+    assert protect.audit() == 0 and "legwork tools` shows" in (said := capsys.readouterr().out) and "switched on" not in said
+    tools.tools("s", only="read,write", apply=True)
+    capsys.readouterr()
+    assert protect.audit() == 0 and "only these of its tools are switched on: read, write" in capsys.readouterr().out
+
+
+def test_every_command_is_in_the_list_of_commands():
+    import re
+
+    from legwork import cli
+
+    source, listed = Path(cli.__file__).read_text(), (Path(__file__).parent.parent / "docs/commands.md").read_text()
+    missing = [name for name in re.findall(r'add_parser\(\s*"([a-z]+)"', source) if name != "build" and f"| `legwork {name}" not in listed]
+    assert not missing
+
+
 @needs_sandbox
 def test_in_the_sandbox_it_is_the_same(tmp_path):
     """The whole way, as an app starts it."""

@@ -99,6 +99,10 @@ losing them. For those it prints what to change, and you do it by hand. Quit
 Claude Desktop or Claude Code before you use `--apply` on its config: both
 write that file themselves.
 
+**Too many tools?** `legwork tools files` shows which of a server's tools you
+used and what the others cost in context. `--used --apply` switches the rest off:
+they are neither shown to your AI nor run. [How](docs/tools.md).
+
 It works with servers started by `npx`, `uvx`, `uv run`, `node`, `python` or a
 program of their own. Servers in Docker and on the internet are left alone, and
 so are ones that open a browser or control your whole computer.

@@ -226,6 +226,9 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
             with_chips = [_where(server, one) for one in _run_chips(server)]
             if with_chips:
                 lines.append(f"never sees your key, but has a chip: {_shown('; '.join(with_chips), 400)}")
+            only = _kept_only(server, True)
+            if only:
+                lines.append(f"only these of its tools are switched on: {_shown(only[1].replace(',', ', '), 300)}")
             others = [name for name in finding.grants.env if name not in server.settings]
             if others:
                 lines.append(f"gets from your own environment: {_shown(', '.join(others), 300)}")
@@ -410,6 +413,8 @@ def audit(as_json: bool = False, share: bool = False) -> int:
     _print_alarms()
     if any(not f.unsupported for f in exposed):
         print(f"\n`{_command('protect', 'NAME')}` shows how one would run in a sandbox, and tries it. It changes nothing unless you add --apply.")
+    if any(f.access == SANDBOXED for f in found):
+        print(f"\n`{_legwork()} tools` shows which of their tools you use, and can switch the others off.")
     print("Legwork read config files and nothing else: it started nothing and sent nothing. Plugins, connectors and editor extensions are not covered.")
     return 0
 
