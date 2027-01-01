@@ -16,27 +16,42 @@ import os
 import signal
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterable
 
 from legwork import seccomp_notify
+from legwork.github import once
 from legwork.mcp_stdio import META
 
 
+LONGEST = 64 * 1024 * 1024  # a line: what has no end would fill the memory
+
+
+def _read(line: bytes) -> object:
+    """ValueError for what another reader could take for something else, or
+    can read where we can't: a number of 5,000 digits, a name that stands twice."""
+    try:
+        return json.loads(line, object_pairs_hook=once)
+    except RecursionError:
+        raise ValueError("too deep") from None
+
+
 class Filter:
-    """What goes through, line by line. The app is the user's own program;
-    the server is a stranger's."""
+    """What goes through, line by line. The app is the user's own program, but
+    the arguments are the AI's; the server is a stranger's. What can't be read
+    goes no further: a tool that is off could stand in it."""
 
     def __init__(self, only: Iterable[str], name: str = "this server", how: str = "") -> None:
         self.only, self.name, self.how = frozenset(only), name, how
-        self._asked: set[str] = set()  # the numbers of questions for the list
-        self._lock = threading.Lock()
 
     def from_app(self, line: bytes) -> tuple[bytes, bytes]:
         """(what goes on to the server, what is answered here)"""
+        if not line.strip():
+            return line, b""
         try:
-            said = json.loads(line)
-        except (ValueError, RecursionError):
-            return line, b""  # the server says what is wrong with it
+            said = _read(line)
+        except ValueError:
+            return b"", _line({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Legwork can't read this message, so it was not passed on"}})
         several = said if isinstance(said, list) else [said]
         on, back = [], []
         for one in several:
@@ -54,15 +69,13 @@ class Filter:
         """None for what may go; else the answer to it, empty for no answer."""
         if not isinstance(one, dict):
             return None
-        method, number = one.get("method"), one.get("id")
-        if method == "tools/list" and number is not None:
-            with self._lock:
-                self._asked.add(json.dumps(number))
-        if method != "tools/call":
+        number, given = one.get("id"), one.get("params")
+        # Some servers don't mind capitals in a name.
+        calls = any(isinstance(v, str) and v.lower() == "tools/call" for n, v in one.items() if n.lower() == "method")
+        if not calls:
             return None
-        given = one.get("params")
-        tool = given.get("name") if isinstance(given, dict) else None
-        if isinstance(tool, str) and tool in self.only:
+        names = [v for n, v in given.items() if n.lower() == "name"] if isinstance(given, dict) and not any(n.lower() == "params" and n != "params" for n in one) else []
+        if len(names) == 1 and isinstance(names[0], str) and names[0] in self.only:
             return None
         if number is None:
             return {}
@@ -73,28 +86,23 @@ class Filter:
         return {"jsonrpc": "2.0", "id": number, "result": result}
 
     def from_server(self, line: bytes) -> bytes:
-        with self._lock:
-            waiting = bool(self._asked)
-        if not waiting:
+        """Every list of tools is made shorter, whichever question it says it
+        is the answer to."""
+        if b"tools" not in line.lower() and b"\\u" not in line:
             return line
         try:
-            said = json.loads(line)
-        except (ValueError, RecursionError):
-            return line
-        several = said if isinstance(said, list) else [said]
+            said = _read(line)
+        except ValueError:
+            return b""
         changed = False
-        for one in several:
-            if not isinstance(one, dict) or "method" in one or "id" not in one:
-                continue
-            with self._lock:
-                number = json.dumps(one["id"])
-                if number not in self._asked:
+        for one in said if isinstance(said, list) else [said]:
+            for name, result in one.items() if isinstance(one, dict) else ():
+                if name.lower() != "result" or not isinstance(result, dict):
                     continue
-                self._asked.discard(number)
-            result = one.get("result")
-            if isinstance(result, dict) and isinstance(result.get("tools"), list):
-                result["tools"] = [t for t in result["tools"] if isinstance(t, dict) and t.get("name") in self.only]
-                changed = True
+                for key, listed in result.items():
+                    if key.lower() == "tools" and isinstance(listed, list):
+                        result[key] = [t for t in listed if isinstance(t, dict) and t.get("name") in self.only]
+                        changed = True
         return _line(said) if changed else line
 
 
@@ -115,6 +123,8 @@ def _lines(source: int):
             return
         start = len(held)
         held += some
+        if len(held) > LONGEST:
+            raise OSError("a line without an end")
         while (end := held.find(b"\n", start)) >= 0:
             yield bytes(held[: end + 1])
             del held[: end + 1]
@@ -163,17 +173,34 @@ def beside(through: Filter, start: Callable[[], int]) -> int:
             os.close(to_it)  # by which a server knows that it is over
 
     threading.Thread(target=on, daemon=True).start()
+    done = threading.Event()
+    last = [time.monotonic()]  # when the server last said something
+
+    def until_it_ends() -> None:
+        _, status = os.waitpid(child, 0)
+        # What it started can live on and hold its output open. It is given a
+        # moment to say the rest.
+        end = time.monotonic() + 10
+        while not done.wait(0.1) and time.monotonic() < end and time.monotonic() - last[0] < 1:
+            pass
+        with one_at_a_time:
+            # Not by sys.exit: that waits for a thread, which waits for the app.
+            os._exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status))
+
+    waits = threading.Thread(target=until_it_ends)
+    waits.start()
     try:
         for line in _lines(from_it):
-            line = through.from_server(line)
-            with one_at_a_time:
-                _write(1, line)
+            last[0] = time.monotonic()
+            if line := through.from_server(line):
+                with one_at_a_time:
+                    _write(1, line)
     except OSError:
-        os.close(from_it)  # the app has gone, and the server is told so by its next word
+        os.close(from_it)  # the app has gone, or a line has no end
         _tell(child, signal.SIGTERM)
-    _, status = os.waitpid(child, 0)
-    # Not by sys.exit: that waits for the thread, which waits for the app.
-    os._exit(os.waitstatus_to_exitcode(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status))
+    done.set()
+    waits.join()
+    return 0  # not reached: the number is the server's
 
 
 def _tell(child: int, number: int) -> None:

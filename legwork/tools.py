@@ -27,7 +27,7 @@ from legwork import clients, guard, protect, sandbox_runner
 from legwork.guard import GuardError, _shown
 
 DAYS = 30
-_NAME = re.compile(r"[A-Za-z0-9_./:-]{1,128}")
+_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./:-]{0,127}")  # and not one that looks like an option
 
 
 def _in_claude_code(name: str) -> str:
@@ -118,7 +118,7 @@ def with_only(command: list[str], only: list[str] | None) -> list[str]:
         else:
             kept.append(ours[i])
             i += 1
-    return [*kept, *(["--only", ",".join(only)] if only is not None else []), *rest]
+    return [*kept, *([f"--only={','.join(only)}"] if only is not None else []), *rest]
 
 
 def tools(name: str | None = None, app: str | None = None, days: int = DAYS, only: str | None = None, used: bool = False, add: list[str] = [], drop: list[str] = [],  # noqa: B006
@@ -220,7 +220,7 @@ def _show(server: clients.Server, listed: dict[str, int], on: set[str], wanted: 
 def _write(server: clients.Server, entry: dict) -> int:
     if not clients.can_write(server.path):
         only = _only(replace(server, args=tuple(entry["args"]))) if not isinstance(entry.get("command"), list) else None
-        print(f"Legwork can't change this file without losing its comments. In {protect._tilde(server.path)}, under {'.'.join(server.keys)}, put this before the \"--\" in its args: " + (f'"--only", {json.dumps(",".join(only))}' if only else 'nothing named "--only"'))
+        print(f"Legwork can't change this file without losing its comments. In {protect._tilde(server.path)}, under {_shown('.'.join(server.keys), 200)}, put this before the \"--\" in its args: " + (json.dumps(f"--only={','.join(only)}") if only else 'nothing named "--only"'))
         return 0
     if not protect._may_write(server):
         return 1

@@ -228,7 +228,7 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
                 lines.append(f"never sees your key, but has a chip: {_shown('; '.join(with_chips), 400)}")
             only = _kept_only(server, True)
             if only:
-                lines.append(f"only these of its tools are switched on: {_shown(only[1].replace(',', ', '), 300)}")
+                lines.append(f"only these of its tools are switched on: {_shown(only[0].partition('=')[2].replace(',', ', '), 300)}")
             others = [name for name in finding.grants.env if name not in server.settings]
             if others:
                 lines.append(f"gets from your own environment: {_shown(', '.join(others), 300)}")
@@ -751,7 +751,7 @@ def _kept_only(server: clients.Server, keep: bool) -> list[str]:
     from legwork import tools
 
     only = tools._only(server) if keep else None
-    return ["--only", ",".join(only)] if only is not None else []
+    return [f"--only={','.join(only)}"] if only is not None else []
 
 
 TRY_BUILD_ENV = "LEGWORK_TRY_BUILD"

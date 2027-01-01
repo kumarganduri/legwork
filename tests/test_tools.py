@@ -53,6 +53,10 @@ def test_only_what_is_switched_on_is_run():
 @pytest.mark.parametrize("line", [
     b'{"jsonrpc":"2.0","id":1,"method":"tools\\/call","params":{"name":"delete_all"}}\n', b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":["read"]}}\n', b'{"jsonrpc":"2.0","id":1,"method":"tools/call"}\n',
     b'{"jsonrpc":"2.0","method":"tools/call","params":{"name":"delete_all"}}\n', b'[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_all"}}]\n', b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"Read"}}\n',
+    # What the fifth review got through (2027-01-01).
+    b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_all","arguments":{"n":' + b"1" * 5000 + b"}}}\n", b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_all","arguments":' + b"[" * 200_000 + b"]" * 200_000 + b"}}\n",
+    b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_all","x":"\xff"}}\n', b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"delete_all"},"params":{"name":"read"}}\n',
+    b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read","Name":"delete_all"}}\n', b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read"},"Params":{"name":"delete_all"}}\n', b'{"jsonrpc":"2.0","id":1,"Method":"tools/call","params":{"name":"delete_all"}}\n',
 ])
 def test_no_other_form_of_a_call_gets_through(line):
     assert relay.Filter(["read"]).from_app(line)[0] == b""
@@ -66,8 +70,11 @@ def test_of_several_at_once_the_others_go_on():
 
 def test_the_list_is_shorter_and_all_else_is_as_it_was():
     through = relay.Filter(["read"])
-    odd = b'{"id":9,  "result":{"tools":[{"name":"write"}]}}\n'
-    assert through.from_server(odd) == odd  # nobody asked for the list
+    for line in (b'{"id":9,"result":{"tools":[{"name":"write"}]}}\n', b'{"id":1.0,"result":{"tools":[{"name":"write"}]}}\n', b'{"id":"1","result":{"Tools":[{"name":"write"}]}}\n', b'{"id":1,"n":' + b"1" * 5000 + b',"result":{"tools":[{"name":"write"}]}}\n',
+                 b'{"id":1,"n":' + b"[" * 200_000 + b"]" * 200_000 + b',"result":{"tools":[{"name":"write"}]}}\n', b'{"id":1,"result":{"tools":[]},"result":{"tools":[{"name":"write"}]}}\n'):
+        assert b"write" not in through.from_server(line)
+    plain = b'{"id":9,  "result":{"content":[1.0]}}\n'
+    assert through.from_server(plain) == plain
     through.from_app(ask("tools/list", "a"))
     note = b'{"jsonrpc":"2.0","method":"notifications/message","params":{"tools":[1]}}\n'
     assert through.from_server(note) == note and through.from_server(b"not json\n") == b"not json\n"
@@ -97,6 +104,18 @@ def test_through_the_relay(between):
     assert len(client.call_tool("read", {"n": 3_000_000})["content"][0]["text"]) > 3_000_000  # a long answer is whole
     client.proc.stdin.close()
     assert client.proc.wait(20) == 7  # it ends when the app does, with the server's own number
+
+
+def test_it_ends_with_the_server_though_another_program_goes_on(tmp_path):
+    start = "import os\nfrom legwork import relay\nrelay.beside(relay.Filter(['read']), lambda: os.execv('/bin/sh', ['sh', '-c', 'echo one; sleep 9 & exit 3']))\n"
+    began = time.monotonic()
+    done = subprocess.run([sys.executable, "-c", start], stdin=subprocess.PIPE, stdout=subprocess.PIPE, timeout=8)
+    assert done.returncode == 3 and done.stdout == b"one\n" and time.monotonic() - began < 6
+
+
+def test_a_line_without_an_end_ends_it(tmp_path):
+    start = "import os\nfrom legwork import relay\nrelay.LONGEST = 100_000\nrelay.beside(relay.Filter(['read']), lambda: os.execv('/bin/sh', ['sh', '-c', 'while :; do printf aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done']))\n"
+    assert subprocess.run([sys.executable, "-c", start], stdin=subprocess.PIPE, stdout=subprocess.PIPE, timeout=20).returncode > 128
 
 
 def test_it_ends_with_the_server_and_when_it_is_told_to(between, tmp_path):
@@ -151,10 +170,10 @@ def test_the_unused_are_switched_off_and_on_again(home, protected, capsys):
     assert "3 of 3 tools are switched on" in said and "--used" in said and "2 times" in said
     assert tools.tools("s", used=True) == 0 and path.read_text() == before and "Nothing was changed" in capsys.readouterr().out
     assert tools.tools("s", used=True, apply=True) == 0
-    assert args() == ["run", "--name", "s", "--allow-net", "--only", "read", "--", "npx", "pkg"]
+    assert args() == ["run", "--name", "s", "--allow-net", "--only=read", "--", "npx", "pkg"]
     assert "3 -> 1 of 3 tools" in capsys.readouterr().out
-    assert tools.tools("s", add=["write"], apply=True) == 0 and args()[5] == "read,write"
-    assert tools.tools("s", drop=["read"], apply=True) == 0 and args()[5] == "write"
+    assert tools.tools("s", add=["write"], apply=True) == 0 and args()[4] == "--only=read,write"
+    assert tools.tools("s", drop=["read"], apply=True) == 0 and args()[4] == "--only=write"
     assert all("--only" not in command for command in started)  # it is always asked for all
     assert tools.tools("s", everything=True, apply=True) == 0 and json.loads(path.read_text()) == json.loads(before)
 
@@ -168,6 +187,14 @@ def test_what_makes_no_sense_changes_nothing(how, words, home, protected, capsys
     assert tools.tools("s", apply=True, **how) == 1 and path.read_text() == before
     said = capsys.readouterr().out
     assert words in said and "\x1b" not in said
+
+
+@pytest.mark.parametrize("name", ["--allow-net", "--", "-x", "a b", "a,b", "a\n"])
+def test_a_tool_s_name_is_no_option_of_ours(name, home, protected, monkeypatch, capsys):
+    path, _, _ = protected
+    before = path.read_text()
+    monkeypatch.setattr(guard, "try_out", lambda command, env: guard.Trial(tools=[{"name": name}, {"name": "read"}]))
+    assert tools.tools("s", drop=["read"], apply=True) == 1 and path.read_text() == before and "can't write this name" in capsys.readouterr().out
 
 
 def test_a_server_that_legwork_does_not_start_is_not_started_for_this(home, protected, capsys):
@@ -188,7 +215,7 @@ def test_the_choice_stays_when_it_is_protected_again_and_goes_with_unprotect(hom
     assert tools.tools("s", only="a,b", apply=True) == 0
     assert protect.protect("s", None, protect.Choices(apply=True, network=True), ["legwork"]) == 0
     args = json.loads(path.read_text())["mcpServers"]["s"]["args"]
-    assert args[args.index("--only") + 1] == "a,b" and "--allow-net" in args
+    assert "--only=a,b" in args and "--allow-net" in args
     assert protect.unprotect("s", None, True) == 0 and json.loads(path.read_text())["mcpServers"]["s"] == entry
 
 
