@@ -53,8 +53,8 @@ you run it in, and Claude Desktop's extensions. For each server it says:
 - whether its version is fixed, or can change under you;
 - which settings hold a key in plain text, by name and never by value.
 
-**Cloned a project?** Run it in that folder before you open the folder in your
-AI app, which may start the project's own servers.
+**About to open a project you cloned?** [`check`](#someone-elses-project-check) it first: an AI
+app may start the project's own servers.
 
 Plugins and connectors are not covered, and it doesn't judge whether a server
 is malicious. Claude Code's own sandbox [covers shell commands, not MCP
@@ -112,6 +112,34 @@ they are neither shown to your AI nor run. [How](docs/tools.md).
 It works with servers started by `npx`, `uvx`, `uv run`, `node`, `python` or a
 program of their own. Servers in Docker and on the internet are left alone, and
 so are ones that open a browser or control your whole computer.
+
+## Keep the key: `protect --chips`
+
+A GitHub server needs your GitHub key, and then it has it. With `--chips` it gets a
+made-up one. Legwork puts the real key in on the way out, and only to GitHub.
+
+```sh
+uvx legwork-mcp@latest protect github --chips --allow-net --apply
+```
+
+From then on `legwork acts` shows what was done with your key. What can be put back
+goes, and `legwork undo` puts it back, such as a deleted branch. What can't, such as
+deleting a repository, waits for your yes, and so does a copy of private text on its
+way into a public repository. Keys that only sign, such as Amazon's, can't be
+chips. [Chips](docs/chips.md) · [Acts](docs/acts.md) · [Undo](docs/undo.md)
+
+## Someone else's project: `check`
+
+Opening a folder can run code: an editor task, a hook, an MCP server. This tells you
+what would start, and runs nothing:
+
+```sh
+uvx legwork-mcp@latest check owner/repo
+```
+
+No warning sign does not mean safe: it covers what starts by itself.
+[More](docs/check.md). To run a project among made-up secrets, use `legwork try`. To hold
+your own project to what it did before, [`legwork lock`](docs/lock.md).
 
 ## Let your AI find its own tools (hub)
 
