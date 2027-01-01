@@ -152,7 +152,7 @@ def last_attempt(server: clients.Server) -> Attempt | None:
 # --- what may not be shown ---------------------------------------------------------------
 
 
-_IS_SECRET = re.compile(r"key|token|secret|pass(?:word|wd|phrase)?|pwd|auth|credential|cookie|signature|dsn|connection|(?<![a-z])pat(?![a-z])|(?-i:[a-z]Pat(?![a-z]))", re.IGNORECASE)
+_IS_SECRET = re.compile(r"key|token|secret|jwt|bearer|pass(?:word|wd|phrase)?|pwd|auth|credential|cookie|signature|dsn|connection|(?<![a-z])pat(?![a-z])|(?-i:[a-z]Pat(?![a-z]))", re.IGNORECASE)
 _BY_ITS_NAME = re.compile(r"""((?:api|access|secret|private)?[-_ ]?(?:key|token|secret|password|passwd|pwd|auth|authorization|cookie)["']?\s{0,3}[:=]\s{0,3}["']?(?:bearer |basic |token )?)[^\s"',;&]{3,}|\b((?:bearer|basic) )[^\s"',;]{6,}|([?&][\w-]{0,40}(?:key|token|secret|sig|auth|password|code)[\w-]{0,20}=)[^&\s"']{3,}|(://)[^/\s@"']{1,200}@""", re.IGNORECASE)
 _HIDDEN = "•••"
 
@@ -187,8 +187,8 @@ def _is_there(path: str, program: bool = False) -> bool:
         return False
 
 
-_SET_IN_A_COMMAND = re.compile(r"(?:^|(?<=[\s;&|(]))([A-Za-z_]\w*)=[\"']?([^\s\"';&|)]+)")
-_P_IS_NO_SECRET = re.compile(r"\b(?:npx|npm|pnpm|bunx|docker|podman|mkdir)\b")  # there it is a package, or a port
+_SET_IN_A_COMMAND = re.compile(r"""(?:^|(?<=[\s;&|(]))([A-Za-z_][\w-]*)=(?:"([^"]+)|'([^']+)|([^\s"';&|)]+))""")
+_P_IS_NO_SECRET = re.compile(r"\b(?:npx|npm|pnpm|bunx|mkdir)\b")  # there it is a package, or a folder
 
 
 def _secrets(server: clients.Server) -> list[str]:
@@ -211,6 +211,10 @@ def _secrets(server: clients.Server) -> list[str]:
         option, equals, value = word.partition("=")
         if equals and _IS_SECRET.search(option):
             found.add(value)
+        elif equals and option in ("-u", "--user"):
+            found |= {value, value.partition(":")[2]}
+        elif re.fullmatch(r"-p(?=.*[A-Za-z])[^/:=]{6,}", word) and not _P_IS_NO_SECRET.search(whole):
+            found.add(word[2:])
         elif before.startswith("-") and _IS_SECRET.search(before) or before in ("-H", "--header", "-u", "--user"):
             found |= {v for v in (word, *word.split(), *([word.partition(":")[2]] if before in ("-u", "--user") else [])) if len(v) >= 3 and v.lower().rstrip(":") not in ("bearer", "basic", "authorization")}
         elif re.fullmatch(r"(?=\S*\d)(?=\S*[A-Za-z])[A-Za-z0-9_~+=-]{24,}", word):
@@ -218,7 +222,10 @@ def _secrets(server: clients.Server) -> list[str]:
         elif before == "-p" and not _P_IS_NO_SECRET.search(whole) and re.fullmatch(r"(?=.*[A-Za-z])[^/:]{6,}", word):
             found.add(word)
         # "env A=b sh x", "sh -c 'A=b node x'", "-e A=b": whatever its name.
-        found |= {value for name, value in _SET_IN_A_COMMAND.findall(word) if len(value) >= 6 or (len(value) >= 3 and _IS_SECRET.search(name))}
+        given = [(name, a or b or c) for name, a, b, c in _SET_IN_A_COMMAND.findall(word)]
+        if equals and re.fullmatch(r"[A-Za-z_][\w.-]*", option):
+            given.append((option, value))
+        found |= {one for name, value in given for one in (value, *value.split()) if len(one) >= 6 or (len(one) >= 3 and _IS_SECRET.search(name))}
         before = word
     for text in (*args, *server.settings.values(), str(server.entry.get("url") or server.entry.get("serverUrl") or "")):
         with contextlib.suppress(ValueError):
@@ -319,7 +326,8 @@ def _in_one_piece(server: clients.Server, command: str) -> Cause | None:
         # $A, *.js, {a,b} and # are a shell's to fill in. Claude Code knows
         # ${A}, and others know some names in it. ~/ is written out below.
         filled = r"\$\{" if server.client != clients.CLAUDE_CODE else r"(?!)"
-        sure = not (re.search(r"\$(?!\{)|[*?]", command) or re.search(filled + r"(?!env:|input:|workspaceFolder|userHome)", command) or re.search(r"[|&;<>\[]|\\(?! )|(?<!\S)(?:#|~(?![/\s]))|=~(?!/)", outside)
+        sure = not (re.search(r"\$(?!\{)|[*?]", command) or re.search(filled + r"(?!env:|input:|workspaceFolder|userHome)", command) or re.search(r"[|&;<>\[]|\\(?! )|(?<!\S)(?:#|~(?![/\s]|$))|=~(?!/)|:~(?![/:\s]|$)", outside)
+                    or re.search(r"(?:^|[\s=:])[\"'\\]+~|\$\{[^{}]*\s", command)  # ~ in quotes is a letter to a shell
                     or re.search(r"[{}]", re.sub(r"\$\{[^{}]*\}", "", outside)))
         if not sets and len(words) < 2 or not words or not (_on_path(words[0], _own_folders()) if "/" not in words[0] else _is_there(words[0], True)):
             return None
@@ -328,8 +336,8 @@ def _in_one_piece(server: clients.Server, command: str) -> Cause | None:
     else:
         return None
     home = str(Path.home())  # an app passes ~ on as it stands
-    words = [home + one[1:] if isinstance(one, str) and one.startswith("~/") else one for one in words]
-    sets = {name: re.sub(r"(^|:)~/", lambda m: f"{m[1]}{home}/", value) for name, value in sets.items()}
+    words = [home + one[1:] if isinstance(one, str) and (one == "~" or one.startswith("~/")) else one for one in words]
+    sets = {name: re.sub(r"(^|:)~(?=[/:]|$)", lambda m: m[1] + home, value) for name, value in sets.items()}
     program = words[0]
     key = "environment" if server.client == "opencode" else "env"
     parts = {"command": [program, *words[1:]]} if server.client == "opencode" else {"command": program, "args": words[1:]}
@@ -835,13 +843,43 @@ def _start(servers: list[clients.Server]) -> int:
     return 0 if works else 1
 
 
+def _shows(word: str, before: str, package: bool) -> str:
+    """A word of a command, when it is surely no key. A list of what a key
+    looks like never ends, and who reads this has the words in the file."""
+    option, equals, _ = word.partition("=")
+    if re.fullmatch(r"-[A-Za-z]|--[a-z]+(?:-[a-z]+){0,5}", option) and len(option) <= 40:
+        return option + (f"={_HIDDEN}" if equals else "")
+    if before.startswith("-") and (_IS_SECRET.search(before) or before in ("-p", "-P", "-u", "--user", "-H", "--header", "-k", "-e", "--env")):
+        return _HIDDEN
+    plain = len(word) <= 2 or re.fullmatch(r"[\w@./~ -]{1,300}\.(?:[cm]?[jt]s|py|sh)", word) or (word.startswith(("/", "~/")) and _is_there(word)) \
+        or (before == "-m" and re.fullmatch(r"[a-z_]{1,40}(?:\.[a-z_]{1,40}){0,5}", word)) \
+        or (package and re.fullmatch(r"(?:@[a-z0-9._-]{1,60}/)?[a-z][a-z0-9._-]{0,80}(?:(?:@|==)[\w.^~-]{1,20})?", word) and not re.fullmatch(r"(?=.*\d)[a-z0-9]{20,}", word))
+    return word if plain else _HIDDEN
+
+
+def _to_write(server: clients.Server, key: str, value: object) -> str:
+    """A part of an entry, for the user to put into the config."""
+    if isinstance(value, dict):
+        value = {name: one if name == "PATH" else _HIDDEN for name, one in value.items()}
+    elif isinstance(value, list):
+        program = str(value[0]) if key == "command" and value else ""
+        fetches = Path(program or str(server.command).split(" ")[0]).name in ("npx", "uvx", "bunx", "pnpx")
+        shown, before = [program] if program else [], ""
+        for one in map(str, value[1:] if program else value):
+            shown.append(_shows(one, before, fetches and all(w.startswith("-") for w in (shown[1:] if program else shown))))
+            before = one
+        value = shown
+    return f'"{key}": {_shown(_without_secrets(server, json.dumps(value, ensure_ascii=False)), 600)}'
+
+
 def _fix(bad: list, good: list, name: str) -> int:
     for server, _, causes in bad:
         for cause in causes:
             if cause.entry is None:
                 continue
             if not clients.can_write(server.path):
-                print(f"Legwork can't change {protect._tilde(server.path)} without losing its comments. Put this there yourself: " + ", ".join(f'"{key}": {_shown(_without_secrets(server, json.dumps(value, ensure_ascii=False)), 600)}' for key, value in cause.entry.items() if value != server.entry.get(key)))
+                parts = ", ".join(_to_write(server, key, value) for key, value in cause.entry.items() if value != server.entry.get(key))
+                print(f"Legwork can't change {protect._tilde(server.path)} without losing its comments. Put this there yourself: {parts}" + (f"\n{_HIDDEN} stands for what your config has there now." if _HIDDEN in parts else ""))
                 return 1
             if not protect._may_write(server):
                 return 1

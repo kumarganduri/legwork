@@ -36,10 +36,15 @@ class CheckError(Exception):
 def _skipped(folders: list[str]) -> bool:
     """Whether a file in these folders is left out: in a package's own files,
     but not in a folder of an app's that has such a name."""
-    for number, one in enumerate(map(fold, folders)):
-        if one == ".git" or (one in _SKIPPED and not {fold(f) for f in folders[:number]} & _NOT_SKIPPED_IN):
+    of_an_app = False
+    for one in map(fold, folders):
+        if one == ".git" or (one in _SKIPPED and not of_an_app):
             return True
+        of_an_app = of_an_app or one in _NOT_SKIPPED_IN
     return False
+
+
+_NOT_READ = "it leads into a folder that Legwork doesn't read"
 
 
 def fold(name: str) -> str:
@@ -59,7 +64,7 @@ class Tree:
     git: list[tuple[str, dict[str, list[str]] | None]] = field(default_factory=list)  # (a git settings file, its settings; None: not understood)
     commit: str = ""
     empty: list[str] = field(default_factory=list)  # folders with no file in them
-    read_already: dict[str, list[str]] = field(default_factory=dict)  # a script -> the signs in it
+    read_already: dict[tuple[str, bool], list[str]] = field(default_factory=dict)  # (a script, whether it is started) -> the signs in it
     git_read: set[Path] = field(default_factory=set)
     hooks: list[str] = field(default_factory=list)
     git_elsewhere: list[str] = field(default_factory=list)
@@ -84,14 +89,26 @@ class Tree:
         if len(path) > 4096:  # longer than any system opens
             return "missing", ""
         waiting, at, followed = path.split("/")[::-1], "", 0
+        # One for each folder below `at` that isn't there, for `..` can lead out
+        # of them again: whether it is in an app's folder, as in _skipped.
+        gone: list[bool] = []
         while waiting:
             part = waiting.pop()
             if part in ("", "."):
+                continue
+            if gone and part == "..":
+                gone.pop()
                 continue
             if part == "..":
                 if not at:
                     return "out", ""
                 at = posixpath.dirname(at)
+                continue
+            if gone:
+                one = fold(part)
+                if one == ".git" or (one in _SKIPPED and not gone[-1]):
+                    return "odd", _NOT_READ
+                gone.append(gone[-1] or one in _NOT_SKIPPED_IN)
                 continue
             here = f"{at}/{part}" if at else part
             if here not in self.names and here not in self.links and here not in self._folders and here not in self.odd:
@@ -99,16 +116,19 @@ class Tree:
             if here in self.odd:
                 return "odd", self.odd[here]
             if here not in self._folders and _skipped(here.split("/")):
-                return "odd", "it leads into a folder that Legwork doesn't read"
+                return "odd", _NOT_READ
             if here in self.links:
                 target, followed = self.links[here], followed + 1
                 if target is None or target.startswith("/") or followed > 40:
                     return "out", ""
                 waiting += target.split("/")[::-1]
                 continue
-            if here not in self.names and here not in self._folders and ".." not in waiting and not _skipped([*here.split("/"), *reversed(waiting)]):
-                return "missing", ""
+            if here not in self.names and here not in self._folders:
+                gone = [not {fold(f) for f in here.split("/")}.isdisjoint(_NOT_SKIPPED_IN)]
+                continue
             at = here
+        if gone:
+            return "missing", ""
         return ("file", at) if at in self.names else ("folder", at) if at in self._folders else ("missing", "")
 
     def read(self, path: str) -> bytes | None:

@@ -84,13 +84,53 @@ def test_no_text_takes_long(text, lines, before, after):
 
 
 def test_where_the_settings_begin_and_end():
-    assert front_matter.split("no") is None and front_matter.split("----\na: b\n---\n") is None
-    assert front_matter.split("\ufeff---\na: b\n---\nc") == ("a: b\n", False)
-    assert front_matter.split("---yaml\r\na: b\r\n...\r\nc") == ("a: b\r\n", False)
-    assert front_matter.split("--- js\na: b\n") == ("a: b\n", True)
+    assert front_matter.fronts("no") == ([], False) and front_matter.fronts("----\na: b\n---\n") == ([], False)
+    assert front_matter.fronts("\ufeff---\na: b\n---\nc") == (["a: b\n"], False)
+    assert front_matter.fronts("---yaml\r\na: b\r\n...\r\nc") == (["a: b\r\n...\r\nc", "a: b\r\n"], False)
+    assert front_matter.fronts("--- js\na: b\n") == (["a: b\n"], True)
 
 
 def test_a_command_is_given_with_its_arguments_and_its_folder():
     value = Pairs([("s", Pairs([("command", "node"), ("args", ["my files/x.js", "-v"]), ("cwd", "tools")]))])
     given = list(front_matter.texts(value))
     assert (("tools",), [("command", 'node "my files/x.js" -v')]) in given and (("tools",), [("args", "my files/x.js")]) in given
+
+
+@pytest.mark.parametrize("text", [
+    # Quoted text that goes on at the left edge: Claude Code's reader refuses
+    # it, takes the first line alone, and reads the rest as settings.
+    "name: 'Use [it]\nhooks: {a: b}\n# '", 'name: "Use [it]\nhooks: {a: b}\n# "', "name: ['a\nhooks: {a: b}\n# ']",
+    # a line of --- that is no end, behind a comment
+    "# about\r---\nhooks: {a: b}",
+])
+def test_settings_that_one_reader_takes_for_text(text):
+    assert ("hooks", [("a", "b")]) in read(text)
+
+
+@pytest.mark.parametrize("text", [
+    "name: [a]? hooks\n: {a: b}", 'name: "x"? hooks\n: {a: b}', 'x: "\nname: !!str "hooks: {a: b}', 'name: x "\n\ta: &a {c: d}"hooks": {a: b}', "name: [\n\t? hooks\n: {a: b}",
+])
+def test_a_setting_right_behind_another_one_isn_t_known(text):
+    with pytest.raises(NotKnown):
+        read(text)
+
+
+@pytest.mark.parametrize("text", [
+    "description: React hooks conventions\nglobs: *.tsx\nalwaysApply: false", "globs: **/hooks/*.ts\ndescription: Use this for React hooks: useState",
+    "description: 'Reviews the project's React hooks'", 'description: "Two\nlines about hooks"\nname: a',
+])
+def test_ordinary_settings_that_speak_of_hooks_are_known(text):
+    assert "hooks" not in dict(read(text))
+
+
+def test_each_place_where_an_app_may_see_the_end():
+    assert front_matter.fronts("---\na: b --- c\nd: e\n---\nf") == (["a: b ", "a: b --- c\nd: e\n"], False)
+    for white in "\x0b\x0c\xa0\u2028\u3000\ufeff":
+        assert front_matter.fronts(f"---{white}\na: b\n---\n") == (["a: b\n"], False)
+
+
+def test_a_long_text_by_its_name_a_thousand_times():
+    began = time.monotonic()
+    with pytest.raises(NotKnown):
+        list(front_matter.texts(read("hooks:\n  x: &a " + "a" * 200_000 + "\n  args: [" + "*a," * 1000 + "z]\n")))
+    assert time.monotonic() - began < 3

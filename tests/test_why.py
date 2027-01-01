@@ -633,3 +633,38 @@ def test_what_stands_in_front_of_the_command_counts(setup, home):
     path = setup("s", {"command": "A=near PATH=/usr/bin:~/bin sh x.sh", "env": {"A": "far", "B": "c"}}, app="cursor")
     assert why.why("s", fix=True) == 0
     assert json.loads(path.read_text())["mcpServers"]["s"]["env"] == {"A": "near", "B": "c", "PATH": f"/usr/bin:{home}/bin"}
+
+
+@pytest.mark.parametrize("command", [
+    "sh -c 'A=\"two abcdsecret77 words\" node x.js'", "env 'A=two abcdsecret77' sh x.sh", "sh x.sh -e 'A=two abcdsecret77'", "sh x.sh -pabcdsecret77", "sh x.sh -p abcd/secret77x", "sh x.sh --myPAT abcdsecret77",
+    "sh x.sh --user=me:abcdsecret77", "sh x.sh -k abcdsecret77", "sh x.sh --jwt abcdsecret77", "sh x.sh --bearer abcdsecret77", "sh x.sh --env-A abcdsecret77", "sh x.sh A-B=abcdsecret77",
+    "sh x.sh --config '{\"linear\":\"abcdsecret77\"}'", "sh x.sh docker mysql -p abcdsecret77", "sh x.sh abcdsecret77",
+])
+def test_a_fix_to_write_oneself_shows_only_what_is_surely_no_key(command, setup, capsys):
+    path = setup("s", {"command": command}, app="cursor")
+    path.write_text(path.read_text() + " // mine")
+    assert why.why("s", fix=True) == 1
+    out = capsys.readouterr().out
+    assert "Put this there yourself" in out and "secret77" not in out and "stands for what your config has" in out, out
+
+
+def test_a_fix_to_write_oneself_shows_the_rest(setup, monkeypatch, capsys):
+    monkeypatch.setattr(why, "_own_folders", lambda: ["/bin"])
+    monkeypatch.setattr(why, "_on_path", lambda command, folders: f"/bin/{command}")
+    path = setup("s", {"command": "npx -y @x/server-y@1.2.3 --port 8080 --stdio ./run.js"}, app="cursor")
+    path.write_text(path.read_text() + " // mine")
+    assert why.why("s", fix=True) == 1
+    assert '"command": "npx", "args": ["-y", "@x/server-y@1.2.3", "--port", "•••", "--stdio", "./run.js"]' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ['sh "~/x.sh"', 'A="~/x" sh x.sh', "PATH=/a:~bob/bin sh x.sh", "sh \\~/x.sh"])
+def test_a_tilde_that_is_a_shell_s_to_read_is_not_written(command, setup, capsys):
+    path = setup("s", {"command": command}, app="cursor")
+    before = path.read_text()
+    assert why.why("s", fix=True) == 1 and path.read_text() == before
+
+
+def test_every_tilde_a_shell_would_fill_in(setup, home):
+    path = setup("s", {"command": "PATH=/a:~:~/b sh ~ x"}, app="cursor")
+    assert why.why("s", fix=True) == 0
+    assert json.loads(path.read_text())["mcpServers"]["s"] == {"command": "sh", "args": [str(home), "x"], "env": {"PATH": f"/a:{home}:{home}/b"}}

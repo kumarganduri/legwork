@@ -16,10 +16,15 @@ from collections.abc import Iterator
 MAX_DEPTH = 60
 MAX_PAIRS = 100_000  # with what `<<` brings from elsewhere
 MAX_AGAIN = 1_000_000  # letters read for values that then weren't understood
+MAX_TEXT = 3_000_000  # letters in all texts of a setting: a long one can be there by its name, often
 
 
 class NotKnown(Exception):
     """It is written in a form that isn't read here, or is no YAML."""
+
+
+class _NotForAnyone(NotKnown):
+    """No reader of YAML accepts it."""
 
 
 class Pairs(list):
@@ -46,15 +51,18 @@ _TAGS = {"!", "!!str", "!!map", "!!seq", "!!merge"}
 _ODD_LETTERS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x85\u2028\u2029\ufeff]")
 
 
-def split(text: str) -> tuple[str, bool] | None:
-    """(the settings between two lines of --- at the top, whether they say
-    that they are in another language), or None when there are none."""
-    first = re.match(r"\ufeff?---[ \t]*([^\s-][^\r\n]*)?(?:\r\n|\r|\n)", text)
+def fronts(text: str) -> tuple[list[str], bool]:
+    """The settings at the top, once for each place where an app may see
+    their end, and whether they say that they are in another language. Claude
+    Code ends them at the first ---, even in the middle of a line; others at
+    the first line that begins with it, or with a line of its own."""
+    # After the first --- Claude Code passes over all that is white to JavaScript.
+    first = re.match(r"\ufeff?---(?:[^\S\r\n]|\ufeff)*([^\s-][^\r\n]*)?(?:\r\n|\r|\n)", text)
     if not first:
-        return None
+        return [], False
     rest = text[first.end():]
-    end = re.search(r"(?:\A|(?<=[\r\n]))(?:---|\.\.\.)[ \t]*(?:[\r\n]|\Z)", rest)
-    return rest[: end.start()] if end else rest, bool(first[1]) and first[1].strip().lower() not in ("yaml", "yml")
+    ends = [re.search(pattern, rest) for pattern in (r"---", r"(?:\A|(?<=\n))---", r"(?:\A|(?<=[\r\n]))(?:---|\.\.\.)[ \t]*(?:[\r\n]|\Z)")]
+    return list(dict.fromkeys(rest[: end.start()] if end else rest for end in ends)), bool(first[1]) and first[1].strip().lower() not in ("yaml", "yml")
 
 
 def read(text: str, named: re.Pattern) -> list[tuple[str, object]]:
@@ -104,11 +112,14 @@ def _folded(text: str, escapes: bool) -> str:
 class _Reader:
     def __init__(self, text: str, named: re.Pattern) -> None:
         self.text, self.named = text, named
+        self.hints = re.compile(rf"{named.pattern}|\\(?:[xuU]|$)|<<|\*\S", re.IGNORECASE)
         self.at = self.line = 0  # where it reads, and where that line begins
         self.depth = self.pairs = self.again = 0
         self.anchors: dict[str, object] = {}
+        self.given = set(re.findall(r"&([^\s,\[\]{}]+)", text))  # every name that could be one
         self.behind = False  # a value in quotes or brackets wasn't understood
         self.left_out = False  # then an anchor can be elsewhere than it seems
+        self.edge = -1  # the column of the setting that is being read
 
     # --- between the values ---
 
@@ -183,7 +194,7 @@ class _Reader:
     def alias(self) -> object:
         found = _ALIAS.match(self.text, self.at)
         if found is None or self.left_out or found[1] not in self.anchors:
-            raise NotKnown
+            raise _NotForAnyone if found and found[1] not in self.given else NotKnown
         self.at = found.end()
         return self.anchors[found[1]]
 
@@ -192,6 +203,11 @@ class _Reader:
         found = (_DOUBLE if double else _SINGLE).match(self.text, self.at)
         if found is None:
             self.at = len(self.text)  # so much was read for it
+            raise NotKnown
+        # Where its next line isn't further in than the setting, some readers
+        # refuse it. Claude Code then takes the first line alone, and reads on.
+        if any(line.strip(" \t") and len(line) - len(line.lstrip(" ")) <= self.edge for line in found[0].split("\n")[1:]):
+            self.at = found.end()  # where a reader that takes it goes on
             raise NotKnown
         self.at = found.end()
         if (end := self.text.rfind("\n", found.start(), found.end())) >= 0:
@@ -384,6 +400,7 @@ class _Reader:
             return self.done(name, self.block_text(parent))
         if here in "%@`,]}" or (here == ":" and self.after()):
             raise NotKnown
+        self.edge = parent
         value = self.quoted() if here in "\"'" else self.flow() if here in "[{" else self.alias() if here == "*" else self.plain(parent)
         if not self.gap():
             raise NotKnown  # something stands behind it
@@ -500,9 +517,15 @@ class _Reader:
 
     def whole(self) -> Pairs:
         self.gap()
+        if self.text.startswith("---", self.at) and self.column == 0 and self.after(3):
+            self.at += 3
+            if not self.gap():
+                raise NotKnown
         if not self.here():
             return Pairs()
         left = self.column
+        if "\t" in self.text[self.line: self.at]:
+            raise NotKnown
         if self.key_here() < 0 and self.here() in "[{&!?*":
             if not (self.here() == "?" and self.after()):
                 value = self.value(-1, True, False)
@@ -531,13 +554,13 @@ class _Reader:
                     key, value = self.entry(left)
                 if self.here() and self.column > left:
                     raise NotKnown
-            except NotKnown:
+            except NotKnown as exc:
                 if strict:
                     raise
                 self.again += max(self.at, colon) - began + 1
                 if self.again > MAX_AGAIN:
                     raise
-                if re.match(r"[ \t]*[\"'\[{*&!|>?-]", self.text[colon + 1: colon + 200]):
+                if not isinstance(exc, _NotForAnyone) and re.match(r"[ \t]*[\"'\[{*&!|>?-]", self.text[colon + 1: colon + 200]):
                     self.behind = True
                     self.suspect(self.at, self.end_of_line(self.at))
                 self.line, self.depth = line, 0
@@ -545,7 +568,7 @@ class _Reader:
                 continue
             close = self.asked_for(key)
             if not close:
-                self.suspect(began, colon)
+                self.suspect(began, colon + 1)
             self.add(found, key, value)
         return found
 
@@ -555,9 +578,19 @@ class _Reader:
     def suspect(self, start: int, end: int) -> None:
         """Some readers begin a setting right behind a closed quote or
         bracket: `name: "x"hooks: {...}`."""
-        part = self.text[start:end]
-        if self.behind and (self.named.search(part) or re.search(r"\\[xuU\n]|<<|\*\S", part)):
+        if self.behind and self.may_begin(start, end):
             raise NotKnown
+
+    def may_begin(self, start: int, end: int) -> bool:
+        """Whether a setting that is asked for may begin anywhere here, its
+        name perhaps written by its letters' numbers or by another's name."""
+        for line in self.text[start:end].split("\n"):
+            name = self.hints.search(line)
+            if name and line.rfind(":") > name.start():
+                return True
+            if (explicit := re.search(r"\?[ \t]", line)) and self.hints.search(line, explicit.end()):
+                return True
+        return False
 
     def skip(self, began: int) -> None:
         """To the next line that something stands on. What was there may have
@@ -573,7 +606,7 @@ class _Reader:
             if self.here() != "\n":
                 # A tab in front is no indentation, and no setting begins so.
                 if "\t" in self.text[self.line: self.at]:
-                    if (colon := self.key_here()) >= 0 and re.search(rf"{self.named.pattern}|\\", self.text[self.at: colon], re.IGNORECASE):
+                    if (self.here() == "?" and self.after()) or self.may_begin(self.at, self.end_of_line(self.at)):
                         raise NotKnown  # to all but a few
                     self.at = self.end_of_line(self.at)
                     continue
@@ -590,10 +623,20 @@ def texts(value: object, key: str = "", around: tuple[str, ...] = ()) -> Iterato
     (key, text)), with a command and its arguments also as one. What is there
     under two names comes once."""
     seen: set[int] = set()
+    left = MAX_TEXT
+
+    def count(words: list[str]) -> list[str]:
+        nonlocal left
+        left -= sum(map(len, words)) + len(words)
+        if left < 0:
+            raise NotKnown
+        return words
+
     waiting: list[tuple[object, str, tuple[str, ...]]] = [(value, key, around)]
     while waiting:
         one, key, around = waiting.pop()
         if isinstance(one, str):
+            count([one])
             yield around, [(key, one)]
             continue
         if not isinstance(one, list) or id(one) in seen:
@@ -603,7 +646,7 @@ def texts(value: object, key: str = "", around: tuple[str, ...] = ()) -> Iterato
             waiting += [(each, key, around) for each in one]
             words = [each for each in one if isinstance(each, str)]
             if len(words) > 1:
-                yield around, [(key, _joined(words))]
+                yield around, [(key, _joined(count(words)))]
             continue
         own = [(name.strip().lower(), what) for name, what in one]
         around = (*around, *(what for name, what in own if name == "cwd" and isinstance(what, str)))
@@ -612,6 +655,9 @@ def texts(value: object, key: str = "", around: tuple[str, ...] = ()) -> Iterato
         lists += [[what] for name, what in own if name == "args" and isinstance(what, str)]
         if len(starts) * len(lists) > 10:
             raise NotKnown  # only one of each counts, and not the same for every reader
+        for command in starts:
+            for words in lists:
+                count([command, *words])
         both = [("command", f"{command} {_joined(words)}") for command in starts for words in lists]
         if both:
             yield around, both
