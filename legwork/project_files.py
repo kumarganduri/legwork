@@ -106,6 +106,8 @@ class Tree:
                     return "out", ""
                 waiting += target.split("/")[::-1]
                 continue
+            if here not in self.names and here not in self._folders and ".." not in waiting and not _skipped(waiting):
+                return "missing", ""
             at = here
         return ("file", at) if at in self.names else ("folder", at) if at in self._folders else ("missing", "")
 

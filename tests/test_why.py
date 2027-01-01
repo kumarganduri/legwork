@@ -462,9 +462,9 @@ def test_a_key_in_a_command_in_one_piece_is_not_shown(program, option, value, se
 def test_fix_writes_only_what_is_sure(setup, home, capsys):
     program = write(home / "bin/run", "#!/bin/sh\n")
     program.chmod(0o755)
-    path = setup("s", {"command": "~/bin/run --x ${HOME}"}, app="cursor")
+    path = setup("s", {"command": "~/bin/run --x ${env:HOME}"}, app="cursor")
     assert why.why("s", fix=True) == 0
-    assert json.loads(path.read_text())["mcpServers"]["s"] == {"command": str(program), "args": ["--x", "${HOME}"]}
+    assert json.loads(path.read_text())["mcpServers"]["s"] == {"command": str(program), "args": ["--x", "${env:HOME}"]}
     setup("t", {"command": ["sh", {"a": 1}, None]}, app="cursor")
     before = path.read_text()
     assert why.why("t", fix=True) == 1 and path.read_text() == before
@@ -576,3 +576,53 @@ def test_no_false_word_about_quotes_or_a_shell(command, setup, capsys):
 def test_a_server_right_under_the_key_is_said_once(home, capsys):
     write(home / ".cursor/mcp.json", {"mcpServers": S})
     assert why.why() == 1 and capsys.readouterr().out.count("✗") == 1
+
+
+@pytest.mark.parametrize("command", [
+    "sh x.sh 2>/dev/null", "sh x.sh 2>&1", "sh x.sh&&sh y.sh", "sh x.sh >log", "sh x.sh\nsh y.sh",
+])
+def test_a_shell_s_signs_without_spaces_are_known(command, setup, capsys):
+    path = setup("s", {"command": command}, app="cursor")
+    before = path.read_text()
+    assert why.why("s") == 1 and "a line for a shell" in capsys.readouterr().out
+    assert why.why("s", fix=True) == 1 and path.read_text() == before
+
+
+@pytest.mark.parametrize("command", ["sh x.sh {a,b}", "sh x.sh # my server", r"sh C:\Users\me\x.sh", "sh ${HOME}/x.sh", "sh x.sh ~nobody/x", "sh x.sh $A", "sh *.sh"])
+def test_what_only_a_shell_fills_in_is_not_written(command, setup, capsys):
+    path = setup("s", {"command": command}, app="cursor")
+    before = path.read_text()
+    assert why.why("s", fix=True) == 1 and path.read_text() == before
+
+
+def test_the_home_folder_is_written_out(setup, home):
+    path = setup("s", {"command": "DATA=~/d sh run.sh ~/Documents"}, app="cursor")
+    assert why.why("s", fix=True) == 0
+    assert json.loads(path.read_text())["mcpServers"]["s"] == {"command": "sh", "args": ["run.sh", f"{home}/Documents"], "env": {"DATA": f"{home}/d"}}
+
+
+def test_an_open_quote_after_a_program_that_is_there(setup, capsys):
+    setup("s", {"command": "/bin/sh -c 'echo hi"}, app="cursor")
+    assert why.why("s") == 1
+    out = capsys.readouterr().out
+    assert "a quote without its other half" in out and "isn't there" not in out
+
+
+@pytest.mark.parametrize("command", ["LINEAR=abcdsecret77 sh x.sh", "sh x.sh --pat abcdsecret77"])
+def test_a_key_in_the_command_is_not_shown_by_fix(command, setup, capsys):
+    path = setup("s", {"command": command}, app="cursor")
+    path.write_text(path.read_text() + " // mine")
+    assert why.why("s") == 1 and why.why("s", fix=True) == 1
+    out = capsys.readouterr().out
+    assert "Put this there yourself" in out and "abcdsecret77" not in out
+
+
+def test_settings_that_are_a_list_break_nothing(setup, capsys):
+    setup("s", {"command": "A=b sh x.sh", "env": ["C=d"]}, app="cursor")
+    assert why.why("s") == 1 and why.why("s", fix=True) == 1
+
+
+def test_opencode_gets_only_what_it_reads(home):
+    path = write(home / ".config/opencode/opencode.json", {"mcp": {"s": {"type": "local", "command": "A=b sh x.sh", "args": ["y"], "env": {"C": "d"}}}})
+    assert why.why("s", fix=True) == 0
+    assert json.loads(path.read_text())["mcp"]["s"] == {"type": "local", "command": ["sh", "x.sh", "y"], "environment": {"A": "b", "C": "d"}}

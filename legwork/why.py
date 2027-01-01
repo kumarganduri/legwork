@@ -152,7 +152,7 @@ def last_attempt(server: clients.Server) -> Attempt | None:
 # --- what may not be shown ---------------------------------------------------------------
 
 
-_IS_SECRET = re.compile(r"key|token|secret|pass(?:word|wd|phrase)?|pwd|auth|credential|cookie|signature|dsn|connection", re.IGNORECASE)
+_IS_SECRET = re.compile(r"key|token|secret|pass(?:word|wd|phrase)?|pwd|auth|credential|cookie|signature|dsn|connection|(?<![a-z])pat(?![a-z])", re.IGNORECASE)
 _BY_ITS_NAME = re.compile(r"""((?:api|access|secret|private)?[-_ ]?(?:key|token|secret|password|passwd|pwd|auth|authorization|cookie)["']?\s{0,3}[:=]\s{0,3}["']?(?:bearer |basic |token )?)[^\s"',;&]{3,}|\b((?:bearer|basic) )[^\s"',;]{6,}|([?&][\w-]{0,40}(?:key|token|secret|sig|auth|password|code)[\w-]{0,20}=)[^&\s"']{3,}|(://)[^/\s@"']{1,200}@""", re.IGNORECASE)
 _HIDDEN = "•••"
 
@@ -197,7 +197,11 @@ def _secrets(server: clients.Server) -> list[str]:
         found |= {v for v in (value, *value.split()) if len(v) >= 6 or (len(v) >= 3 and _IS_SECRET.search(name))}
     before = ""
     args = [str(one) for one in (*server.args, *(server.entry["args"] if isinstance(server.entry.get("args"), list) else ())) if isinstance(one, (str, int, float))]
-    args += _pieces(server.command)  # "command": "npx pkg --token x"
+    pieces = _pieces(server.command)  # "command": "npx pkg --token x"
+    while pieces and _SETS.match(pieces[0]):  # "A=b npx pkg": as if it stood under env
+        name, _, value = pieces.pop(0).partition("=")
+        found |= {v for v in (value, *value.split()) if len(v) >= 6 or (len(v) >= 3 and _IS_SECRET.search(name))}
+    args += pieces
     for word in args:
         option, equals, value = word.partition("=")
         if equals and _IS_SECRET.search(option):
@@ -297,28 +301,40 @@ def _in_one_piece(server: clients.Server, command: str) -> Cause | None:
         if len(command) > MOST_LETTERS or not words:
             return None
         outside = re.sub(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", "x", command)  # what is in quotes is text
-        if re.search(r"(?<!\S)(?:&&?|\|\|?|;|\d?>>?|<)(?!\S)|;(?=\s)|`|\$\(", outside):
+        if re.search(r"(?<!\S)(?:[&|;]|\d?>>?|<)(?!\S)|&&|\|\||;(?=\s)|(?<!\S)(?:\d|&)?(?:>>?|<)\S|`|\$\(|\n\s*\S", outside.strip()):
             return Cause("its command is a line for a shell, and is taken for the name of one program", f"in {config}, write \"command\": \"sh\", and the whole line as the second of two \"args\", after \"-c\"")
         try:
             shlex.split(command)
         except ValueError:
-            return None if command.startswith(("/", "~")) else Cause("its command has a quote without its other half", f"correct it in {config}, and write each argument by itself under \"args\"")
-        # $A and *.js are a shell's to fill in. ${A} some apps know.
-        sure = not re.search(r"\$(?!\{)|[*?]", command) and not re.search(r"[|&;<>]", outside)
+            return None if command.startswith(("/", "~")) and not _is_there(words[0], True) else Cause("its command has a quote without its other half", f"correct it in {config}, and write each argument by itself under \"args\"")
+        # $A, *.js, {a,b} and # are a shell's to fill in. Claude Code knows
+        # ${A}, and others know some names in it. ~/ is written out below.
+        filled = r"\$\{" if server.client != clients.CLAUDE_CODE else r"(?!)"
+        sure = not (re.search(r"\$(?!\{)|[*?]", command) or re.search(filled + r"(?!env:|input:|workspaceFolder|userHome)", command) or re.search(r"[|&;<>]|\\(?! )|(?<!\S)(?:#|~(?![/\s]))|=~(?!/)", outside)
+                    or re.search(r"[{}]", re.sub(r"\$\{[^{}]*\}", "", outside)))
         if not sets and len(words) < 2 or not words or not (_on_path(words[0], _own_folders()) if "/" not in words[0] else _is_there(words[0], True)):
             return None
         what = "its command has the arguments in it, and is taken for the name of one program"
         words += server.args
     else:
         return None
-    program = str(Path(words[0]).expanduser()) if words[0].startswith("~/") else words[0]  # an app passes ~ on as it stands
+    home = str(Path.home())  # an app passes ~ on as it stands
+    words = [home + one[1:] if isinstance(one, str) and one.startswith("~/") else one for one in words]
+    sets = {name: home + value[1:] if value.startswith("~/") else value for name, value in sets.items()}
+    program = words[0]
     key = "environment" if server.client == "opencode" else "env"
     parts = {"command": [program, *words[1:]]} if server.client == "opencode" else {"command": program, "args": words[1:]}
-    entry = {**server.entry, **parts} if sure and server.command == command and not shared else None
+    others = server.entry.get(key)
+    entry = {**server.entry, **parts} if sure and server.command == command and not shared and (others is None or isinstance(others, dict)) else None
+    if entry and server.client == "opencode":  # which reads neither of these
+        entry.pop("args", None)
+        if isinstance(entry.get("env"), dict):
+            entry[key] = {**entry.pop("env"), **(others or {})}
+            others = entry[key]
     if sets:
         what = "its command begins with settings, and is taken for the name of one program"
         if entry:
-            entry[key] = {**sets, **(entry.get(key) or {})}
+            entry[key] = {**sets, **(others or {})}
     return Cause(what, f"in {config}, write the program under \"command\" and each argument by itself under \"args\"" + (f", and {_shown(', '.join(sets), 80)} under \"{key}\"" if sets else "")
                  if server.client != "opencode" else f"in {config}, write \"command\" as a list, with the program and each argument by itself" + (f", and {_shown(', '.join(sets), 80)} under \"{key}\"" if sets else ""), "", entry)
 
