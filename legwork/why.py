@@ -152,7 +152,7 @@ def last_attempt(server: clients.Server) -> Attempt | None:
 # --- what may not be shown ---------------------------------------------------------------
 
 
-_IS_SECRET = re.compile(r"key|token|secret|pass(?:word|wd|phrase)?|pwd|auth|credential|cookie|signature|dsn|connection|(?<![a-z])pat(?![a-z])", re.IGNORECASE)
+_IS_SECRET = re.compile(r"key|token|secret|pass(?:word|wd|phrase)?|pwd|auth|credential|cookie|signature|dsn|connection|(?<![a-z])pat(?![a-z])|(?-i:[a-z]Pat(?![a-z]))", re.IGNORECASE)
 _BY_ITS_NAME = re.compile(r"""((?:api|access|secret|private)?[-_ ]?(?:key|token|secret|password|passwd|pwd|auth|authorization|cookie)["']?\s{0,3}[:=]\s{0,3}["']?(?:bearer |basic |token )?)[^\s"',;&]{3,}|\b((?:bearer|basic) )[^\s"',;]{6,}|([?&][\w-]{0,40}(?:key|token|secret|sig|auth|password|code)[\w-]{0,20}=)[^&\s"']{3,}|(://)[^/\s@"']{1,200}@""", re.IGNORECASE)
 _HIDDEN = "•••"
 
@@ -187,6 +187,10 @@ def _is_there(path: str, program: bool = False) -> bool:
         return False
 
 
+_SET_IN_A_COMMAND = re.compile(r"(?:^|(?<=[\s;&|(]))([A-Za-z_]\w*)=[\"']?([^\s\"';&|)]+)")
+_P_IS_NO_SECRET = re.compile(r"\b(?:npx|npm|pnpm|bunx|docker|podman|mkdir)\b")  # there it is a package, or a port
+
+
 def _secrets(server: clients.Server) -> list[str]:
     """Every value of the entry that could be one, in each form in which a
     program could show it. The longest first."""
@@ -202,6 +206,7 @@ def _secrets(server: clients.Server) -> list[str]:
         name, _, value = pieces.pop(0).partition("=")
         found |= {v for v in (value, *value.split()) if len(v) >= 6 or (len(v) >= 3 and _IS_SECRET.search(name))}
     args += pieces
+    whole = " ".join((server.command, *args))
     for word in args:
         option, equals, value = word.partition("=")
         if equals and _IS_SECRET.search(option):
@@ -210,6 +215,10 @@ def _secrets(server: clients.Server) -> list[str]:
             found |= {v for v in (word, *word.split(), *([word.partition(":")[2]] if before in ("-u", "--user") else [])) if len(v) >= 3 and v.lower().rstrip(":") not in ("bearer", "basic", "authorization")}
         elif re.fullmatch(r"(?=\S*\d)(?=\S*[A-Za-z])[A-Za-z0-9_~+=-]{24,}", word):
             found.add(word)
+        elif before == "-p" and not _P_IS_NO_SECRET.search(whole) and re.fullmatch(r"(?=.*[A-Za-z])[^/:]{6,}", word):
+            found.add(word)
+        # "env A=b sh x", "sh -c 'A=b node x'", "-e A=b": whatever its name.
+        found |= {value for name, value in _SET_IN_A_COMMAND.findall(word) if len(value) >= 6 or (len(value) >= 3 and _IS_SECRET.search(name))}
         before = word
     for text in (*args, *server.settings.values(), str(server.entry.get("url") or server.entry.get("serverUrl") or "")):
         with contextlib.suppress(ValueError):
@@ -310,7 +319,7 @@ def _in_one_piece(server: clients.Server, command: str) -> Cause | None:
         # $A, *.js, {a,b} and # are a shell's to fill in. Claude Code knows
         # ${A}, and others know some names in it. ~/ is written out below.
         filled = r"\$\{" if server.client != clients.CLAUDE_CODE else r"(?!)"
-        sure = not (re.search(r"\$(?!\{)|[*?]", command) or re.search(filled + r"(?!env:|input:|workspaceFolder|userHome)", command) or re.search(r"[|&;<>]|\\(?! )|(?<!\S)(?:#|~(?![/\s]))|=~(?!/)", outside)
+        sure = not (re.search(r"\$(?!\{)|[*?]", command) or re.search(filled + r"(?!env:|input:|workspaceFolder|userHome)", command) or re.search(r"[|&;<>\[]|\\(?! )|(?<!\S)(?:#|~(?![/\s]))|=~(?!/)", outside)
                     or re.search(r"[{}]", re.sub(r"\$\{[^{}]*\}", "", outside)))
         if not sets and len(words) < 2 or not words or not (_on_path(words[0], _own_folders()) if "/" not in words[0] else _is_there(words[0], True)):
             return None
@@ -320,7 +329,7 @@ def _in_one_piece(server: clients.Server, command: str) -> Cause | None:
         return None
     home = str(Path.home())  # an app passes ~ on as it stands
     words = [home + one[1:] if isinstance(one, str) and one.startswith("~/") else one for one in words]
-    sets = {name: home + value[1:] if value.startswith("~/") else value for name, value in sets.items()}
+    sets = {name: re.sub(r"(^|:)~/", lambda m: f"{m[1]}{home}/", value) for name, value in sets.items()}
     program = words[0]
     key = "environment" if server.client == "opencode" else "env"
     parts = {"command": [program, *words[1:]]} if server.client == "opencode" else {"command": program, "args": words[1:]}
@@ -334,7 +343,7 @@ def _in_one_piece(server: clients.Server, command: str) -> Cause | None:
     if sets:
         what = "its command begins with settings, and is taken for the name of one program"
         if entry:
-            entry[key] = {**sets, **(others or {})}
+            entry[key] = {**(others or {}), **sets}  # as a shell has it: the nearer one counts
     return Cause(what, f"in {config}, write the program under \"command\" and each argument by itself under \"args\"" + (f", and {_shown(', '.join(sets), 80)} under \"{key}\"" if sets else "")
                  if server.client != "opencode" else f"in {config}, write \"command\" as a list, with the program and each argument by itself" + (f", and {_shown(', '.join(sets), 80)} under \"{key}\"" if sets else ""), "", entry)
 

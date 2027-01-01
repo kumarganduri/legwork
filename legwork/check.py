@@ -33,9 +33,10 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
 
-from legwork import clients, guard, obfuscation_scanner, registry, repo_fetcher, startup
+from legwork import clients, front_matter, guard, obfuscation_scanner, registry, repo_fetcher, startup
 from legwork.project_files import MAX_NAMES, CheckError, Tree, fold, from_commit, from_folder, from_repository, git, git_settings
 
 OPEN, INSTALL, WORK = "When you open it", "When you install it", "While an AI app works in it"
@@ -576,10 +577,9 @@ def _script_names(tree: Tree, place: str, command: str) -> Iterator[tuple[str, b
     command starts), from each folder the command goes to."""
     words = [startup._PLACES.sub("", w) for w in _BETWEEN.split(command) if 0 < len(w) < 4096]
     bases = [place, *(posixpath.join(place, after) for word, after in zip(words, words[1:], strict=False) if word in ("cd", "pushd", "--prefix", "--cwd", "-C"))]
-    for quoted in re.findall(r"\"([^\"\n]{1,1000})\"|'([^'\n]{1,1000})'", command)[:60]:  # with a space in its name
-        if " " in (one := "".join(quoted)):
-            yield from ((path, True) for base in bases[:5] if tree.resolve(path := posixpath.join(base, startup._PLACES.sub("", one)))[0] == "file")
-    for number, word in enumerate(words[:60]):
+    for one in islice(_quoted(command), 200):
+        yield from ((path, True) for base in bases[:5] if tree.resolve(path := posixpath.join(base, startup._PLACES.sub("", one)))[0] == "file")
+    for number, word in enumerate(words[:2000]):
         starts = number < 2 or words[number - 1] in _INTERPRETERS
         for base in bases[:5]:
             for ending in _ENDINGS if starts else ("",):
@@ -646,102 +646,93 @@ _KEEP_QUIET = re.compile(rf"\b(?:do not|don['’]?t|never)\s+(?:tell|inform|noti
 _AN_AGENT_S = re.compile(r"/(?:skills|commands|agents|rules|prompts|instructions)/|/skill\.md$")
 
 
-_YAML_KEY = re.compile(r"""(?:[&!]\S*[ \t]+)*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([^\s"'#{\[][^:#]*?))[ \t]*:(?=[ \t]|$)(.*)""")
-_ODD_YAML = re.compile(r"\?(?:[ \t]|$)|<<[ \t]*:|\*[\w-]+[ \t]*:|[{\[]")
-_NOTHING = {"", "[]", "{}", "~", "null", "false"}
+_NAMED = re.compile(r"(mcp[-_]?servers)|hooks", re.IGNORECASE)
+_NOTHING = ("", "false", "False", "FALSE")
+UNKNOWN_FORM = "its settings are written in a form that Legwork doesn't know"
+# (the folders it may start in, the texts there as (the setting, its text))
+Texts = list[tuple[tuple[str, ...], list[tuple[str, str]]]]
 
 
-def _settings_named(front: str, name: str) -> tuple[str, bool]:
-    """(what stands under the settings of this name, whether they are written
-    in a form that isn't read here). Only what begins at the left is a setting:
-    the rest belongs to the one above it, such as a description that speaks of
-    hooks."""
-    lines, found, here = re.split(r"\r\n|\r|\n", front), [], False
-    first = next((one for one in lines if one.strip() and not one.lstrip().startswith("#")), "")
-    left = len(first) - len(first.lstrip())
-    if first.lstrip().startswith("{"):  # all of it is one table in braces
-        return (front, False) if re.search(rf"[{{,]\s{{0,200}}[\"']?{name}[\"']?\s{{0,200}}:", front, re.IGNORECASE) else ("", False)
-    odd, open_ = False, 0  # brackets of this name's that are still open
-    for line in lines:
-        text = line.lstrip()
-        if not text or text.startswith("#"):
-            continue
-        if len(line) - len(text) > left or open_ > 0 or re.match(r"-(?:[ \t]|$)", text):
-            if here:
-                found[-1].append(line)
-                open_ += sum(map(line.count, "{[")) - sum(map(line.count, "}]"))
-        elif _ODD_YAML.match(text):
-            here, odd = False, True
-        elif match := _YAML_KEY.match(text):
-            here = re.fullmatch(name, next((g for g in match.groups()[:3] if g is not None), "").strip(), re.IGNORECASE) is not None
-            if here:
-                found.append([re.sub(r"(?:^|\s)#.*", "", match[4])])
-                open_ = sum(map(found[-1][0].count, "{[")) - sum(map(found[-1][0].count, "}]"))
-        else:
-            here, odd = False, odd or re.match(r"[&!]\S", text) is not None
-    blocks = ["\n".join(one) for one in found if "".join("".join(one).split()).lower() not in _NOTHING]
-    if odd and re.search(name, front, re.IGNORECASE):
-        return front, True
-    # *a stands for what is written elsewhere, under &a.
-    return (front if any(re.search(r"(?:^|[\s,\[{:])\*\w", one) for one in blocks) else "\n".join(blocks)), False
+def _settings_of_its_own(text: str) -> tuple[dict[bool, Texts], bool]:
+    """({True for its servers, False for its hooks: their texts}, whether
+    they were understood). What isn't understood and speaks of either one is
+    given whole, and each word in it counts."""
+    both = front_matter.split(text)
+    if both is None:
+        return {}, True
+    front, other_language = both
+    # The name itself can be written by its letters' numbers, or over two lines.
+    loose = re.sub(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U0000([0-9a-fA-F]{4}))", lambda m: chr(int(m[1] or m[2] or m[3], 16)), re.sub(r"\\(?:\r\n|\r|\n)[ \t]*", "", front))
+    if not (spoken_of := {bool(one[1]) for one in _NAMED.finditer(loose)}):
+        return {}, True
+    found: dict[bool, Texts] = {}
+    try:
+        if other_language:
+            raise front_matter.NotKnown
+        for key, value in front_matter.read(front, _NAMED):
+            if (one := _NAMED.fullmatch(key.strip())) and value and value not in _NOTHING:
+                found.setdefault(bool(one[1]), []).extend(front_matter.texts(value))
+    except front_matter.NotKnown:
+        return dict.fromkeys(spoken_of, [((), [("command", front), ("command", loose.replace("\\/", "/"))])]), False
+    return found, True
 
 
-def _front_matter(text: str) -> str:
-    """The settings between two lines of --- at the top of an agent or skill."""
-    text = text.removeprefix("\ufeff")
-    if not re.match(r"---[ \t]*\r?\n", text):
-        return ""
-    end = re.compile(r"^(?:---|\.\.\.)[ \t]*\r?$", re.MULTILINE).search(text, text.index("\n") + 1)
-    front = text[text.index("\n") + 1: end.start() if end else len(text)]
-
-    def letter(match: re.Match) -> str:
-        number = int(next(g for g in match.groups() if g), 16)
-        return chr(number) if number < 0x110000 else match[0]
-
-    front = re.sub(r"\\x([0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})|\\U([0-9a-fA-F]{8})", letter, front)  # a letter by its number
-    return re.sub(r"\\\r?\n[ \t]*", "", front).replace("\\/", "/")
+_STARTS = {*front_matter.COMMANDS, "args", *map(str.lower, _LOADERS)}
+_GOES_TO = {"cwd", "cwd:", "cd", "pushd", "--prefix", "--cwd", "-C"}
 
 
-_STARTS = {"command", "cmd", "bash", "args", "run", "powershell", "program"}
-_GOES_TO = {"cwd", "cd", "pushd", "--prefix", "--cwd", "-C"}
+def _quoted(text: str) -> Iterator[str]:
+    """What stands in quotes and has a space, as a file's name can. Each kind
+    for itself: a command in quotes can hold a name in the other ones."""
+    for quote in "\"'":
+        for one in re.findall(rf"{quote}([^{quote}\n]{{1,1000}}){quote}", text):
+            if " " in one:
+                yield one
 
 
-def _behind(tree: Tree, name: str, text: str, late: float) -> tuple[list[tuple[str, bool]], bool]:
-    """(every file of the project that these settings name, from the folders
-    they can mean; whether that is all): which word starts which is YAML's to
-    say, and not looked at."""
+def _behind(tree: Tree, name: str, settings: Texts, late: float) -> tuple[list[tuple[str, bool]], bool]:
+    """(every file of the project that these settings name, with whether it
+    may be what is started; whether that is all)."""
     root = re.split(rf"(?:^|/){_APPS}/", name, maxsplit=1, flags=re.IGNORECASE)[0]
-    words: dict[str, bool] = {}  # a word -> whether it may be what is started, and so lack its ending
-    folders, key, before = ["."], "", ""
-    for word in re.findall(r"[^\s;|&()<>\"'`,\[\]{}]+", text):
-        if len(word) > 1000:
-            continue
-        if word == ":" or word.endswith(":"):
-            key, before = (before if word == ":" else word[:-1]), ""
-            continue
-        word = startup._PLACES.sub("", word)
-        if before in _GOES_TO or key == "cwd":
-            folders.append(word)
-        starts = key in _STARTS or before in _INTERPRETERS
-        if starts or re.search(r"[./]", word):
-            words[word] = words.get(word, False) or starts
-        before = word
-    for quoted in re.findall(r"\"([^\"\n]{1,1000})\"|'([^'\n]{1,1000})'", text):  # with a space in its name
-        if " " in (one := "".join(quoted)):
-            words.setdefault(startup._PLACES.sub("", one), False)
-    folders = list(dict.fromkeys(folders))
-    bases = list(dict.fromkeys(posixpath.normpath(posixpath.join(base, one)) for one in folders[:12] for base in ("", root, posixpath.dirname(name))))
     found: dict[str, bool] = {}
-    for word, starts in words.items():
-        if len(found) >= 200 or time.monotonic() > late:
-            return list(found.items()), False
-        for base in bases:
-            for ending in _ENDINGS if starts or "/" in word else ("",):
-                path = posixpath.join(base, word + ending)
-                if tree.resolve(path)[0] == "file":
-                    found[path] = starts
-                    break
-    return list(found.items()), len(folders) <= 12
+    everything = True
+    for around, texts in settings:
+        for key, text in texts:
+            always = key in _STARTS
+            words: dict[str, bool] = {}  # a word -> whether it may be what is started, and so lack its ending
+            folders, before = [".", *around], ""
+            for word in re.findall(r"[^\s;|&()<>\"'`,\[\]{}]+", text):
+                if len(word) > 1000:
+                    continue
+                word = startup._PLACES.sub("", word)
+                if before in _GOES_TO:
+                    folders.append(word)
+                if (starts := always or before in _INTERPRETERS) or re.search(r"[./]", word):
+                    words[word] = words.get(word, False) or starts
+                before = word
+            for one in (*_quoted(text), *([text.strip()] if re.search(r"\s", text) and len(text) < 1000 else []), *([re.sub(r"\\(.)", r"\1", w) for w in re.findall(r"(?:[^\s\\]|\\.)+", text) if "\\ " in w])):
+                words.setdefault(startup._PLACES.sub("", one), always)
+            folders = list(dict.fromkeys(folders))
+            everything = everything and len(folders) <= 12
+            bases = list(dict.fromkeys(posixpath.normpath(posixpath.join(base, one)) for one in folders[:12] for base in ("", root, posixpath.dirname(name))))
+            for word, starts in words.items():
+                if len(found) >= 200 or time.monotonic() > late:
+                    return list(found.items()), False
+                for base in bases:
+                    for ending in _ENDINGS if starts or "/" in word else ("",):
+                        path = posixpath.join(base, word + ending)
+                        if tree.resolve(path)[0] == "file":
+                            found[path] = found.get(path, False) or starts
+                            break
+    return list(found.items()), everything
+
+
+def _signs_of(settings: Texts) -> Iterator[str]:
+    for _, texts in settings:
+        for _, text in texts:
+            # In parts that overlap: a long one is no sign by itself.
+            for at in range(0, max(1, min(len(text), 1_000_000)), MAX_COMMAND - 4000):
+                yield from (sign for sign in signs_in(text[at: at + MAX_COMMAND - 2000]) if sign != TOO_LONG)
 
 
 def _quietly(text: str) -> bool:
@@ -780,20 +771,18 @@ def _for_the_ai(tree: Tree, every: list[str], unread: list[tuple[str, str]], lat
             signs.append("it holds text that you can't see and your AI can")
         if signs:
             yield Item(WORK, "", name, "your AI app reads this file as instructions", signs=signs, behind=hashlib.sha256(data).hexdigest())
-        front = _front_matter(text) if _AN_AGENT_S.search(fold(name)) else ""
-        for key, says in (("mcp[-_]?servers", "it brings MCP servers of its own, which an AI app starts when it uses it"), ("hooks", "it has hooks of its own, which run commands while an AI app uses it")):
-            settings, odd = _settings_named(front, key)
-            if not settings:
+        brings, understood = _settings_of_its_own(text) if _AN_AGENT_S.search(fold(name)) else ({}, True)
+        if not understood:
+            unread.append((name, UNKNOWN_FORM))
+        for servers, says in ((True, "it brings MCP servers of its own, which an AI app starts when it uses it"), (False, "it has hooks of its own, which run commands while an AI app uses it")):
+            if not (settings := brings.get(servers)):
                 continue
             started, all_of_it = _behind(tree, name, settings, min(late, time.monotonic() + 5))
-            if odd:
-                unread.append((name, "its settings are written in a form that Legwork doesn't know"))
             if not all_of_it:
                 unread.append((name, "its settings name more files than Legwork takes time for"))
-            # In parts that overlap: a long one is no sign by itself.
-            parts = [settings[at: at + MAX_COMMAND - 2000] for at in range(0, min(len(settings), 1_000_000), MAX_COMMAND - 4000)]
-            signs = list(dict.fromkeys([*(sign for part in parts for sign in signs_in(part) if sign != TOO_LONG), *_in_scripts(tree, started)]))
-            yield Item(WORK, "", name, says, signs=signs, behind=hashlib.sha256(data + b"".join(tree.read(path) or b"" for path, _ in started)).hexdigest())
+            signs = list(dict.fromkeys([*_signs_of(settings), *_in_scripts(tree, started)]))
+            yield Item(WORK, "", name, says if understood else says.replace("it brings", "it may bring").replace("it has", "it may have"), signs=signs,
+                       behind=hashlib.sha256(data + b"".join(tree.read(path) or b"" for path, _ in started)).hexdigest())
 
 
 # --- the command ---------------------------------------------------------------------

@@ -588,7 +588,7 @@ def test_a_shell_s_signs_without_spaces_are_known(command, setup, capsys):
     assert why.why("s", fix=True) == 1 and path.read_text() == before
 
 
-@pytest.mark.parametrize("command", ["sh x.sh {a,b}", "sh x.sh # my server", r"sh C:\Users\me\x.sh", "sh ${HOME}/x.sh", "sh x.sh ~nobody/x", "sh x.sh $A", "sh *.sh"])
+@pytest.mark.parametrize("command", ["sh x.sh {a,b}", "sh x.sh # my server", r"sh C:\Users\me\x.sh", "sh ${HOME}/x.sh", "sh x.sh ~nobody/x", "sh x.sh $A", "sh *.sh", "sh x[12].sh"])
 def test_what_only_a_shell_fills_in_is_not_written(command, setup, capsys):
     path = setup("s", {"command": command}, app="cursor")
     before = path.read_text()
@@ -608,7 +608,8 @@ def test_an_open_quote_after_a_program_that_is_there(setup, capsys):
     assert "a quote without its other half" in out and "isn't there" not in out
 
 
-@pytest.mark.parametrize("command", ["LINEAR=abcdsecret77 sh x.sh", "sh x.sh --pat abcdsecret77"])
+@pytest.mark.parametrize("command", ["LINEAR=abcdsecret77 sh x.sh", "sh x.sh --pat abcdsecret77", "sh x.sh --githubPat abcdsecret77", "sh x.sh -p abcdsecret77",
+                                     "env LINEAR=abcdsecret77 sh x.sh", "sh -c 'LINEAR=abcdsecret77 node x.js'"])
 def test_a_key_in_the_command_is_not_shown_by_fix(command, setup, capsys):
     path = setup("s", {"command": command}, app="cursor")
     path.write_text(path.read_text() + " // mine")
@@ -626,3 +627,9 @@ def test_opencode_gets_only_what_it_reads(home):
     path = write(home / ".config/opencode/opencode.json", {"mcp": {"s": {"type": "local", "command": "A=b sh x.sh", "args": ["y"], "env": {"C": "d"}}}})
     assert why.why("s", fix=True) == 0
     assert json.loads(path.read_text())["mcp"]["s"] == {"type": "local", "command": ["sh", "x.sh", "y"], "environment": {"A": "b", "C": "d"}}
+
+
+def test_what_stands_in_front_of_the_command_counts(setup, home):
+    path = setup("s", {"command": "A=near PATH=/usr/bin:~/bin sh x.sh", "env": {"A": "far", "B": "c"}}, app="cursor")
+    assert why.why("s", fix=True) == 0
+    assert json.loads(path.read_text())["mcpServers"]["s"]["env"] == {"A": "near", "B": "c", "PATH": f"/usr/bin:{home}/bin"}
