@@ -1,6 +1,5 @@
-# The Linux side of try, lock and dev, and chips, on four kinds of Linux; and
-# on two Macs the sandbox without a cache it can write. A few minutes, for
-# work on them. ci.yml runs everything before a merge.
+# The January work on four kinds of Linux and two Macs, before it is a pull
+# request. ci.yml runs everything before a merge.
 name: linux box
 on:
   push:
@@ -17,7 +16,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,11 +26,11 @@ jobs:
           node-version: 24
       - uses: astral-sh/setup-uv@v6
       - run: |
-          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap
+          sudo apt-get update -q && sudo apt-get install -y -q bubblewrap strace
           python3 -c "from legwork.sandbox_runner import BWRAP_APPARMOR_PROFILE as p; print(p, end='')" > /tmp/bwrap.aa
           sudo cp /tmp/bwrap.aa /etc/apparmor.d/bwrap
           sudo apparmor_parser -r /etc/apparmor.d/bwrap
-      - run: uv sync -q && uv run pytest -q -rs tests/test_linux_box.py tests/test_tryout.py tests/test_behavior.py tests/test_chips.py
+      - run: uv sync -q && uv run pytest -q -rs
         env:
           LEGWORK_REQUIRE_SANDBOX: "1"
   distro:
@@ -40,7 +39,7 @@ jobs:
       matrix:
         distro: ["fedora:latest", "debian:stable"]
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     container:
       image: ${{ matrix.distro }}
       options: --privileged
@@ -62,7 +61,7 @@ jobs:
             set -e
             curl -LsSf https://astral.sh/uv/install.sh | sh -s -- --quiet
             cd ~/legwork && ~/.local/bin/uv sync -q
-            LEGWORK_REQUIRE_SANDBOX=1 ~/.local/bin/uv run pytest -q -rs tests/test_linux_box.py tests/test_chips.py
+            LEGWORK_REQUIRE_SANDBOX=1 ~/.local/bin/uv run pytest -q -rs tests/test_linux_box.py tests/test_chips.py tests/test_acts.py tests/test_undo.py tests/test_tools.py tests/test_why.py tests/test_back.py tests/test_netlog.py tests/test_denials.py
           '
   mac:
     strategy:
@@ -76,4 +75,4 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v6
-      - run: uv sync -q && uv run pytest -q -rs tests/test_sandbox_runner.py tests/test_tryout.py
+      - run: uv sync -q && uv run pytest -q -rs tests/test_sandbox_runner.py tests/test_tryout.py tests/test_acts.py tests/test_undo.py tests/test_tools.py tests/test_why.py tests/test_back.py tests/test_netlog.py tests/test_denials.py tests/test_chips.py
