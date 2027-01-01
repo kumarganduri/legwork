@@ -109,6 +109,10 @@ def test_settings_that_one_reader_takes_for_text(text):
 
 @pytest.mark.parametrize("text", [
     "name: [a]? hooks\n: {a: b}", 'name: "x"? hooks\n: {a: b}', 'x: "\nname: !!str "hooks: {a: b}', 'name: x "\n\ta: &a {c: d}"hooks": {a: b}', "name: [\n\t? hooks\n: {a: b}",
+    # a name given again, to nothing
+    "name: &a {c: d}\nhooks:\n  &a : {c: e}\n  b: *a", "name: &a {c: d}\nhooks: {x: &a , b: *a}",
+    'hooks: "sh\\\n  x"',
+    "name: [ ]\u00a0hooks: {a: b}",
 ])
 def test_a_setting_right_behind_another_one_isn_t_known(text):
     with pytest.raises(NotKnown):
@@ -134,3 +138,17 @@ def test_a_long_text_by_its_name_a_thousand_times():
     with pytest.raises(NotKnown):
         list(front_matter.texts(read("hooks:\n  x: &a " + "a" * 200_000 + "\n  args: [" + "*a," * 1000 + "z]\n")))
     assert time.monotonic() - began < 3
+
+
+@pytest.mark.parametrize("text", [
+    'description: "Reviews React code.\n\nWhen to use hooks: always\nDone"', "description: 'Don't add hooks: ask first'", "description: 'The user's hooks' # note: x", 'description: "Use "hooks" here: now"', "description: 'What's new? hooks'",
+])
+def test_hooks_in_the_middle_of_a_text_is_no_setting(text):
+    assert "hooks" not in dict(read(text))
+
+
+def test_a_white_line_at_the_top_is_passed_over():
+    for white in ("\xa0", "\u2003", "\u3000", " \t"):
+        assert front_matter.fronts(f"---\n{white}\n  hooks: a\n---\n") == (["  hooks: a\n"], False)
+    with pytest.raises(NotKnown):
+        read("# a\r---hooks: {a: b}")

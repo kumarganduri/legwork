@@ -65,6 +65,7 @@ class Tree:
     commit: str = ""
     empty: list[str] = field(default_factory=list)  # folders with no file in them
     read_already: dict[tuple[str, bool], list[str]] = field(default_factory=dict)  # (a script, whether it is started) -> the signs in it
+    npm: dict[str, dict[str, str]] = field(default_factory=dict)  # a folder -> the npm scripts in it
     git_read: set[Path] = field(default_factory=set)
     hooks: list[str] = field(default_factory=list)
     git_elsewhere: list[str] = field(default_factory=list)
@@ -72,6 +73,7 @@ class Tree:
 
     def __post_init__(self) -> None:
         self._sorted: list[tuple[str, str]] = []
+        self._packages: dict[str, list[str]] | None = None
         self._folders: set[str] = {""}
         self._by_fold: dict[str, str] = {}
         for name in [*self.names, *self.links, *self.odd, *(f"{e}/" for e in self.empty)]:
@@ -130,6 +132,15 @@ class Tree:
         if gone:
             return "missing", ""
         return ("file", at) if at in self.names else ("folder", at) if at in self._folders else ("missing", "")
+
+    def packages(self, name: str) -> list[str]:
+        """The folders of this name that hold a package.json."""
+        if self._packages is None:
+            self._packages = {}
+            for one in self.names:
+                if fold(posixpath.basename(one)) == "package.json":
+                    self._packages.setdefault(posixpath.basename(posixpath.dirname(one)), []).append(posixpath.dirname(one))
+        return self._packages.get(name, [])
 
     def read(self, path: str) -> bytes | None:
         """A file's bytes, or None when it is too large or no file."""

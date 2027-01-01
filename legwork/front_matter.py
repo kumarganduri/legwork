@@ -61,6 +61,8 @@ def fronts(text: str) -> tuple[list[str], bool]:
     if not first:
         return [], False
     rest = text[first.end():]
+    if not first[1]:  # nor is a line that is all white a part of them
+        rest = re.sub(r"\A(?:[\t\v\f\r \xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*\n)+", "", rest)
     ends = [re.search(pattern, rest) for pattern in (r"---", r"(?:\A|(?<=\n))---", r"(?:\A|(?<=[\r\n]))(?:---|\.\.\.)[ \t]*(?:[\r\n]|\Z)")]
     return list(dict.fromkeys(rest[: end.start()] if end else rest for end in ends)), bool(first[1]) and first[1].strip().lower() not in ("yaml", "yml")
 
@@ -99,6 +101,8 @@ def _folded(text: str, escapes: bool) -> str:
         if not ends:
             joined = escapes and (len(before) - len(before.rstrip("\\"))) % 2 == 1
             if joined:
+                if before[-2:-1] not in ("", " ", "\t"):
+                    raise NotKnown  # one word to some readers, and two to Claude Code's
                 out[-1] = before[:-1]
         line = line.lstrip(" \t") if number == len(lines) - 1 else line.strip(" \t")
         if not line and number < len(lines) - 1:
@@ -112,7 +116,10 @@ def _folded(text: str, escapes: bool) -> str:
 class _Reader:
     def __init__(self, text: str, named: re.Pattern) -> None:
         self.text, self.named = text, named
-        self.hints = re.compile(rf"{named.pattern}|\\(?:[xuU]|$)|<<|\*\S", re.IGNORECASE)
+        # Where another setting could begin in what wasn't understood: at the
+        # start of a line, or behind what ends a value, a name or a tag.
+        begins = r"""(?:^|["'\]}]|(?:^|[\s"'\]}])[*&!][^\s,\[\]{}]*)\s*"""
+        self.hints = re.compile(rf"""{begins}(?:["']?(?:{named.pattern}|<<)["']?[ \t]*:|\*\S+[ \t]*:|\?[ \t])|\\(?:[xuU][^\n]*:|$)""", re.IGNORECASE)
         self.at = self.line = 0  # where it reads, and where that line begins
         self.depth = self.pairs = self.again = 0
         self.anchors: dict[str, object] = {}
@@ -235,6 +242,8 @@ class _Reader:
         elif here == "*":
             value = self.alias()
         elif here in ("", ",", "]", "}"):
+            if name:
+                raise NotKnown
             value = None
         else:
             value = self.flow_plain()
@@ -355,6 +364,8 @@ class _Reader:
         here = self.here()
         value = self.quoted() if here in ('"', "'") else self.alias() if here == "*" else self.text[self.at: colon].rstrip(" \t")
         if name:
+            if value == "":
+                raise NotKnown  # a name for nothing is none to some readers, and an older one counts
             self.anchors[name] = value
         self.at = colon + 1
         return value
@@ -517,10 +528,10 @@ class _Reader:
 
     def whole(self) -> Pairs:
         self.gap()
-        if self.text.startswith("---", self.at) and self.column == 0 and self.after(3):
+        if self.text.startswith("---", self.at) and self.column == 0:
             self.at += 3
             if not self.gap():
-                raise NotKnown
+                raise NotKnown  # a setting on the same line
         if not self.here():
             return Pairs()
         left = self.column
@@ -584,13 +595,7 @@ class _Reader:
     def may_begin(self, start: int, end: int) -> bool:
         """Whether a setting that is asked for may begin anywhere here, its
         name perhaps written by its letters' numbers or by another's name."""
-        for line in self.text[start:end].split("\n"):
-            name = self.hints.search(line)
-            if name and line.rfind(":") > name.start():
-                return True
-            if (explicit := re.search(r"\?[ \t]", line)) and self.hints.search(line, explicit.end()):
-                return True
-        return False
+        return any(self.hints.search(line) for line in self.text[start:end].split("\n"))
 
     def skip(self, began: int) -> None:
         """To the next line that something stands on. What was there may have

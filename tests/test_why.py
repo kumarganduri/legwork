@@ -668,3 +668,20 @@ def test_every_tilde_a_shell_would_fill_in(setup, home):
     path = setup("s", {"command": "PATH=/a:~:~/b sh ~ x"}, app="cursor")
     assert why.why("s", fix=True) == 0
     assert json.loads(path.read_text())["mcpServers"]["s"] == {"command": "sh", "args": [str(home), "x"], "env": {"PATH": f"/a:{home}:{home}/b"}}
+
+
+@pytest.mark.parametrize("command", ["npx --linear abcdsecret77 no-such-program-here", "uvx --with abcdsecret77 x", "npx no-such-program-here@abcdsecret77"])
+def test_the_value_of_an_option_is_not_taken_for_a_package(command, setup, monkeypatch, capsys):
+    monkeypatch.setattr(why, "_on_path", lambda command, folders: f"/bin/{command}")
+    path = setup("s", {"command": command}, app="cursor")
+    path.write_text(path.read_text() + " // mine")
+    assert why.why("s", fix=True) == 1
+    out = capsys.readouterr().out
+    assert "Put this there yourself" in out and "secret77" not in out, out
+
+
+@pytest.mark.parametrize("command", ["A='a:~/b' sh x.sh", "sh (x)"])
+def test_what_a_shell_reads_in_another_way_is_not_written(command, setup, capsys):
+    path = setup("s", {"command": command}, app="cursor")
+    before = path.read_text()
+    assert why.why("s", fix=True) == 1 and path.read_text() == before

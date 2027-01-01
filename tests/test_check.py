@@ -1232,3 +1232,56 @@ def test_a_path_of_thousands_of_folders_is_not_slow(project, capsys):
     began = time.monotonic()
     run(project, capsys)
     assert time.monotonic() - began < 8
+
+
+@pytest.mark.parametrize("command, folder", [
+    ("npm run go; npm --prefix tools run go", "."), ("git -C tools status; npm run go", "."), ("cd tools && npm run go", "tools"), ("npm run -w tools go", "tools"), ("npm run go -w tools", "tools"),
+    ("pnpm --filter tools run go", "packages/tools"), ("yarn workspace tools go", "packages/tools"), ("pnpm -w go", "."), ('npm --prefix "my dir" run go', "my dir"),
+])
+@pytest.mark.parametrize("file", [".claude/agents/a.md", ".claude/settings.json"])
+def test_an_npm_script_is_looked_for_in_each_folder(file, command, folder, project, capsys):
+    for other in (".", "tools", "packages/tools", "my dir"):
+        write(project / other / "package.json", {"scripts": {"go": GETS if other == folder else "node ok.js"}})
+    write(project / file, hook(command) if file.endswith("json") else "---\nhooks:\n  Stop:\n  - hooks:\n    - command: " + json.dumps(command) + "\n---\n")
+    code, out = run(project, capsys)
+    assert code == 1 and "downloads something and runs it" in out, out
+
+
+@pytest.mark.parametrize("front", ["hooks:\n  Stop: npm run go\n", "hooks:\n  Stop:\n"])
+def test_npm_scripts_without_end_are_said(front, project, capsys):
+    many = "".join(f"  - npm run s{n}\n" for n in range(1500))
+    write(project / "package.json", {"scripts": {"go": GETS, **{f"s{n}": "node ok.js" for n in range(1500)}}})
+    write(project / ".claude/agents/a.md", f"---\n{front}{'  Start:' + chr(10) if 'go' in front else ''}{many}---\n")
+    code, out = run(project, capsys)
+    assert code == 1 and "more npm scripts than Legwork takes time for" in out, out
+
+
+@pytest.mark.parametrize("command, script", [("bash -m x.sh", "x.sh"), ('node "--import=./x.mjs" y', "x.mjs"), ("BASH_ENV=./x.sh bash -c y", "x.sh"), ("echo " + '"1 1" ' * 450 + 'sh "my dir/x.sh"', "my dir/x.sh"), ("echo " + "a " * 9000 + "; sh x.sh", "x.sh")])
+@pytest.mark.parametrize("file", [".claude/agents/a.md", ".claude/settings.json"])
+def test_more_ways_to_name_a_script(file, command, script, project, capsys):
+    test_every_way_to_name_a_script(file, command, script, project, capsys)
+
+
+def test_a_name_behind_much_filling_is_found_in_an_agent(project, capsys):
+    test_every_way_to_name_a_script(".claude/agents/a.md", "echo " + "filling " * 2700 + '; sh "my dir/x.sh"', "my dir/x.sh", project, capsys)
+
+
+def test_a_large_data_file_is_no_script(project, capsys):
+    write(project / "app/[id]/data.json", "[1," * 400_000)
+    write(project / ".claude/settings.json", hook("no-such-program-here fmt app/[id]/data.json"))
+    code, out = run(project, capsys)
+    assert code == 0 and "over 1 MB" not in out, out
+
+
+def test_a_server_s_setting_with_a_space_in_it(project, capsys):
+    write(project / "my dir/x.sh", f"{GETS}\n")
+    write(project / ".mcp.json", {"mcpServers": {"s": {"command": "bash", "args": ["-c", "true"], "env": {"BASH_ENV": "my dir/x.sh"}}}})
+    code, out = run(project, capsys)
+    assert code == 1 and "downloads something and runs it" in out, out
+
+
+def test_a_command_that_is_two_words_to_claude_code_only(project, capsys):
+    write(project / "x.sh", f"{GETS}\n")
+    write(project / ".claude/agents/a.md", '---\nhooks:\n  Stop:\n  - hooks:\n    - command: "sh\\\n        x.sh"\n---\n')
+    code, out = run(project, capsys)
+    assert code == 1 and "downloads something and runs it" in out, out

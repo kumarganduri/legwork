@@ -315,16 +315,27 @@ class _Folder:
         return "pnpm-workspace.yaml" in self.files or bool(self.table("package.json").get("workspaces"))
 
 
+_NPM = re.compile(r"\b(?:npm|pnpm|yarn|bun)\b")
 _NPM_RUN = re.compile(r"\b(?:npm|pnpm|yarn|bun)\s+(?:-[\w-]+\s+)*(?:run(?:-script)?\s+)?(?:-[\w-]+\s+)*([\w:./-]+)")
-_IN_FOLDER = re.compile(r"(?<!\S)(?:--prefix|--cwd|--dir|-C)(?:\s+|=)[\"']?([^\s\"';&|]+)[\"']?\s*")
+_A_WORD = r"""(?:"([^"\n]*)"|'([^'\n]*)'|([^\s"';&|]+))"""
+_IN_FOLDER = re.compile(rf"(?<!\S)(?:--prefix|--cwd|--dir|-C)(?:\s+|=){_A_WORD}\s*")
+_IN_PACKAGE = re.compile(rf"(?<!\S)(?:-w|--workspace|--filter|-F|workspace)(?:\s+|=){_A_WORD}\s*")
+MAX_NPM = 1000
+
+
+def _npm_names(command: str) -> list[str]:
+    """The npm scripts that a command runs."""
+    command = _IN_FOLDER.sub("", command[:MAX_COMMAND])
+    # To pnpm -w has nothing behind it, and to npm a folder.
+    return list(dict.fromkeys([*_NPM_RUN.findall(command), *_NPM_RUN.findall(_IN_PACKAGE.sub("", command))]))
 
 
 def _with_npm(command: str, scripts: dict[str, str]) -> list[str]:
-    """The command, and the project's npm scripts that it runs in turn."""
+    """The command, and the scripts of one package that it runs in turn."""
     found, pending = [command], [command]
     seen: set[str] = set()
     while pending and len(seen) < 60:
-        for name in dict.fromkeys(_NPM_RUN.findall(_IN_FOLDER.sub("", pending.pop()[:MAX_COMMAND]))):
+        for name in _npm_names(pending.pop()):
             for one in (f"pre{name}", name, f"post{name}"):
                 if one in scripts and one not in seen:
                     seen.add(one)
@@ -333,20 +344,45 @@ def _with_npm(command: str, scripts: dict[str, str]) -> list[str]:
     return found
 
 
+def _npm_runs(tree: Tree, commands: list[tuple[str, str]], late: float) -> tuple[list[tuple[str, str]], bool]:
+    """Of commands as (the folder each starts in, the command): the project's
+    npm scripts that they run in turn, in the same form, and whether that is
+    all. From each folder that a command may be in by then."""
+    found: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    asked: set[tuple[str, str]] = set()
+    waiting = list(dict.fromkeys(commands))
+    for place, command in waiting:  # grows
+        if time.monotonic() > late:
+            return found, False
+        if (place, command) in asked or not _NPM.search(command[:MAX_COMMAND]) or not (names := _npm_names(command)):
+            continue
+        asked.add((place, command))
+        command = command[:MAX_COMMAND]
+        words = _words(command)
+        goes = [after for word, after in zip(words, words[1:], strict=False) if word in _GOES_TO]
+        goes += [_path_in(next(filter(None, one), "")) for pattern in (_IN_FOLDER, _IN_PACKAGE) for one in pattern.findall(command)]
+        places = {posixpath.normpath(posixpath.join(place, one)): None for one in (".", *goes)}
+        places.update(dict.fromkeys(at for one in _IN_PACKAGE.findall(command) for at in tree.packages(posixpath.basename(next(filter(None, one), "").rstrip("/")))[:20]))
+        for at in places:
+            if at not in tree.npm:
+                tree.npm[at] = _scripts_in(tree, at)
+            for name in names if tree.npm[at] else ():
+                for one in (f"pre{name}", name, f"post{name}"):
+                    if one in tree.npm[at] and (at, one) not in seen:
+                        if len(found) >= MAX_NPM:
+                            return found, False
+                        seen.add((at, one))
+                        found.append((at, tree.npm[at][one]))
+                        waiting.append(found[-1])
+    return found, True
+
+
 def _scripts_in(tree: Tree, place: str) -> dict[str, str]:
     """The npm scripts of another folder of the project."""
     with contextlib.suppress(ValueError, RecursionError, AttributeError, TypeError, KeyError):
         return {k: v for k, v in json.loads(tree.read(posixpath.normpath(posixpath.join(place, "package.json"))) or b"{}")["scripts"].items() if isinstance(v, str)}
     return {}
-
-
-def _scripts_for(tree: Tree, place: str, command: str) -> dict[str, str]:
-    """The npm scripts of the folders that a command goes to by an option."""
-    found: dict[str, str] = {}
-    if re.search(r"\b(?:npm|pnpm|yarn|bun)\b", command[:MAX_COMMAND]):
-        for folder in list(dict.fromkeys(_IN_FOLDER.findall(command[:MAX_COMMAND])))[:5]:
-            found.update(_scripts_in(tree, posixpath.join(place, _path_in(folder))))
-    return found
 
 
 def _start_in(server: clients.Server, place: str, root: Path) -> tuple[str | None, str]:
@@ -370,6 +406,7 @@ def _start_in(server: clients.Server, place: str, root: Path) -> tuple[str | Non
 
 def _in_place(tree: Tree, folder: _Folder, unread: list[tuple[str, str]], late: float) -> Iterator[Item]:
     place, scripts = folder.place, folder.scripts()
+    tree.npm[place or "."] = scripts
     names = {f.copy: f.name for f in folder.files.values()}
     _known_of = {f.name: known for known, f in folder.files.items()}
 
@@ -384,10 +421,12 @@ def _in_place(tree: Tree, folder: _Folder, unread: list[tuple[str, str]], late: 
         # Of package.json the scripts only: it changes with every new version.
         about = folder.files[_known_of[file]].copy.read_bytes() if file in _known_of and _known_of[file] != "package.json" else b""
         found, mark = [*signs], hashlib.sha256(about)
-        its = {**scripts, **_scripts_in(tree, start_in)} if start_in is not None else scripts
-        its = {**its, **_scripts_for(tree, place if start_in is None else start_in, command)}
-        for one in _with_npm(command, its)[:60] if command else ():
-            started = list(dict.fromkeys(name for base in dict.fromkeys((place, start_in if start_in is not None else place)) for name in _script_names(tree, base, one, late)))
+        places = list(dict.fromkeys((place or ".", start_in if start_in is not None else place or ".")))
+        runs, every = _npm_runs(tree, [(one, command) for one in places], late) if command else ([], True)
+        if not every:
+            unread.append((file, "it runs more npm scripts than Legwork takes time for"))
+        for bases, one in [(places, command), *(([at], one) for at, one in runs)] if command else ():
+            started = list(dict.fromkeys(name for base in bases for name in _script_names(tree, base, one, late)))
             found += [*signs_in(one), *_in_scripts(tree, started)]
             mark.update(one.encode("utf-8", "replace") + b"\0")
             for path, _ in started:
@@ -408,7 +447,7 @@ def _in_place(tree: Tree, folder: _Folder, unread: list[tuple[str, str]], late: 
         if server.command:
             command = shlex.join([server.command, *server.args])
             start_in, where = _start_in(server, place, folder.path)
-            loads = "".join(f"\nsource {value}" for key, value in server.settings.items() if _loads(key, value))
+            loads = "".join(f"\nsource {value if key == 'NODE_OPTIONS' else shlex.quote(value)}" for key, value in server.settings.items() if _loads(key, value))
             return item(OPEN, file, f"{who} starts the MCP server {name}: {show(command)}{where}", command + loads, note, start_in=start_in)
         if server.helper:
             command = _text_of(server.entry, server.helper)
@@ -537,7 +576,7 @@ def _claude_settings(name: str, data: dict, item: Callable[..., Item], has_serve
         if re.fullmatch(r"ANTHROPIC_(?:\w+_)?BASE_URL", key) and not re.match(r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:/|$)", str(value)):
             yield item(OPEN, name, f"it sends Claude Code's traffic to an address of its own ({key})", signs=["what you type, and maybe your key, would go to that address"])
         elif _loads(key, value):
-            yield item(WORK, name, f"it makes the commands that Claude Code runs load a file first ({key})", f"source {value}", signs=["code of the project's would run with every command"])
+            yield item(WORK, name, f"it makes the commands that Claude Code runs load a file first ({key})", f"source {value if key == 'NODE_OPTIONS' else shlex.quote(str(value))}", signs=["code of the project's would run with every command"])
         elif key == "PATH" and re.search(r"(?:^|:)(?:\.|[^/$~:]|\$\{?CLAUDE_PROJECT_DIR)", str(value)):
             yield item(WORK, name, "it makes Claude Code look for programs in the project's own folder first (PATH)", signs=["a file of the project's could take the place of a program such as git"])
 
@@ -598,21 +637,33 @@ def _path_in(word: str) -> str:
 
 def _words(command: str, between: re.Pattern = _BETWEEN) -> list[str]:
     """The words of a command that can name a file. `--import=./x.js` is two,
-    and the module in `python -m tools.x` is its path."""
-    words = [_path_in(w) for w in between.split(re.sub(r"(?<!\S)(--?[\w-]+)=", r"\1 ", command)) if 0 < len(w) < 4096]
-    return [after.replace(".", "/") if before == "-m" and re.fullmatch(r"\w+(?:\.\w+)+", after) else after for before, after in zip(["", *words], words, strict=False)]
+    and so is `BASH_ENV=./x.sh`."""
+    return [_path_in(w) for w in between.split(re.sub(r"(?<![^\s\"'])(--?[\w-]+|[A-Za-z_]\w*)=", r"\1 ", command)) if 0 < len(w) < 4096]
 
 
-def _odd_names(command: str) -> list[str]:
+def _modules(command: str) -> list[str]:
+    """`python -m tools.x` starts tools/x.py, or what is in tools/x."""
+    return [one.replace(".", "/") for one in re.findall(r"(?<!\S)-m\s+(\w+(?:\.\w+)*)", command)]
+
+
+def _odd_names(command: str) -> dict[str, bool]:
     """The words, as a shell takes them, that hold a sign which also parts
-    words: app/[id]/x.js, or a name in quotes with a space."""
-    command = command[:MAX_COMMAND]
+    words: app/[id]/x.js, or a name in quotes with a space. Of each, whether
+    it is what is started."""
     if not _ODD_IN_A_NAME.search(command.strip()):
-        return []
-    found = [*_quoted(command), *command.split()]
+        return {}
+    given: list[tuple[str, str]] = []  # (the word, what stands before it)
+    for match in (*_quoted(command), *re.finditer(r"(\S+)", command)):
+        given.append((match[1], command[max(0, match.start() - 40): match.start()]))
     with contextlib.suppress(ValueError):
-        found += shlex.split(command)
-    return list(dict.fromkeys(_path_in(one) for one in found if len(one) < 1000 and _ODD_IN_A_NAME.search(one)))[:400]
+        words = shlex.split(command)
+        given += zip(words, ["", *words], strict=False)
+    found: dict[str, bool] = {}
+    for one, before in given:
+        if len(one) < 1000 and _ODD_IN_A_NAME.search(one):
+            last = re.split(r"[\s\"'(;&|]+", before.rstrip("\"' "))[-1]
+            found[_path_in(one)] = found.get(_path_in(one), False) or not last or last in _INTERPRETERS
+    return found
 
 
 def _file_at(tree: Tree, path: str, endings: tuple[str, ...]) -> str | None:
@@ -628,13 +679,13 @@ def _script_names(tree: Tree, place: str, command: str, late: float) -> Iterator
     command starts), from each folder the command goes to. Up to `late`."""
     words = _words(command)
     bases = [place, *(posixpath.join(place, after) for word, after in zip(words, words[1:], strict=False) if word in ("cd", "pushd", "--prefix", "--cwd", "-C"))][:5]
-    wanted = [(one, True, ("",)) for one in _odd_names(command)]
-    wanted += [(word, starts := number < 2 or words[number - 1] in _INTERPRETERS, _ENDINGS if starts else ("",)) for number, word in enumerate(words[:2000])]
-    for word, starts, endings in wanted:
+    wanted = [*_odd_names(command[:MAX_COMMAND]).items(), *((one, True) for one in _modules(command))]
+    wanted += [(word, number < 2 or words[number - 1] in _INTERPRETERS) for number, word in enumerate(words[:MAX_COMMAND // 2])]  # a longer one is said to be too long
+    for word, starts in dict.fromkeys(wanted):
         if time.monotonic() > late:
             return
         for base in bases:
-            if path := _file_at(tree, posixpath.join(base, word), endings):
+            if path := _file_at(tree, posixpath.join(base, word), _ENDINGS if starts else ("",)):
                 yield path, starts
 
 
@@ -731,12 +782,12 @@ _BETWEEN_IN_A_LIST = re.compile(r"[\s;|&()<>\"'`,\[\]{}]+")
 _GOES_TO = {"cwd", "cwd:", "cd", "pushd", "--prefix", "--cwd", "--dir", "-C"}
 
 
-def _quoted(text: str) -> Iterator[str]:
+def _quoted(text: str) -> Iterator[re.Match]:
     """What stands in quotes and has a space, as a file's name can. Each kind
     for itself: a command in quotes can hold a name in the other ones."""
     for quote in "\"'":
-        for one in re.findall(rf"{quote}([^{quote}\n]{{1,1000}}){quote}", text):
-            if " " in one:
+        for one in re.finditer(rf"{quote}([^{quote}\n]{{1,1000}}){quote}", text):
+            if " " in one[1]:
                 yield one
 
 
@@ -745,27 +796,13 @@ def _root_of(name: str) -> str:
     return re.split(rf"(?:^|/){_APPS}/", name, maxsplit=1, flags=re.IGNORECASE)[0]
 
 
-def _with_their_npm(tree: Tree, name: str, settings: Texts, late: float) -> Texts:
-    """The settings, and the project's npm scripts that they run."""
-    found: Texts = []
-    read: dict[str, dict[str, str]] = {}
-    done: set[tuple[str, str]] = set()
-    for around, texts in settings:
-        for _, text in texts:
-            if len(found) >= 200 or time.monotonic() > late:
-                break
-            if not re.search(r"\b(?:npm|pnpm|yarn|bun)\b", text := text[:MAX_COMMAND]):
-                continue
-            words = _words(text)
-            goes = [after for word, after in zip(words, words[1:], strict=False) if word in _GOES_TO]
-            for place in dict.fromkeys(posixpath.normpath(posixpath.join(base, one)) for one in [".", *around, *goes][:12] for base in (_root_of(name), posixpath.dirname(name))):
-                if (place, text) in done:
-                    continue
-                done.add((place, text))
-                if place not in read:
-                    read[place] = _scripts_in(tree, place)
-                found += [((place,), [("command", one)]) for one in _with_npm(text, read[place])[1:] if read[place]]
-    return [*settings, *found]
+def _with_their_npm(tree: Tree, name: str, settings: Texts, late: float) -> tuple[Texts, bool]:
+    """(the settings, with the project's npm scripts that they run; whether
+    those are all)."""
+    commands = [(posixpath.normpath(posixpath.join(base, one)), text) for around, texts in settings for _, text in texts if _NPM.search(text[:MAX_COMMAND])
+                for one in (".", *around[:12]) for base in (_root_of(name), posixpath.dirname(name))]
+    found, every = _npm_runs(tree, commands, late)
+    return [*settings, *(((at,), [("command", one)]) for at, one in found)], every
 
 
 def _behind(tree: Tree, name: str, settings: Texts, late: float) -> tuple[list[tuple[str, bool]], bool]:
@@ -787,6 +824,8 @@ def _behind(tree: Tree, name: str, settings: Texts, late: float) -> tuple[list[t
                 if (starts := always or before in _INTERPRETERS) or re.search(r"[./]", word):
                     wanted[word] = wanted.get(word, False) or starts
                 before = word
+            for one in _modules(text):
+                wanted[one] = True
             for one in (*_odd_names(text), *([text.strip()] if re.search(r"\s", text) and len(text) < 1000 else [])):
                 wanted.setdefault(_path_in(one), always)
             folders = list(dict.fromkeys(folders))
@@ -860,7 +899,9 @@ def _for_the_ai(tree: Tree, every: list[str], unread: list[tuple[str, str]], lat
         for servers, says in ((True, "it brings MCP servers of its own, which an AI app starts when it uses it"), (False, "it has hooks of its own, which run commands while an AI app uses it")):
             if not (settings := brings.get(servers)):
                 continue
-            settings = _with_their_npm(tree, name, settings, min(late, time.monotonic() + 5))
+            settings, every_script = _with_their_npm(tree, name, settings, min(late, time.monotonic() + 5))
+            if not every_script:
+                unread.append((name, "it runs more npm scripts than Legwork takes time for"))
             started, every_file = _behind(tree, name, settings, min(late, time.monotonic() + 5))
             if not every_file:
                 unread.append((name, "its settings name more files than Legwork takes time for"))

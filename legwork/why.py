@@ -326,8 +326,9 @@ def _in_one_piece(server: clients.Server, command: str) -> Cause | None:
         # $A, *.js, {a,b} and # are a shell's to fill in. Claude Code knows
         # ${A}, and others know some names in it. ~/ is written out below.
         filled = r"\$\{" if server.client != clients.CLAUDE_CODE else r"(?!)"
-        sure = not (re.search(r"\$(?!\{)|[*?]", command) or re.search(filled + r"(?!env:|input:|workspaceFolder|userHome)", command) or re.search(r"[|&;<>\[]|\\(?! )|(?<!\S)(?:#|~(?![/\s]|$))|=~(?!/)|:~(?![/:\s]|$)", outside)
+        sure = not (re.search(r"\$(?!\{)|[*?]", command) or re.search(filled + r"(?!env:|input:|workspaceFolder|userHome)", command) or re.search(r"[|&;<>\[()]|\\(?! )|(?<!\S)(?:#|~(?![/\s]|$))|=~(?!/)|:~(?![/:\s]|$)", outside)
                     or re.search(r"(?:^|[\s=:])[\"'\\]+~|\$\{[^{}]*\s", command)  # ~ in quotes is a letter to a shell
+                    or any(":~" in one for one in re.findall(r"'[^']*'|\"[^\"]*\"", command))
                     or re.search(r"[{}]", re.sub(r"\$\{[^{}]*\}", "", outside)))
         if not sets and len(words) < 2 or not words or not (_on_path(words[0], _own_folders()) if "/" not in words[0] else _is_there(words[0], True)):
             return None
@@ -843,7 +844,7 @@ def _start(servers: list[clients.Server]) -> int:
     return 0 if works else 1
 
 
-def _shows(word: str, before: str, package: bool) -> str:
+def _shows(word: str, before: str, program: str, package: bool) -> str:
     """A word of a command, when it is surely no key. A list of what a key
     looks like never ends, and who reads this has the words in the file."""
     option, equals, _ = word.partition("=")
@@ -852,8 +853,8 @@ def _shows(word: str, before: str, package: bool) -> str:
     if before.startswith("-") and (_IS_SECRET.search(before) or before in ("-p", "-P", "-u", "--user", "-H", "--header", "-k", "-e", "--env")):
         return _HIDDEN
     plain = len(word) <= 2 or re.fullmatch(r"[\w@./~ -]{1,300}\.(?:[cm]?[jt]s|py|sh)", word) or (word.startswith(("/", "~/")) and _is_there(word)) \
-        or (before == "-m" and re.fullmatch(r"[a-z_]{1,40}(?:\.[a-z_]{1,40}){0,5}", word)) \
-        or (package and re.fullmatch(r"(?:@[a-z0-9._-]{1,60}/)?[a-z][a-z0-9._-]{0,80}(?:(?:@|==)[\w.^~-]{1,20})?", word) and not re.fullmatch(r"(?=.*\d)[a-z0-9]{20,}", word))
+        or (before == "-m" and program.startswith("python") and re.fullmatch(r"[a-z_]{1,40}(?:\.[a-z_]{1,40}){0,5}", word)) \
+        or (package and re.fullmatch(r"(?:@[a-z0-9._-]{1,60}/)?[a-z][a-z0-9._-]{0,80}(?:(?:@|==)(?:[\^~]?\d{1,5}(?:\.\d{1,5}){0,2}|latest|next|beta|alpha|canary))?", word) and not re.fullmatch(r"(?=.*\d)[a-z0-9]{20,}", word))
     return word if plain else _HIDDEN
 
 
@@ -863,10 +864,11 @@ def _to_write(server: clients.Server, key: str, value: object) -> str:
         value = {name: one if name == "PATH" else _HIDDEN for name, one in value.items()}
     elif isinstance(value, list):
         program = str(value[0]) if key == "command" and value else ""
-        fetches = Path(program or str(server.command).split(" ")[0]).name in ("npx", "uvx", "bunx", "pnpx")
+        name = Path(program or next((w for w in _pieces(server.command) if not _SETS.match(w)), "")).name
+        fetches = name in ("npx", "uvx", "bunx", "pnpx")
         shown, before = [program] if program else [], ""
         for one in map(str, value[1:] if program else value):
-            shown.append(_shows(one, before, fetches and all(w.startswith("-") for w in (shown[1:] if program else shown))))
+            shown.append(_shows(one, before, name, fetches and {*shown[bool(program):]} <= {"-y", "--yes", "-q", "--quiet"}))
             before = one
         value = shown
     return f'"{key}": {_shown(_without_secrets(server, json.dumps(value, ensure_ascii=False)), 600)}'
