@@ -248,6 +248,7 @@ class Ways:
         with closing(self._open()) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS ways (id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL, server TEXT, host TEXT, act TEXT, place TEXT, public INTEGER, key TEXT, mark BLOB, headers TEXT, back TEXT,
                           size INTEGER, grave INTEGER, state TEXT)""")
+            db.execute("DELETE FROM ways WHERE at < ?", (time.time() - self.KEEP_SECONDS,))  # and not only when a new one comes
 
     def _open(self) -> sqlite3.Connection:
         db = sqlite3.connect(self._path, timeout=10)

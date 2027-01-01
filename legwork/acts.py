@@ -476,6 +476,7 @@ class Book:
             """)
             if not db.execute("SELECT 1 FROM salt").fetchone():
                 db.execute("INSERT INTO salt VALUES (?)", (secrets.token_bytes(16),))
+            db.execute("DELETE FROM prints WHERE at < ?", (time.time() - self.KEEP_SECONDS,))
             self.salt: bytes = db.execute("SELECT value FROM salt LIMIT 1").fetchone()[0]
         if fresh:
             os.chmod(self._path, 0o600)

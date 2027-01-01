@@ -320,6 +320,21 @@ def test_the_file_is_the_user_s_alone_and_holds_no_key(world, tmp_path):
     assert b"old text" not in file.read_bytes() and b64(b"old text\n").encode() not in file.read_bytes()  # git has it
 
 
+def test_what_is_old_goes_by_itself(world, tmp_path, monkeypatch):
+    github, exchange, made = world
+    ask(exchange, made[0], *CHANGES["an issue is emptied"][:2])
+    exchange.book.came("api.github.com me/p", [b"12345678"])
+    assert len(exchange.ways.all()) == 1 and exchange.book.has_any()
+    later = undo.time.time() + 31 * 24 * 3600
+    monkeypatch.setattr(undo.time, "time", lambda: later)
+    assert undo.Ways(tmp_path / "legwork").all() == []
+    assert b"breaks" not in (tmp_path / "legwork/undo.db").read_bytes()
+    import sqlite3
+
+    acts.Book(tmp_path / "legwork")
+    assert sqlite3.connect(tmp_path / "legwork/acts.db").execute("SELECT count(*) FROM prints").fetchone()[0] == 0
+
+
 def test_a_workflow_waits_for_it_runs_before_anyone_can_undo_it(world):
     github, exchange, made = world
     said = ask(exchange, made[0], "PUT /repos/me/p/contents/.github/workflows/x.yml", {"message": "m", "content": b64(b"on: push")})

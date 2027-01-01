@@ -167,6 +167,33 @@ sandbox as a tool Legwork built, with these differences:
   extensions but can't protect them, it can't see plugins and connectors, and
   it reads the project configs of the folder it is run in only.
 
+## Keys, and what is done with them
+
+These are off unless you use them. The sandbox decides what a server
+**reaches**. These decide what it may do with what you gave it.
+
+| | What it holds | What it doesn't |
+|---|---|---|
+| [A chip for a key](docs/chips.md) (`protect --chips`) | The server never has the key. It goes only to its own service, in the header where that service takes keys | While it runs, the server can use the key through Legwork for all the key allows |
+| [Acts](docs/acts.md), on GitHub | Everyday changes go, each at its exact address and with known fields. All else waits for your yes | An everyday change can do harm too: a wrong text, a file your own workflows run |
+| Acts, on other services | What deletes, or opens something to others, waits, by its form and its name | A harmful change with a harmless name goes |
+| Private text | A copy from a private repository, Slack, Notion and others is stopped on its way into a public repository or gist, also packed or in other letters | The same thing said in other words. Text that came a day ago or more. Text the server got without Legwork |
+| [Undo](docs/undo.md) | The old state is read before a change and can be put back | What happened meanwhile: mails that were sent, workflows that ran, people who read it |
+| [Tools that are off](docs/tools.md) | They are neither shown to the AI nor run | What another tool of the same server can do as well |
+
+- **A yes needs a person at a terminal.** An AI that can type in your terminal
+  could give it. Legwork asks for a word that is only on the screen, and no
+  more than that.
+- **The certificate for reading the traffic is made new for each run.** Its
+  signing key is only in Legwork's memory, and no other program trusts it.
+- **What Legwork keeps about you** lies in `~/.legwork`, readable by you only:
+  fingerprints of private text for a day (salted, and never the text), the old
+  text of changed issues for 30 days, for undo, and the list of what was done.
+  What is older goes the next time Legwork looks at them.
+  Of files only git's number is kept. Keys are never written down there.
+- **`legwork why --start` starts a server with your full access**, as your AI
+  app does, and doesn't do it for a config that came with a project.
+
 ## Known gaps
 
 - **Installs on Linux can reach `localhost`.** bubblewrap shares the
