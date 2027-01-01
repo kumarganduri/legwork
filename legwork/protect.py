@@ -432,11 +432,31 @@ def _filled(server: clients.Server, words: list[str]) -> list[str]:
     return [w.replace("${workspaceFolder}", folder).replace("${userHome}", str(Path.home())) for w in words]
 
 
+def _is_app(app: str | None, client: str) -> bool:
+    """Whether --app means this one: `cursor`, `claude-desktop`, `VS Code`.
+    Without --app, each does. One with no letter or digit means none."""
+    if app is None:
+        return True
+    wanted, name = (re.sub(r"[\W_]+", "", text.lower()) for text in (app, client))
+    return bool(wanted) and wanted in name
+
+
+def _unknown_app(app: str | None, servers: list[clients.Server], problems: list) -> bool:
+    """No config of an app of that name was found: a slip, and never "all is well"."""
+    known = list(dict.fromkeys([*(s.client for s in servers), *(config.client for config, _ in problems)]))
+    if any(_is_app(app, client) for client in known) or app is None:
+        return False
+    _err(f"no MCP server is set up in an app named {_shown(app)}." + (f" There are some in {', '.join(known)}." if known else ""))
+    return True
+
+
 def _find(name: str, app: str | None) -> list[clients.Server]:
     servers, problems = clients.read_all()
-    matches = [s for s in servers if s.name == name and (not app or app.lower().replace(" ", "") in s.client.lower().replace(" ", ""))]
+    named = [s for s in servers if s.name == name]
+    matches = [s for s in named if _is_app(app, s.client)]
     if not matches:
-        _err(f"no MCP server named {_shown(name)}{f' in {_shown(app)}' if app else ''}. `{_legwork()} audit` lists them.")
+        elsewhere = f" It is in {', '.join(dict.fromkeys(s.client for s in named))}." if named else f" `{_legwork()} audit` lists them."
+        _err(f"no MCP server named {_shown(name)}{f' in {_shown(app)}' if app is not None else ''}.{elsewhere}")
         for config, reason in problems:
             _err(f"{config.client}'s config was not read: {reason} ({_tilde(config.path)})")
     elif len(matches) > 1:
@@ -540,9 +560,11 @@ def protect(name: str, app: str | None, choices: Choices, self_command: list[str
 
 def protect_all(app: str | None, choices: Choices, self_command: list[str]) -> int:
     servers, problems = clients.read_all()
+    if _unknown_app(app, servers, problems):
+        return 1
     for config, reason in problems:
         _err(f"{config.client}'s servers were NOT checked: {reason} ({_tilde(config.path)})")
-    found = [f for f in map(look_at, servers) if f.access == FULL_ACCESS and (not app or app.lower() in f.server.client.lower())]
+    found = [f for f in map(look_at, servers) if f.access == FULL_ACCESS and _is_app(app, f.server.client)]
     todo = [f for f in found if not f.unsure]
     for f in found:
         if f.unsure:

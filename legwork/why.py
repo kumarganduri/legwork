@@ -592,7 +592,7 @@ def why(name: str | None = None, app: str | None = None, really: bool = False, f
     more = [s for s in clients.extensions() if last_attempt(s)]
     servers += more
     if name is not None:
-        matches = [s for s in servers if s.name == name and (not app or app.lower() in s.client.lower())] or protect._find(name, app)
+        matches = [s for s in servers if s.name == name and protect._is_app(app, s.client)] or protect._find(name, app)
         if not matches:
             return 1
         servers = matches
@@ -602,6 +602,11 @@ def why(name: str | None = None, app: str | None = None, really: bool = False, f
     elif really or fix:
         protect._err("name the server")
         return 2
+    elif app is not None:
+        if protect._unknown_app(app, servers, problems):
+            return 1
+        servers = [s for s in servers if protect._is_app(app, s.client)]
+        problems = [(config, reason) for config, reason in problems if protect._is_app(app, config.client)]
     for config, reason in problems if name is None else ():
         out(f"  ✗ {config.client}: none of its servers starts, for its config can't be read: {reason} ({protect._tilde(config.path)})")
     spoiled = _not_strict(servers)

@@ -363,3 +363,11 @@ def test_nothing_is_left_running(setup, tmp_path):
 def test_a_project_s_server_is_not_started(home, capsys):
     write(clients.Path.cwd() / ".mcp.json", {"mcpServers": {"s": {"command": sys.executable, "args": ["-c", "0"]}}})
     assert why.why("s", really=True) == 1 and "came with the project" in capsys.readouterr().out
+
+
+def test_only_one_app_is_looked_at(setup, capsys):
+    setup("one", {"command": "no-such-program-here"}, app="cursor")
+    setup("two", {"command": "no-such-program-here"}, app="desktop")
+    why.why(app="claude-desktop")
+    out = capsys.readouterr().out
+    assert "two" in out and "one (" not in out

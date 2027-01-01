@@ -1487,6 +1487,22 @@ def test_two_servers_with_one_name_are_told_apart_by_app(home, capsys):
     write(home / ".gemini/settings.json", one)
     assert cli.main(["protect", "s"]) == 1 and "--app" in capsys.readouterr().err
     assert cli.main(["protect", "s", "--app", "cursor"]) == 1 and "container" in capsys.readouterr().out
+    assert cli.main(["protect", "s", "--app", "gemini-cli"]) == 1 and "container" in capsys.readouterr().out
+    assert cli.main(["protect", "s", "--app", "zed"]) == 1 and "no MCP server named s in zed. It is in Cursor, Gemini CLI." in capsys.readouterr().err
+
+
+def test_a_slip_in_the_app_s_name_is_not_called_safe(home, capsys):
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg"]}}})
+    for words in (["protect", "--all", "--app", "crusor"], ["why", "--app", "crusor"]):
+        assert cli.main(words) == 1
+        said = capsys.readouterr()
+        assert "no MCP server is set up in an app named crusor. There are some in Cursor." in said.err and not said.out
+
+
+@pytest.mark.parametrize("app, means", [(None, True), ("Claude Desktop", True), ("claude-desktop", True), ("desktop", True), ("claude_desktop", True), ("cursor", False), ("", False), ("-", False)])
+def test_an_app_is_known_by_its_letters(app, means):
+    # One without any must not mean every app: `protect --all --app - --apply` would change them all.
+    assert protect._is_app(app, "Claude Desktop") is means
 
 
 def test_run_passes_the_server_s_own_words_through(home, monkeypatch):

@@ -132,6 +132,9 @@ def tools(name: str | None = None, app: str | None = None, days: int = DAYS, onl
         if changes or apply:
             protect._err("name the server whose tools you mean")
             return 2
+        if app is not None:
+            protect._err("--app goes with the name of a server. Only Claude Code writes down which tools were used")
+            return 2
         return overview(days)
     matches = protect._find(name, app)
     if len(matches) != 1:
