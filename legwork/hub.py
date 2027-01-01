@@ -206,6 +206,16 @@ STATIC_TOOLS = [
         ["repo"],
         {"title": "Check a project before opening it", "readOnlyHint": True, "openWorldHint": True},
     ),
+    _tool(
+        "why_server_fails",
+        "Say why an MCP server in the user's AI apps (Claude Desktop, Claude Code, Cursor and others) doesn't start or "
+        "connect, and what to do: a program the app can't find, a missing key, a wrong path, a broken config. Use it when "
+        "the user says a server or connector failed, is missing its tools, or shows \"Connection closed\". Reads the "
+        "apps' configs and logs on this computer; starts and changes nothing, and blanks out keys.",
+        {"name": {"type": "string", "description": "the server's name as the app shows it; leave it out for all"}},
+        [],
+        {"title": "Find out why an MCP server fails", "readOnlyHint": True, "openWorldHint": False},
+    ),
 ]
 
 
@@ -1154,6 +1164,10 @@ class Hub:
                 raise HubError("arguments must be an object")
             if name == "check_project":
                 return _text(self.check_project(_arg(args, "repo", str, "")))
+            if name == "why_server_fails":
+                from legwork import why
+
+                return _text(why.for_an_ai(_arg(args, "name", str, "")))
             if name == "find_tools":
                 return _text(self.find_tools(_arg(args, "query", str, "")))
             if name == "install_tool":

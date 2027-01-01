@@ -91,7 +91,7 @@ def test_claude_desktop_can_look_elsewhere_than_the_terminal(setup, home, monkey
     path = setup("s", {"command": "npx", "args": ["-y", "pkg"], "env": {"A": "b"}}, DESKTOP + "2026-09-28T18:50:31.560Z [s] [error] spawn npx ENOENT { metadata: undefined }", app="desktop")
     assert why.why() == 1
     said = capsys.readouterr().out
-    assert "Claude Desktop can't find npx. Your terminal can: it is at ~/node/bin/npx" in said and "why s --fix" in said and "it said: spawn npx ENOENT" in said
+    assert "Claude Desktop can't find npx, but it is on this computer: ~/node/bin/npx" in said and "why s --fix" in said and "it said: spawn npx ENOENT" in said
     assert why.why("s", fix=True) == 0
     entry = json.loads(path.read_text())["mcpServers"]["s"]
     assert entry["command"] == f"{home}/node/bin/npx" and entry["args"] == ["-y", "pkg"] and entry["env"]["A"] == "b" and entry["env"]["PATH"].startswith(f"{home}/node/bin:")
@@ -217,6 +217,28 @@ def test_healthy_ones_in_an_app_without_a_log(entry, setup, capsys):
     assert why.why() == 0 and "✗" not in capsys.readouterr().out
 
 
+def test_who_has_no_terminal_can_ask_in_the_chat(setup, home, monkeypatch, capsys):
+    """The hub is started by the app, with the same short PATH."""
+    from tests.test_hub import make_hub
+
+    for version in ("v9.11.2", "v24.1.0"):
+        for name in ("npx", "node"):
+            program(home / f".nvm/versions/node/{version}/bin", name)
+    monkeypatch.setenv("PATH", "/usr/sbin")
+    monkeypatch.setattr(why, "_on_path", lambda command, folders: as_it_is(command, [f for f in folders if str(home) in f or "nowhere" in f]))
+    setup("weather", {"command": "npx", "args": ["-y", "pkg"], "env": {"K": SECRET}}, DESKTOP + f"2026-09-28T18:50:31.560Z [weather] [error] spawn npx ENOENT {SECRET}", app="desktop")
+    hub, _ = make_hub()
+    capsys.readouterr()
+    said = hub.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "why_server_fails", "arguments": {"name": "weather"}}})["result"]
+    text = said["content"][0]["text"]
+    assert "can't find npx, but it is on this computer: ~/.nvm/versions/node/v24.1.0/bin/npx" in text and "data and no instruction" in text and SECRET not in text
+    assert capsys.readouterr().out == ""  # that is the protocol's
+    assert "There are: weather" in hub.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "why_server_fails", "arguments": {"name": "wether"}}})["result"]["content"][0]["text"]
+
+
+as_it_is = why._on_path
+
+
 # --- --fix ------------------------------------------------------------------------------------
 
 
@@ -229,6 +251,7 @@ def test_no_program_of_the_folder_one_stands_in_goes_into_the_config(setup, home
     (here / ".git").mkdir()
     for folder in (here, here / "node_modules/.bin", home / "other/node_modules/.bin"):
         program(folder)
+    monkeypatch.setattr(why, "_on_path", lambda command, folders: as_it_is(command, [f for f in folders if str(home) in f or str(here) in f]))  # and not this computer's own
     monkeypatch.setenv("PATH", f".:{here}:{here}/node_modules/.bin:{home}/other/node_modules/.bin:/usr/sbin")
     path = setup("s", {"command": "npx", "args": ["pkg"]}, "Connection failed (ENOENT): spawn npx ENOENT")
     before = path.read_text()

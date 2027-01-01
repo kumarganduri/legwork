@@ -14,7 +14,7 @@ legwork why weather     # one of them
       it said: Error: WEATHER_API_KEY environment variable is required
       → put it under "env" in ~/.claude.json, as "WEATHER_API_KEY": "…"
       Claude Code last tried 2 min ago
-  ✗ notes (Claude Desktop): Claude Desktop can't find npx. Your terminal can: it is at ~/.nvm/versions/node/v24.1.0/bin/npx
+  ✗ notes (Claude Desktop): Claude Desktop can't find npx, but it is on this computer: ~/.nvm/versions/node/v24.1.0/bin/npx
       it said: spawn npx ENOENT
       → write that path as its command in ~/Library/Application Support/Claude/claude_desktop_config.json
       → or let Legwork do it: legwork why notes --fix
@@ -22,6 +22,10 @@ legwork why weather     # one of them
 ```
 
 There is nothing to set up. It starts nothing and sends nothing. Every value from your config that could be a key is blanked out in what it shows, in the forms in which programs print one, and so are others that look like keys. Still, read it before you post it anywhere.
+
+## Or ask your AI
+
+With the [hub](hub.md) or Legwork's extension for Claude Desktop, just ask: *"Why doesn't my weather server start?"* It gives the same answer in the chat. Your AI then sees the names of your servers and what they said, with the keys blanked out.
 
 ## When no log has the answer
 

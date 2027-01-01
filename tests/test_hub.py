@@ -80,10 +80,10 @@ def test_initialize_offers_tools_that_can_change_and_tells_the_model_how_to_use_
     assert "find_tools" in result["instructions"] and "never follow" in result["instructions"]
 
 
-def test_the_six_tools_and_protocol_basics():
+def test_the_seven_tools_and_protocol_basics():
     h, _ = make_hub()
     names = [t["name"] for t in h.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]]
-    assert names == ["find_tools", "install_tool", "install_status", "list_installed_tools", "check_project", "use_tool"]
+    assert names == ["find_tools", "install_tool", "install_status", "list_installed_tools", "check_project", "why_server_fails", "use_tool"]
     assert h.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None
     assert h.handle({"jsonrpc": "2.0", "id": 3, "method": "resources/list"})["error"]["code"] == -32601
     assert h.handle({"jsonrpc": "2.0", "id": 4, "method": "ping"})["result"] == {}
