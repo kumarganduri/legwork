@@ -11,7 +11,8 @@ it only connects to public internet addresses. Loopback, private, link-local
 and other special addresses are refused, which keeps services on this
 machine and its network out of reach as the sandbox already does. It
 connects to the address it checked, so a DNS answer can't change between
-the check and the connection.
+the check and the connection. For the stand-in addresses of some VPN apps,
+see _STAND_INS.
 
 Code that opens its own connections can skip the proxy unless the install
 is limited to it (strict mode, macOS only for now); `complete` in the record
@@ -23,6 +24,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 import select
 import socket
 import socketserver
@@ -57,13 +59,45 @@ class _State:
             return self.hosts.setdefault((host.lower(), port), HostStats(host.lower(), port))
 
 
-def public_address(host: str, port: int) -> str:
+# Some VPN and proxy apps (Clash, Surge, sing-box and others) answer for every
+# name with an address from this range, which is for tests and never on the
+# internet, and decide themselves where the traffic goes. Every install failed
+# on a computer with one of them (found on the maintainer's own, 2027-01-01).
+_STAND_INS = ipaddress.ip_network("198.18.0.0/15")
+# Then an address says nothing of the place, and a stranger's name could lead
+# to this computer or its network. These names are nobody else's.
+_WELL_KNOWN = re.compile(r"""(?:
+    pypi\.org | (?:files|test-files)\.pythonhosted\.org | registry\.(?:npmjs\.org|yarnpkg\.com) | nodejs\.org
+    | (?:(?:www|api|codeload|gist|uploads)\.)?github\.com | [a-z0-9-]+\.githubusercontent\.com | gitlab\.com | bitbucket\.org
+    | (?:(?:index|static)\.)?crates\.io | static\.rust-lang\.org | (?:proxy|sum)\.golang\.org | go\.dev | rubygems\.org | index\.rubygems\.org
+    | conda\.anaconda\.org | repo\.anaconda\.com | download\.pytorch\.org | huggingface\.co | formulae\.brew\.sh | ghcr\.io | deb\.debian\.org
+    )""", re.VERBOSE)
+
+
+def _into_a_tunnel(address: str) -> bool:
+    """Whether this computer has such an app: then the way to the address
+    begins at one of the same range. Nothing is sent."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect((address, 9))
+            return ipaddress.ip_address(probe.getsockname()[0]) in _STAND_INS
+    except OSError:
+        return False
+
+
+def public_address(host: str, port: int, proven: bool = False) -> str:
     """The first address `host` resolves to, if every address it resolves to
-    is a public one. Raises ValueError otherwise."""
+    is a public one. Raises ValueError otherwise. `proven`: who answers has to
+    show a certificate for that name, so a stand-in may be used for any."""
     try:
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
         raise ValueError(f"can't resolve {host}") from exc
+    for address in (info[4][0] for info in infos if info[0] == socket.AF_INET):
+        if ipaddress.ip_address(address) in _STAND_INS and _into_a_tunnel(address):
+            if proven or _WELL_KNOWN.fullmatch(host.lower().rstrip(".")):
+                return address
+            raise ValueError(f"a VPN or proxy app on this computer gives {host} the stand-in address {address}, so Legwork can't tell whether it is on the internet. Turn off its \"fake IP\" mode, or the app, for this")
     addresses = []
     for info in infos:
         ip = ipaddress.ip_address(info[4][0].split("%")[0])

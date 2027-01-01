@@ -82,3 +82,40 @@ def test_strict_mode_allows_only_the_proxy(tmp_path, monkeypatch):
     assert (tmp_path / "w" / "a.txt").exists() and not (tmp_path / "w" / "b.txt").exists()
     assert [h["host"] for h in result.contacted] == ["pypi.org"]
     assert json.dumps(result.contacted)  # serialisable for the record
+
+
+# --- a VPN app that answers for every name -----------------------------------------------
+
+
+@pytest.fixture
+def stand_ins(monkeypatch):
+    """Such an app: every name gets an address of the range for tests."""
+    monkeypatch.setattr(netlog.socket, "getaddrinfo", lambda host, port, **more: [(socket.AF_INET6, 1, 6, "", ("fc00::9", port, 0, 0)), (socket.AF_INET, 1, 6, "", ("198.18.0.9", port))])
+    monkeypatch.setattr(netlog, "_into_a_tunnel", lambda address: True)
+
+
+@pytest.mark.parametrize("host", ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "GitHub.com", "objects.githubusercontent.com", "pypi.org."])
+def test_a_stand_in_address_is_good_for_a_well_known_name(host, stand_ins):
+    assert netlog.public_address(host, 443) == "198.18.0.9"
+
+
+@pytest.mark.parametrize("host", ["rebind.example.com", "pypi.org.example.com", "evilpypi.org", "a.b.githubusercontent.com", "198.18.0.9"])
+def test_a_stand_in_address_says_nothing_of_another_s_name(host, stand_ins):
+    """It could lead to this computer: the app, and not Legwork, sees where."""
+    with pytest.raises(ValueError, match="VPN or proxy app"):
+        netlog.public_address(host, 443)
+    assert netlog.public_address(host, 443, proven=True) == "198.18.0.9"  # its certificate has to be for that name
+
+
+def test_without_such_an_app_the_range_is_refused(stand_ins, monkeypatch):
+    monkeypatch.setattr(netlog, "_into_a_tunnel", lambda address: False)
+    with pytest.raises(ValueError, match="public internet"):
+        netlog.public_address("pypi.org", 443)
+
+
+def test_any_other_private_address_is_refused_with_such_an_app_too(monkeypatch):
+    monkeypatch.setattr(netlog, "_into_a_tunnel", lambda address: True)
+    for address in ("127.0.0.1", "192.168.1.1", "10.0.0.1", "169.254.169.254"):
+        monkeypatch.setattr(netlog.socket, "getaddrinfo", lambda host, port, a=address, **more: [(socket.AF_INET, 1, 6, "", (a, port))])
+        with pytest.raises(ValueError, match="public internet"):
+            netlog.public_address("pypi.org", 443, proven=True)
