@@ -50,4 +50,5 @@ Say it with `legwork lock --key MY_API_KEY=api.example.com`.
 - **A program has to accept Legwork's certificate for the run.** Node 24, curl, and most Python programs do. Apple's own `/usr/bin/python3` and programs written in Go on a Mac don't, and then their requests fail.
 - **If an answer ever shows a piece of your key, the key is off** until the server starts again. Otherwise many answers could be used to try out keys.
 - **An answer that comes packed is refused** when it is from the key's own service. Legwork asks for plain ones, and nearly every service sends them.
+- **Beside a VPN app in "fake IP" mode** (Clash, Surge and others), a server with a chip reaches only the addresses its keys are for and well-known services. Of any other, Legwork can't see whether it is on the internet or in your home.
 - On Linux a program can go around Legwork's proxy. It then has a chip, which gets it nowhere.

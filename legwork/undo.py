@@ -380,10 +380,10 @@ def brings(ask: Ask, act: acts.Act, target: str, body: bytes, made: Callable[[st
             if merge[3] == "update-branch":
                 # It brings the other branch into this one. What is on the
                 # first branch of the project runs there already.
-                return "" if one["base"]["ref"] == one["base"]["repo"]["default_branch"] else _look(ask, merge[1], one["head"]["sha"], one["base"]["ref"])
+                return "" if one["base"]["ref"] == one["base"]["repo"]["default_branch"] else _look(ask, merge[1], one["head"]["sha"], _end_of(ask, merge[1], one["base"]["ref"]))
             if not one["head"]["repo"] or one["head"]["repo"]["full_name"] != one["base"]["repo"]["full_name"]:
                 return STRANGER
-            return _look(ask, merge[1], one["base"]["ref"], one["head"]["sha"])
+            return _look(ask, merge[1], _end_of(ask, merge[1], one["base"]["ref"]), one["head"]["sha"])
         if branches and act.method == "POST":
             home, base, head = branches[1], str(asked["base"]), str(asked["head"])
             on_a_branch = not _A_HASH.fullmatch(head)
@@ -412,6 +412,14 @@ def brings(ask: Ask, act: acts.Act, target: str, body: bytes, made: Callable[[st
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
         return NOT_READ
     return ""
+
+
+def _end_of(ask: Ask, home: str, branch: str) -> str:
+    """The last commit of a branch now. Not by its name, which a tag can have too."""
+    status, now = ask("GET", f"{home}/git/ref/heads/{urllib.parse.quote(branch)}", None)
+    if status != 200:
+        raise ValueError("no such branch")
+    return now["object"]["sha"]
 
 
 def _on_a_branch(ask: Ask, home: str, commit: str) -> bool:

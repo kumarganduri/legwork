@@ -776,7 +776,7 @@ def file_of_github(host: str, method: str, target: str) -> Act | None:
     """A download without the key: it has its pass in the address."""
     if method.upper() != "GET" or not _ITS_FILES.fullmatch(host):
         return None
-    place = re.match(r"/([\w.-]+/[\w.-]+)/", target, re.ASCII) if host in ("raw.githubusercontent.com", "codeload.github.com") else None
+    place = re.match(r"/([\w.-]+/[\w.-]+)/", target, re.ASCII) if host in ("raw.githubusercontent.com", "codeload.github.com", "github.com") else None
     return Act(github.HOST, "GET", "/repos/{owner}/{repo}/contents/{path}", READ, place[1].lower() if place else "")
 
 

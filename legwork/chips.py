@@ -700,7 +700,7 @@ class _Handler(socketserver.BaseRequestHandler):
         drop = {"proxy-connection", "proxy-authorization", "accept-encoding", "expect", "te", "trailer", "keep-alive", *(("range", "if-range", "sec-websocket-extensions", "http2-settings") if guarded else ()), *(() if upgrade else ("connection", "upgrade"))}
         head.headers = [(n, v) for n, v in head.headers if n.lower() not in drop] + [("Accept-Encoding", "identity"), *([] if upgrade else [("Connection", "close")])]
         try:
-            upstream = exchange.connect(host, port, secure)
+            upstream = exchange.reach(host, port, secure)
         except (OSError, ValueError) as exc:
             exchange.note(host, port, refused=str(exc)[:200])
             exchange.went(way, 0, act)
@@ -812,16 +812,20 @@ class _Handler(socketserver.BaseRequestHandler):
     def _kept_first(self, act: acts.Act, status: int, pieces: Iterable[bytes]) -> Iterator[bytes]:
         """No part goes on before its fingerprints are kept: the program could
         use it at once, and leave before the end."""
-        held, looked, json_ = [], 0, False
+        held, size, looked, json_ = [], 0, 0, False
         for piece in pieces:
+            if looked == 8:  # more isn't looked at, and nobody waits for it
+                yield piece
+                continue
             held.append(piece)
-            if sum(map(len, held)) >= acts.LOOKED_AT and looked < 8:
+            size += len(piece)
+            if size >= acts.LOOKED_AT:
                 some = b"".join(held)
                 json_ = json_ or not looked and acts.looks_like_json(some)
                 self._came(act, status, some, json_)
                 looked += 1
                 yield from held
-                held = []
+                held, size = [], 0
         if looked < 8:
             self._came(act, status, b"".join(held), json_)
         yield from held
@@ -913,8 +917,10 @@ class _Server(socketserver.ThreadingTCPServer):
         pass  # nothing of a stranger's request on the terminal
 
 
-def _connect(host: str, port: int, secure: bool) -> socket.socket:
-    plain = socket.create_connection((netlog.public_address(host, port, secure), port), timeout=netlog.CONNECT_TIMEOUT_SECONDS)
+def _connect(host: str, port: int, secure: bool, known: bool = True) -> socket.socket:
+    """`known`: the user or Legwork named this address. A certificate proves
+    who answers and not where: a device at home can have a good one."""
+    plain = socket.create_connection((netlog.public_address(host, port, secure and known), port), timeout=netlog.CONNECT_TIMEOUT_SECONDS)
     plain.settimeout(IDLE_SECONDS)
     if not secure:
         return plain
@@ -1011,6 +1017,11 @@ class Exchange:
         self._folder.cleanup()
         self._shown.cleanup()
 
+    def reach(self, host: str, port: int, secure: bool) -> socket.socket:
+        if self.connect is not _connect:
+            return self.connect(host, port, secure)
+        return _connect(host, port, secure, any((host, port) in c.hosts for c in self.chips))
+
     def note(self, host: str, port: int, refused: str = "", connected: bool = False) -> netlog.HostStats:
         with self._lock:
             stats = self._hosts.setdefault((host, port), netlog.HostStats(host, port))
@@ -1099,10 +1110,12 @@ class Exchange:
 
     def looked_at(self, act: acts.Act, head: Head, text: bytes, done: set[str]) -> acts.Act:
         """The act, with what it brings along."""
-        if act.host != "api.github.com" or act.kind not in (acts.WRITE, acts.DESTROY):
+        if act.host != "api.github.com" or act.kind not in (acts.WRITE, acts.DESTROY, acts.UNKNOWN):
             return act
         key = next(c.key for c in self.chips if c.name in done)
         why = undo.brings(asker(self.connect, act.host, key, _kept_headers(head)), act, head.target, text, self.book.is_made if self.book else lambda commit: False, self.ways.gone if self.ways else lambda branch: "")
+        if act.kind == acts.UNKNOWN and act.why:  # a yes to the one is none to the other
+            why = why and f"{act.why}, and {why}"
         return acts.Act(act.host, act.method, act.address, acts.OPEN, act.place, why) if why else act
 
     def download(self, host: str, head: Head) -> acts.Act | None:

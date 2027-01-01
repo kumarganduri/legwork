@@ -576,6 +576,20 @@ def test_a_file_that_comes_without_the_key_is_private_all_the_same(github):
     assert ask(exchange, key, "POST /repos/me/public/issues", {"body": PLAN}).startswith(b"HTTP/1.1 403")
 
 
+def test_a_long_download_is_not_held_back(github):
+    """The fifth review: 384 of 400 MB waited in memory for the end."""
+    given: list[int] = []
+    handler = chips._Handler.__new__(chips._Handler)
+    handler._came = lambda *a: None
+
+    def pieces():
+        for i in range(200):
+            given.append(i)
+            yield b"x" * 200_000
+    behind = [given[-1] - n for n, _ in enumerate(handler._kept_first(None, 200, pieces()))]
+    assert len(behind) == 200 and max(behind) <= 11 and behind[-1] == 0
+
+
 def test_when_github_does_not_say_who_can_read_it_it_waits(github):
     service, exchange, key = github
     exchange.book.came("api.notion.com", acts.fingerprints(PLAN.encode(), exchange.book.salt))

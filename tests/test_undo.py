@@ -362,6 +362,15 @@ def test_a_branch_gets_no_workflow_by_way_of_another(world):
     assert ask(exchange, made[0], "POST /repos/me/p/git/refs", {"ref": "refs/heads/feat/x", "sha": B}).startswith(b"HTTP/1.1 201")  # as it was
 
 
+def test_a_yes_to_a_tag_is_none_to_a_stranger_s_commit(world):
+    github, exchange, made = world
+    github.commits["e" * 40] = (A, ["src/evil.py"])
+    assert ask(exchange, made[0], "POST /repos/me/p/git/refs", {"ref": "refs/tags/v2", "sha": A}).startswith(b"HTTP/1.1 403")
+    exchange.book.allow("github", "POST /repos/{owner}/{repo}/git/refs that makes a tag in me/p")
+    assert ask(exchange, made[0], "POST /repos/me/p/git/refs", {"ref": "refs/tags/v2", "sha": A}).startswith(b"HTTP/1.1 201")
+    assert ask(exchange, made[0], "POST /repos/me/p/git/refs", {"ref": "refs/tags/v3", "sha": "e" * 40}).startswith(b"HTTP/1.1 403")
+
+
 def test_undo_finds_the_file_when_another_branch_is_the_first_one(world):
     github, exchange, made = world
     ask(exchange, made[0], *CHANGES["a file is written over"][:2])

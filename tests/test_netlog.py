@@ -119,3 +119,16 @@ def test_any_other_private_address_is_refused_with_such_an_app_too(monkeypatch):
         monkeypatch.setattr(netlog.socket, "getaddrinfo", lambda host, port, a=address, **more: [(socket.AF_INET, 1, 6, "", (a, port))])
         with pytest.raises(ValueError, match="public internet"):
             netlog.public_address("pypi.org", 443, proven=True)
+
+
+def test_a_certificate_counts_only_for_an_address_the_user_named(stand_ins, monkeypatch):
+    """A device at home can have a good one, such as a media server."""
+    from legwork import chips
+
+    asked = []
+    monkeypatch.setattr(chips.socket, "create_connection", lambda where, timeout=0: asked.append(where) or (_ for _ in ()).throw(OSError("far enough")))
+    for host, known, goes in (("api.example.com", True, True), ("192-168-1-5.device.example.com", False, False), ("pypi.org", False, True)):
+        with pytest.raises((OSError, ValueError)):
+            chips._connect(host, 443, True, known)
+        assert bool(asked) == goes, host
+        asked.clear()
