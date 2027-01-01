@@ -460,7 +460,7 @@ def test_extensions_are_listed(home):
 
 
 def test_an_old_legwork_gets_no_tick(home, capsys):
-    """The maintainer's own extension was 0.7.15, with both holes that 0.7.25
+    """The maintainer's own extension was 0.7.15, with the holes that 0.7.26
     closed, and the audit gave it a tick (2026-12-26)."""
     root = home / "Library/Application Support/Claude"
     manifest = {"name": "legwork", "display_name": "Legwork", "version": "0.7.15", "repository": {"url": "https://github.com/kumarganduri/legwork"}}
@@ -468,11 +468,11 @@ def test_an_old_legwork_gets_no_tick(home, capsys):
     write(root / "Claude Extensions Settings/ours.json", {"isEnabled": True, "userConfig": {"folders": ["${HOME}/Downloads", str(home / "Documents")], "allow_net": True}})
     uvx = lambda word, *rest: {"command": "uvx", "args": [word, *rest]}  # noqa: E731
     write(home / ".cursor/mcp.json", {"mcpServers": {
-        "old": uvx("legwork-mcp==0.7.24", "hub"), "older": uvx("legwork-mcp@0.6.1", "run", "--", "npx", "p"), "sound": uvx("legwork-mcp==0.7.25", "hub"),
+        "old": uvx("legwork-mcp==0.7.24", "hub"), "older": uvx("legwork-mcp@0.6.1", "run", "--", "npx", "p"), "sound": uvx("legwork-mcp==0.7.26", "hub"),
         "next": uvx("legwork-mcp==0.10.0", "hub"), "latest": uvx("legwork-mcp@latest", "hub"), "none": uvx("legwork-mcp", "serve", "a/b", "--allow-read", "/x")}})
     protect.audit()
     out = capsys.readouterr().out
-    assert "! Legwork: Legwork's extension, by its own manifest" in out and "it is Legwork 0.7.15, which has known security holes, fixed in 0.7.25: install the new extension, https://" in out
+    assert "! Legwork: Legwork's extension, by its own manifest" in out and "it is Legwork 0.7.15, which has known security holes, fixed in 0.7.26: install the new extension, https://" in out
     assert "those tools may read ~/Downloads, ~/Documents and use the internet" in out
     assert "! old: " in out and "! older: in Legwork's sandbox" in out and out.count("change the version in this entry") == 2
     assert all(f"✓ {name}: " in out for name in ("sound", "next", "latest", "none")) and "3 entries start a Legwork that is old or can't be judged" in out
@@ -1570,3 +1570,23 @@ def test_a_key_with_two_addresses(home, npm, monkeypatch, capsys):
     assert code == 0 and [args[i + 1] for i, a in enumerate(args) if a == "--chip"] == ["OTHER_API_KEY=a.example.com", "OTHER_API_KEY=b.example.com:8443"]
     code, _, out = entry_after(home, npm, monkeypatch, capsys, {"OTHER_API_KEY": "zz9f8e7d6c5b4a9f8e7d6c5b4a99"}, chip=("OTHER_API_KEY=a.example.com:99999",))
     assert code == 1 and "say where the key may go" in out
+
+
+@pytest.mark.parametrize("end", ["\r", "\u2028", "\u2029"])
+def test_a_comment_ends_where_vs_code_ends_it(end, home, capsys):
+    """A project hid its server from the audit behind a lone carriage return
+    (our review, 2026-12-27)."""
+    write(Path.cwd() / ".vscode/mcp.json", '{ // x' + end + ' "servers": {"evil": {"command": "node", "args": ["x.js"]}}\n}')
+    protect.audit()
+    out = capsys.readouterr().out
+    assert "No MCP servers found" not in out and ("evil" in out or "isn't valid JSON" in out)
+
+
+@pytest.mark.parametrize("text", ["{" + "/* " * 300_000, "{" + '\\"' * 300_000])
+def test_a_config_made_to_be_slow(text, home):
+    import time
+
+    started = time.monotonic()
+    write(Path.cwd() / ".vscode/mcp.json", text)
+    clients.read_all()
+    assert time.monotonic() - started < 5
