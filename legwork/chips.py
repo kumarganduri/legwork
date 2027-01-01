@@ -546,7 +546,7 @@ _LOGINS = {*_USUAL, *(n for names in _TAKES.values() for n in names), "x-auth-to
 
 class _Handler(socketserver.BaseRequestHandler):
     server: _Server
-    begun = large = False
+    begun = large = turn = False
 
     def handle(self) -> None:
         try:
@@ -554,6 +554,12 @@ class _Handler(socketserver.BaseRequestHandler):
                 self._handle()
         finally:
             self._let_go()
+            self._next()
+
+    def _next(self) -> None:
+        if self.turn:
+            self.turn = False
+            self.server.exchange.changing.release()
 
     def _let_go(self) -> None:
         if self.large:
@@ -660,11 +666,27 @@ class _Handler(socketserver.BaseRequestHandler):
         if guarded and any(n.lower().replace("_", "-") in _ANOTHER_METHOD for n, _ in head.headers):
             raise Unclear("what it asks for")
         act = acts.act_of(host, head.method, head.target, bytes(held), whole) if exchange.book else None
-        if act and guarded and done:
-            act = exchange.looked_at(act, head, bytes(held), done)
-        back = exchange.way_back(act, head, bytes(held), done) if act and guarded and len(done) == 1 and whole else None
+        on_github = act is not None and guarded and bool(done) and act.host == "api.github.com" and act.kind != acts.READ
+        if on_github:
+            # One after another: what is looked at for one would be changed by
+            # the next before the first is there.
+            if not exchange.changing.acquire(timeout=IDLE_SECONDS):
+                return self._say(client, 502)
+            self.turn = True
+
+        def look() -> tuple[acts.Act | None, undo.Back | None]:
+            now = exchange.looked_at(asked, head, bytes(held), done) if asked and guarded and done else asked
+            return now, exchange.way_back(now, head, bytes(held), done) if now and guarded and len(done) == 1 and whole else None
+        asked = act
+        act, back = look()
+        looked = time.monotonic()
         if act and (said := exchange.judge(act, head.target, bytes(held), guarded, done, whole, back is not None and back.sure)):
             return self._say(client, 403, json.dumps(said).encode())
+        if on_github and time.monotonic() - looked > 0.3:
+            # It took a while to look through the text, and others work there too.
+            now, now_back = look()
+            if now != act or (now_back and now_back.was) != (back and back.was):
+                return self._say(client, 403, json.dumps({"message": "Legwork stopped this: it was changed on GitHub at the same moment. Look at it again, and then ask once more.", "legwork": "stopped"}).encode())
         way = NO_WAY if act and guarded and done and undo.wanted(act) else 0
         if act and back:
             try:
@@ -699,7 +721,7 @@ class _Handler(socketserver.BaseRequestHandler):
             held.clear()
             kept.clear()
             self._let_go()
-            self._answer(client, reader, upstream, stats, head.method, upgrade, _Guard(exchange.chips, host, port) if guarded else None, act if guarded and done else None, way)
+            self._answer(client, reader, upstream, stats, head.method, upgrade, _Guard(exchange.chips, host, port) if guarded else None, act if guarded and done else exchange.download(host, head) if secure and not guarded else None, way)
 
     def _answer(self, client, reader: Reader, upstream, stats, method: str, upgrade: bool, guard: _Guard | None, act: acts.Act | None = None, way: int = 0) -> None:
         """The answer, in our own framing: a key that is cut in two by the
@@ -713,6 +735,7 @@ class _Handler(socketserver.BaseRequestHandler):
             if status >= 200 or status == 101:
                 break
         self.server.exchange.went(way, status, act)
+        self._next()
         stats.bytes_in += len(data)
         host, port = stats.host, stats.port
 
@@ -756,7 +779,7 @@ class _Handler(socketserver.BaseRequestHandler):
         said = Head("", "", [("content-length", v) for v in lengths] + [("transfer-encoding", v) for v in parts])
         pieces: Iterable[bytes] = () if empty else body(came, said, True) if lengths or parts else came.until_the_end()
         commits = act is not None and act.host == "api.github.com" and act.method == "POST" and act.address.endswith("/git/commits") and status == 201
-        if guard and (lengths and int(lengths[0]) <= 256 * 1024 or commits):
+        if (guard or act) and (lengths and int(lengths[0]) <= 256 * 1024 or commits):
             # A short one is looked at whole, for an error that says so. A
             # longer one goes on as it comes, and is cut.
             whole = b"".join(pieces)
@@ -764,7 +787,7 @@ class _Handler(socketserver.BaseRequestHandler):
             if commits and self.server.exchange.book:
                 with contextlib.suppress(ValueError, KeyError, TypeError):
                     self.server.exchange.book.made(str(json.loads(whole)["sha"]))
-            if guard.sees(whole):
+            if guard and guard.sees(whole):
                 stopped(SHOWED_IT)
                 return self._say(client, 502)
             stats.bytes_in += len(whole)
@@ -774,9 +797,9 @@ class _Handler(socketserver.BaseRequestHandler):
         if empty:
             return
         kind = next((v.lower() for n, v in headers if n.lower() == "content-type"), "")
-        if guard and act and acts.is_text_kept(act) and not any(k in kind for k in acts._STREAMS):
+        if act and acts.is_text_kept(act) and not any(k in kind for k in acts._STREAMS):
             pieces = self._kept_first(act, status, pieces)
-        elif guard and act and acts.is_text_kept(act):
+        elif act and acts.is_text_kept(act):
             pieces = (self._came(act, status, p) or p for p in pieces)
         for piece in pieces:
             stats.bytes_in += len(piece)
@@ -789,23 +812,25 @@ class _Handler(socketserver.BaseRequestHandler):
     def _kept_first(self, act: acts.Act, status: int, pieces: Iterable[bytes]) -> Iterator[bytes]:
         """No part goes on before its fingerprints are kept: the program could
         use it at once, and leave before the end."""
-        held, looked = [], 0
+        held, looked, json_ = [], 0, False
         for piece in pieces:
             held.append(piece)
             if sum(map(len, held)) >= acts.LOOKED_AT and looked < 8:
-                self._came(act, status, b"".join(held))
+                some = b"".join(held)
+                json_ = json_ or not looked and acts.looks_like_json(some)
+                self._came(act, status, some, json_)
                 looked += 1
                 yield from held
                 held = []
         if looked < 8:
-            self._came(act, status, b"".join(held))
+            self._came(act, status, b"".join(held), json_)
         yield from held
 
-    def _came(self, act: acts.Act | None, status: int, text: bytes) -> None:
+    def _came(self, act: acts.Act | None, status: int, text: bytes, part: bool = False) -> None:
         """Private text has come: its fingerprints are kept."""
         book = self.server.exchange.book
         if book and act and text and status < 300 and acts.is_text_kept(act):
-            for place in acts.keep(book, act, text):
+            for place in acts.keep(book, act, text, part):
                 self.server.exchange.read_in(place)
 
     @staticmethod
@@ -889,7 +914,7 @@ class _Server(socketserver.ThreadingTCPServer):
 
 
 def _connect(host: str, port: int, secure: bool) -> socket.socket:
-    plain = socket.create_connection((netlog.public_address(host, port), port), timeout=netlog.CONNECT_TIMEOUT_SECONDS)
+    plain = socket.create_connection((netlog.public_address(host, port, secure), port), timeout=netlog.CONNECT_TIMEOUT_SECONDS)
     plain.settimeout(IDLE_SECONDS)
     if not secure:
         return plain
@@ -907,6 +932,15 @@ def _kept_headers(head: Head) -> dict[str, str]:
     return {n: v for n, v in head.headers if n.lower() in ("notion-version", "x-github-api-version") and len(v) < 200 and v.isascii()}
 
 
+@contextlib.contextmanager
+def _clearly() -> Iterator[None]:
+    """An answer to Legwork that is cut off is none."""
+    try:
+        yield
+    except Unclear as exc:
+        raise ValueError(str(exc)) from None
+
+
 def asker(connect: Callable[[str, int, bool], socket.socket], host: str, key: str, headers: dict[str, str]) -> undo.Ask:
     """Asks a service something of Legwork's own, with the user's key."""
     def ask(method: str, target: str, what: dict | None) -> tuple[int, object]:
@@ -915,7 +949,7 @@ def asker(connect: Callable[[str, int, bool], socket.socket], host: str, key: st
         text = json.dumps(what).encode() if what is not None else b""
         more = {"Accept": "application/json", **headers, **({"Content-Type": "application/json"} if text else {}), "Host": host, "Authorization": key if host in _KEY_ALONE else f"Bearer {key}",
                 "User-Agent": "legwork", "Accept-Encoding": "identity", "Content-Length": str(len(text)), "Connection": "close"}
-        with connect(host, 443, True) as service:
+        with _clearly(), connect(host, 443, True) as service:
             service.settimeout(20)
             service.sendall("\r\n".join([f"{method} {target} HTTP/1.1", *(f"{n}: {v}" for n, v in more.items()), "", ""]).encode("ascii") + text)
             came = Reader(service)
@@ -942,6 +976,7 @@ class Exchange:
         self.marks = [*(Mark(c.name, c.chip.encode(), True) for c in self.chips), *bait]
         self.places = threading.BoundedSemaphore(200)
         self.large = threading.BoundedSemaphore(8)  # for requests that are held whole
+        self.changing = threading.Lock()  # one change on GitHub at a time
         self.sent: list[Sent] = []
         self.off: set[str] = set()  # keys that an answer showed a piece of
         self.closed: set[tuple[str, int]] = set()  # and where it came from
@@ -1030,10 +1065,10 @@ class Exchange:
                 parts |= left if len(parts) < 10_000 else set()
             if len(left) < acts.ENOUGH and len(parts) < acts.ENOUGH_IN_PARTS:
                 continue
-            of = source.replace("api.github.com ", "") if source != "api.github.com" else "a search on GitHub"
+            of = source.replace("api.github.com ", "") if source != "api.github.com" else "GitHub, and Legwork can't tell from which place there"
             private = acts.holds_private(source.partition(" ")[0])
-            # Unknown is taken for public within GitHub, and else only known.
-            if private and act.host == "api.github.com" and (to_all or (to_all is None and source.startswith("api.github.com"))):
+            # Unknown is taken for public: GitHub may just have not answered.
+            if private and act.host == "api.github.com" and to_all is not False:
                 name = acts.Act(act.host, "COPY", f"from {of} into {shown}", acts.OPEN)
                 where = f"{shown}, which is public" if to_all else shown
                 if book.judge(self.server, name):
@@ -1042,8 +1077,11 @@ class Exchange:
                 return acts.told_of_flow(self.server, of, where, name)
             if act.host != "api.github.com":
                 self._tell(f"{self.server} sent text that came from {of} to {act.host}")
-        if to_all and not (whole and all_of_it) and self._read:
-            self._tell(f"{self.server} sent more to {shown}, which is public, than Legwork could look through")
+        if act.host == "api.github.com" and to_all is not False and not (whole and all_of_it) and book.has_any():
+            name = acts.Act(act.host, "COPY", f"of more than can be looked through into {shown}", acts.OPEN)
+            if not book.judge(self.server, name):
+                self._tell(f"{self.server} wanted to put more into {shown} than Legwork could look through for private text. Stopped")
+                return acts.told(self.server, name)
         return self._after_private(act, to or "", bool(to_all))
 
     def way_back(self, act: acts.Act, head: Head, text: bytes, done: set[str]) -> undo.Back | None:
@@ -1064,8 +1102,15 @@ class Exchange:
         if act.host != "api.github.com" or act.kind not in (acts.WRITE, acts.DESTROY):
             return act
         key = next(c.key for c in self.chips if c.name in done)
-        why = undo.brings(asker(self.connect, act.host, key, _kept_headers(head)), act, head.target, text, self.book.is_made if self.book else lambda commit: False)
+        why = undo.brings(asker(self.connect, act.host, key, _kept_headers(head)), act, head.target, text, self.book.is_made if self.book else lambda commit: False, self.ways.gone if self.ways else lambda branch: "")
         return acts.Act(act.host, act.method, act.address, acts.OPEN, act.place, why) if why else act
+
+    def download(self, host: str, head: Head) -> acts.Act | None:
+        """A file of a private repository comes without the key, by an address
+        that GitHub gave for it."""
+        if not self.book or not any(one == "api.github.com" for c in self.chips for one, _ in c.hosts):
+            return None
+        return acts.file_of_github(host, head.method, head.target)
 
     def went(self, way: int, status: int, act: acts.Act | None) -> None:
         """What became of the request that a way back was kept for."""

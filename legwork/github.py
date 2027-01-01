@@ -20,7 +20,7 @@ UNREAD = "with a text that can't be read"
 _REPO = r"/repos/[\w.-]+/[\w.-]+"
 _N, _ONE = r"\d+", r"[^/]+"
 _ISSUE = "title body state state_reason milestone labels assignee assignees type"
-_FILE = "message content sha branch committer author"
+_FILE = "message content sha branch"
 _NEW_REPO = ("name description homepage private visibility has_issues has_projects has_wiki has_discussions auto_init gitignore_template license_template delete_branch_on_merge "
              "allow_squash_merge allow_merge_commit allow_rebase_merge allow_auto_merge")
 _A_REACTION = rf"(?:issues|pulls)/(?:comments/)?{_N}/reactions|comments/{_N}/reactions"
@@ -56,13 +56,13 @@ _IN_A_REPOSITORY = [
     ("PUT|DELETE", r"contents/.+", _FILE),
     ("POST", r"git/blobs", "content encoding"),
     ("POST", r"git/trees", "tree base_tree"),
-    ("POST", r"git/commits", "message tree parents author committer signature"),
+    ("POST", r"git/commits", "message tree parents"),
     ("POST", r"git/refs", "ref sha"),
     ("PATCH|DELETE", r"git/refs/heads/.+", "sha force"),
     ("PUT", r"topics", "names"),
     ("PUT|DELETE", r"subscription", "subscribed ignored"),
-    ("POST", r"forks", "organization name default_branch_only"),
-    ("PATCH", r"", "description homepage has_issues has_projects has_wiki has_discussions default_branch archived delete_branch_on_merge allow_squash_merge allow_merge_commit allow_rebase_merge allow_update_branch"),
+    ("POST", r"forks", "name default_branch_only"),
+    ("PATCH", r"", "description homepage has_issues has_projects has_wiki has_discussions archived delete_branch_on_merge allow_squash_merge allow_merge_commit allow_rebase_merge allow_update_branch"),
 ]
 _ELSEWHERE = [
     ("POST", r"/user/repos|/orgs/[\w.-]+/repos", _NEW_REPO),
@@ -72,8 +72,6 @@ _ELSEWHERE = [
     ("PATCH", rf"/gists/[0-9a-f]+/comments/{_N}", "body"),
     ("PUT|DELETE", r"/gists/[0-9a-f]+/star", ""),
     ("PUT|DELETE", r"/user/starred/[\w.-]+/[\w.-]+", ""),
-    ("PATCH", r"/user", "name email blog twitter_username company location hireable bio"),
-    ("PUT", rf"/notifications|{_REPO}/notifications", "last_read_at read"),
     ("PATCH|DELETE", rf"/notifications/threads/{_N}", ""),
     ("PUT|DELETE", rf"/notifications/threads/{_N}/subscription", "ignored"),
 ]
@@ -123,6 +121,8 @@ def not_daily(method: str, target: str, body: bytes) -> str | None:
         return "with " + ", ".join(n if re.fullmatch(r"[A-Za-z_]{1,40}", n) else "a name that can't be read" for n in more[:6]) + (" and more" if len(more) > 6 else "")
     if path.endswith("/git/refs") and not re.fullmatch(r"refs/heads/.+", str(given.get("ref"))):
         return "that makes a tag"  # many projects publish by one
+    if path.endswith("/git/refs") and given["ref"] == "refs/heads/gh-pages":
+        return "that can publish a site"
     if "event" in fields and given.get("event") not in (None, "COMMENT", "REQUEST_CHANGES"):
         return "that approves it"
     if path.startswith("/gists/") and isinstance(given.get("files"), dict) and not all(isinstance(f, dict) and f.get("filename", "x") for f in given["files"].values()):
@@ -148,7 +148,7 @@ def is_plain(path: str) -> bool:
 DAILY = frozenset("""
 addComment updateIssueComment createIssue updateIssue closeIssue reopenIssue pinIssue unpinIssue lockLockable unlockLockable minimizeComment unminimizeComment
 addSubIssue removeSubIssue reprioritizeSubIssue addReaction removeReaction addStar removeStar addUpvote removeUpvote updateSubscription
-addLabelsToLabelable removeLabelsFromLabelable addAssigneesToAssignable removeAssigneesFromAssignable
+createLabel updateLabel addLabelsToLabelable removeLabelsFromLabelable addAssigneesToAssignable removeAssigneesFromAssignable
 createPullRequest updatePullRequest closePullRequest reopenPullRequest convertPullRequestToDraft markPullRequestReadyForReview requestReviews disablePullRequestAutoMerge
 addPullRequestReview submitPullRequestReview updatePullRequestReview addPullRequestReviewComment updatePullRequestReviewComment addPullRequestReviewThread addPullRequestReviewThreadReply
 resolveReviewThread unresolveReviewThread
@@ -188,9 +188,13 @@ id databaseId fullDatabaseId number title body bodyText bodyHTML state stateReas
 author login avatarUrl name nameWithOwner owner description color comments totalCount nodes edges node cursor pageInfo hasNextPage hasPreviousPage endCursor startCursor
 issue issues issueType pullRequest pullRequests issueOrPullRequest labels milestone assignees dueOn
 reviews reviewThreads isResolved isOutdated isCollapsed path line startLine originalLine diffHunk position discussion discussions discussionCategories category slug isAnswerable isAnswered answer
-replies isAnswer upvoteCount reactionGroups content users isPrivate isArchived defaultBranchRef refs target oid object text byteSize isBinary
+replies isAnswer upvoteCount reactionGroups content users field issueFieldValues value optionId options dataType isPrivate isArchived defaultBranchRef refs target oid object text byteSize isBinary
 baseRefName headRefName baseRefOid headRefOid additions deletions changedFiles files changeType mergeable reviewDecision __typename
 """.split())
+
+# By a person one comes to everything that person wrote, in any repository.
+_PEOPLE = frozenset("author owner assignees users".split())
+_OF_A_PERSON = frozenset("id databaseId login name avatarUrl url __typename nodes edges node totalCount pageInfo hasNextPage endCursor".split())
 
 
 def asked_of(asked: dict, tokens: list[str]) -> str:
@@ -222,17 +226,24 @@ def asked_of(asked: dict, tokens: list[str]) -> str:
             named[name] = value
         if not {"owner", "name"} <= set(named) <= {"owner", "name", "followRenames"} or tokens[end] != "{" or _over(tokens, end) != len(tokens) - 1 or tokens[-1] != "}":
             return ""
-        i = end + 1
+        i, last = end + 1, ""
+        inside: list[str] = []  # the fields around this place
         while i < len(tokens) - 2:
             one = tokens[i]
             if one == "(":
                 i = _over(tokens, i)
                 continue
+            if one == "{":
+                inside.append(last)
+            elif one == "}":
+                inside.pop()
             if one == "..." and tokens[i + 1] == "on":
                 i += 3
                 continue
-            if one not in ("{", "}") and one not in _STAYS:
-                return ""
+            if one not in ("{", "}"):
+                if one not in (_OF_A_PERSON if _PEOPLE & set(inside) else _STAYS):
+                    return ""
+                last = one
             i += 1
         place = f"{named['owner']}/{named['name']}".lower()
         return place if re.fullmatch(r"[\w.-]{1,100}/[\w.-]{1,100}", place, re.ASCII) else ""

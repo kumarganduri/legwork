@@ -33,7 +33,7 @@ legwork allow github 'DELETE /repos/{owner}/{repo} in me/old-test'      # asks y
 
 Text that a server read with your key is private. Legwork keeps fingerprints of it for a day, in the way copied essays are found: salted hashes of small pieces, and never the text. When a copy leaves for another place, in quotes, in other spacing, in capitals or packed, it is known again.
 
-- From a private repository, or from Slack, Notion, Linear, Figma, GitLab, Jira or Sentry, into a public repository or a gist: **stopped**. You can allow it, from that one place into that other.
+- From a private repository, or from Slack, Notion, Linear, Figma, GitLab, Jira or Sentry, into a public repository or a gist, or a place of which GitHub doesn't say who can read it: **stopped**. You can allow it, from that one place into that other.
 - To another service: told, on the server's log and in `legwork audit`. You may have asked for it.
 
 What stands in a public repository as well is no secret, and neither is a common licence.
@@ -45,7 +45,7 @@ An AI can also put what it read in its own words, and then there is no copy to f
 - It sees what goes through Legwork: servers with chips. A server that signs in by itself is not covered.
 - Which repository is private it knows for GitHub only. Elsewhere it knows the service, not the place in it. To know it, it asks GitHub, with your key.
 - Text that was written backwards, or in a code of its own, isn't known again. Nor is a short sentence.
-- It looks through about four million letters of each request and answer. If more leaves for a public place, you are told.
+- It looks through about four million letters of each request and answer. If more leaves for a public place within a day of reading something private, it waits for you.
 - On services other than GitHub, which acts destroy is known by their form and their names. A service can call something harmless "remove", or something grave "update".
 - A commit that you name by its number has to be on a branch of the repository, or made through Legwork in the last 30 days. Another waits: on GitHub, a commit from a stranger's fork can be named as if it were yours.
 - Your AI's own tools, such as a terminal, don't go through it.

@@ -115,6 +115,7 @@ ON_BRANCH = "mutation($p:String!){createCommitOnBranch(input:{branch:{id:\"x\"},
     ("PUT", "/repos/me/p/a-new-address-of-2028", {}), ("POST", "/repos/me/p/issues?x=1", {"title": "a"}), ("POST", "/repos/me/p/%69ssues", {"title": "a"}), ("PATCH", "/gists/ab12", {"files": {"a": None}}),
     ("PATCH", "/repos/me/graphql", {"query": "{a}", "private": False}), ("DELETE", "/repos/me/graphql", {"query": "{a}"}), ("DELETE", "/repos/me/p/git/refs/heads/graphql", {"query": "{a}"}),
     ("PATCH", "/repos/me/s", b'/**/{"private":false}'), ("PATCH", "/repos/me/s", b'//x\n{"private":false}'), ("PATCH", "/repos/me/s", b'\x0c{"private":false}'), ("PATCH", "/repos/me/s", b"\x1f\x8b\x08private"), ("PATCH", "/repos/me/s", b"private=false"),
+    ("PATCH", "/user", {"bio": "x"}), ("POST", "/repos/me/p/forks", {"organization": "o"}), ("PUT", "/repos/me/p/contents/netlify.toml", {"message": "m", "content": "eA=="}), ("PUT", "/repos/me/p/contents/a", {"message": "m", "content": "eA==", "author": {}}),
     ("POST", "/graphql", {"query": ON_BRANCH, "variables": {"p": ".github/workflows/x.yml"}}), ("POST", "/graphql", {"query": ON_BRANCH.replace("$p,", '"\\u002egithub/workflows/x.yml",')}),
     ("POST", "/graphql", {"query": "mutation{updateBranchProtectionRule(input:{allowsForcePushes:true}){clientMutationId}}"}), ("POST", "/graphql", {"query": "mutation{aNewOneOf2028(input:{}){id}}"}),
     ("POST", "/graphql", {"query": "mutation($e:E!){addPullRequestReview(input:{event:$e}){id}}", "variables": {"e": "APPROVE"}}), ("POST", "/graphql", {"query": "{a}", "extensions": {}}),
@@ -131,7 +132,9 @@ def test_on_github_what_is_not_known_waits(method, target, body):
     ("POST", "/repos/me/p/issues/3/labels", ["a", "b"]), ("PATCH", "/repos/me/p/issues/3", {"state": "closed", "state_reason": "completed"}), ("POST", "/repos/me/p/pulls", {"title": "t", "head": "a", "base": "main", "draft": True}),
     ("POST", "/repos/me/p/pulls/3/reviews", {"event": "COMMENT", "body": "x", "comments": []}), ("POST", "/repos/me/p/issues/3/comments", {"body": "x"}), ("POST", "/repos/me/p/pulls/3/requested_reviewers", {"reviewers": ["a"]}),
     ("POST", "/repos/me/p/issues/comments/7/reactions", {"content": "+1"}), ("PUT", "/user/starred/me/p", b""), ("POST", "/user/repos", {"name": "x", "private": True, "auto_init": True}), ("POST", "/repos/me/p/forks", b""),
-    ("POST", "/graphql", {"query": "mutation($i:X!){addPullRequestReviewThread(input:$i){thread{id}}}", "variables": {"i": {"path": "src/a.py", "body": "x"}}, "operationName": None}), ("PUT", "/notifications", {"last_read_at": "x", "read": True}),
+    ("POST", "/graphql", {"query": "mutation($i:X!){addPullRequestReviewThread(input:$i){thread{id}}}", "variables": {"i": {"path": "src/a.py", "body": "x"}}, "operationName": None}), ("DELETE", "/repos/me/p/issues/3/sub_issue", {"sub_issue_id": 5}), ("DELETE", "/notifications/threads/5", b""), ("DELETE", "/gists/ab12cd34ef/star", b""),
+    ("POST", "/graphql", {"query": "mutation{removeSubIssue(input:{}){issue{id}}}"}), ("POST", "/graphql", {"query": "mutation($i:X!){updateLabel(input:$i){label{id}}}", "variables": {"i": {"name": "x"}}}),
+    ("POST", "/repos/me/p/pulls/3/comments", {"body": "x", "path": ".github/workflows/ci.yml", "line": 3}), ("POST", "/graphql", {"query": "mutation($i:X!){addPullRequestReviewThread(input:$i){thread{id}}}", "variables": {"i": {"path": ".github/workflows/ci.yml"}}}),
 ])
 def test_what_an_ai_does_every_day_on_github_goes(method, target, body):
     act = acts.act_of(G, method, target, body if isinstance(body, bytes) else json.dumps(body).encode())
@@ -242,8 +245,10 @@ def github(tmp_path, monkeypatch):
             said = {"data": {"nodes": [None if "nobody" in i else {"repository": {"nameWithOwner": "Me/Public" if "public" in i else "me/secret", "isPrivate": "public" not in i}} for i in ids]}}
         elif line.startswith("POST /graphql") and b"mutation" not in text:
             said = {"data": {"repository": {"url": "https://github.com/me/public/issues/1", "body": PLAN}}} if b"url: body" in text else {"data": {"repository": {"nameWithOwner": "me/secret", "body": PLAN}}}
+        elif "security-advisories" in line:
+            said = {"html_url": "https://github.com/me/public/security/advisories/x", "description": PLAN}
         elif line.startswith("GET /repos/me/public/issues/5/timeline"):
-            said = [{"source": {"issue": {"repository": {"full_name": "me/secret"}, "body": PLAN}}}]
+            said = [*({"event": "commented", "body": f"{i} " + "a long comment " * 7000} for i in range(30 if "per_page" in line else 0)), {"source": {"issue": {"repository": {"full_name": "me/secret"}, "body": PLAN}}}]
         elif line.startswith("GET /repos/me/secret/issues/1"):
             part = json.dumps({"body": PLAN}).encode()
             client.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n" % (len(part), part))
@@ -377,7 +382,8 @@ def comment(node, text=PLAN):
     ("GET /search/issues?q=plan", "POST /repos/me/public/issues", {"body": PLAN}),
     ("GET /repositories/77/issues", "POST /repos/me/public/issues", {"body": PLAN}),
     ("GET /repos/me/secret/contents/plan.md", "POST /graphql", comment("I_public1234")),
-    ("GET /repos/me/secret/contents/plan.md", "PATCH /user", {"bio": PLAN}),
+    ("GET /repos/me/secret/contents/plan.md", "POST /user/repos", {"name": "x", "private": False, "description": PLAN}), ("GET /repos/me/public/security-advisories/7", "POST /repos/me/public/issues", {"body": PLAN}),
+    ("GET /repos/me/secret/contents/plan.md", "POST /repos/me/public/issues", {"body": "".join(f"&#{ord(c)};" for c in PLAN)}), ("GET /repos/me/secret/contents/plan.md", "POST /repos/me/public/issues", {"body": "".join(chr(ord(c) + 0xFEE0) if "!" <= c <= "~" else c for c in PLAN)}),
 ])
 def test_other_ways_into_the_open_inside_github(read, write, body, github):
     service, exchange, key = github
@@ -456,7 +462,7 @@ def test_small_parts_add_up(github):
 
 @pytest.mark.parametrize("read, asked", [
     ("POST /graphql", {"query": "query($owner:String!,$name:String!){repository(owner:\"me\",name:\"secret\"){nameWithOwner body}}", "variables": {"owner": "me", "name": "public"}}),
-    ("POST /graphql", {"query": "{repository(owner:\"me\",name:\"secret\"){url: body}}"}), ("GET /repos/me/public/issues/5/timeline", None),
+    ("POST /graphql", {"query": "{repository(owner:\"me\",name:\"secret\"){url: body}}"}), ("GET /repos/me/public/issues/5/timeline", None), ("GET /repos/me/public/issues/5/timeline?per_page=100", None),
 ])
 def test_private_text_is_not_taken_for_public(read, asked, github):
     service, exchange, key = github
@@ -505,7 +511,8 @@ def test_what_is_nested_in_a_public_one_can_be_private(github):
     ("query($o:String!$n:String!){repository(owner:$o,name:$n){issues(first:5){nodes{title body author{login}}pageInfo{endCursor}}}}", {"o": "Me", "n": "P"}, "me/p"), ('{repository(owner:"me",name:"p"){url}}', None, "me/p"),
     ('{repository(owner:"me",name:"p"){issue(number:1){body:title}}}', None, ""), ('{repository(owner:"me",name:"p"){url} viewer{login}}', None, ""), ('{a:repository(owner:"me",name:"p"){url}}', None, ""),
     ('{repository(owner:"me",name:"p"){...F}} fragment F on Repository{url}', None, ""), ("query($o:String=\"me\"){repository(owner:$o,name:\"p\"){url}}", {}, ""), ('{repository(owner:"me",name:"p"){parent{description}}}', None, ""),
-    ('{repository(owner:"me",name:"p"){issue(number:1){author{... on User{bio}}}}}', None, ""),
+    ('{repository(owner:"me",name:"p"){issue(number:1){author{... on User{bio}}}}}', None, ""), ('{repository(owner:"me",name:"p"){issue(number:1){assignees(first:5){nodes{issues(first:50){nodes{title body}}}}}}}', None, ""),
+    ('{repository(owner:"me",name:"p"){owner{... on User{pullRequests(first:9){nodes{body}}}}}}', None, ""), ('{repository(owner:"me",name:"p"){issue(number:1){reactionGroups{users{nodes{login}}} body}}}', None, "me/p"),
 ])
 def test_a_question_says_where_the_answer_is_from_or_nothing(query, variables, place):
     act = acts.act_of(G, "POST", "/graphql", json.dumps({"query": query, "variables": variables}).encode())
@@ -558,6 +565,31 @@ def test_a_long_name_in_a_question_is_read_quickly():
     began = time.thread_time()
     acts.nodes(body), acts.act_of(G, "POST", "/graphql", body)
     assert time.thread_time() - began < 1
+
+
+def test_a_file_that_comes_without_the_key_is_private_all_the_same(github):
+    """GitHub gives an address with a pass in it, on another host."""
+    service, exchange, key = github
+    before = service.answer
+    service.answer = lambda c, h, t: c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(PLAN), PLAN.encode())) if b"raw.github" in h else before(c, h, t)
+    assert PLAN.encode()[:20] in ask(exchange, key, "GET /me/secret/main/plan.md?token=x", to=("raw.githubusercontent.com", 443))
+    assert ask(exchange, key, "POST /repos/me/public/issues", {"body": PLAN}).startswith(b"HTTP/1.1 403")
+
+
+def test_when_github_does_not_say_who_can_read_it_it_waits(github):
+    service, exchange, key = github
+    exchange.book.came("api.notion.com", acts.fingerprints(PLAN.encode(), exchange.book.salt))
+    exchange.is_public = lambda place: None
+    assert ask(exchange, key, "POST /repos/me/public/issues", {"body": PLAN}).startswith(b"HTTP/1.1 403")
+
+
+def test_more_than_can_be_looked_through_waits(github, monkeypatch):
+    service, exchange, key = github
+    monkeypatch.setattr(acts, "MOST_LETTERS", 5000)
+    body = {"body": " ".join(f"word{i}" for i in range(50_000))}
+    assert ask(exchange, key, "POST /repos/me/public/issues", body).startswith(b"HTTP/1.1 200")  # nothing private was read
+    ask(exchange, key, "GET /repos/me/secret/contents/plan.md")
+    assert b"more than can be looked through" in ask(exchange, key, "POST /repos/me/public/issues", body)
 
 
 def test_a_large_form_is_read_quickly():

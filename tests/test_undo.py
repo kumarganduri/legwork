@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import copy
 import json
+import re
 import sys
 import threading
 import urllib.parse
@@ -27,7 +28,7 @@ class GitHub:
     def __init__(self) -> None:
         self.files = {("me/p", "main", "docs/a b.md"): b"old text\n", ("me/p", "dev", "docs/a b.md"): b"dev text\n"}
         self.refs = {("me/p", "heads/main"): A, ("me/p", "heads/feat/x"): B, ("me/p", "heads/dev"): A, ("me/p", "tags/v1"): A}
-        self.repos = {"me/p": {"private": True, "description": "the old one", "archived": False, "name": "p", "default_branch": "main"}, "me/open": {"private": False, "description": "x", "archived": False, "name": "open"}}
+        self.repos = {"me/p": {"private": True, "description": "the old one", "archived": False, "name": "p", "default_branch": "main"}, "me/open": {"private": False, "description": "x", "archived": False, "name": "open", "default_branch": "main"}}
         self.issues = {("me/p", 3): {"title": "Bug", "body": "It\r\nbreaks", "state": "open", "labels": [{"name": "bug"}, {"name": "p1"}], "assignees": [{"login": "me"}], "milestone": {"number": 4}}}
         self.blocks = {BLOCK: {"object": "block", "in_trash": False, "archived": False}}
         self.blobs = {undo._blob(t): t for t in self.files.values()}
@@ -37,6 +38,7 @@ class GitHub:
         # A commit: the one before it, and the files it changes. main is at A.
         self.commits = {"0" * 40: (None, [".github/workflows/old.yml"]), A: ("0" * 40, ["src/a.py"]), B: (A, ["src/b.py"])}
         self.merged: list[int] = []
+        self.base = "main"  # of the pull requests
 
     def answer(self, line: str, head: bytes, text: bytes) -> tuple[int, object]:
         method, target = line.split()[:2]
@@ -56,17 +58,18 @@ class GitHub:
         if self.hidden:
             return 404, {}
         if rest[:1] == ["pulls"] and len(rest) == 2:
-            return 200, {"head": {"sha": f"head{rest[1]}", "repo": {"full_name": self.pulls[int(rest[1])][0]}}, "base": {"sha": "base", "repo": {"full_name": repo}}}
+            return 200, {"head": {"sha": f"head{rest[1]}", "repo": {"full_name": self.pulls[int(rest[1])][0]}}, "base": {"sha": "base", "ref": self.base, "repo": {"full_name": repo, "default_branch": "main"}}}
         if rest[:1] == ["pulls"] and rest[2:] == ["merge"]:
             self.merged.append(int(rest[1]))
             return 200, {}
         if rest[:1] == ["pulls"] and rest[2:] == ["update-branch"]:
             return 202, {}
         if rest[:1] == ["compare"]:
-            if rest[1].startswith("base...head"):  # of a pull request
-                files = self.pulls[int(rest[1][11:])][1]
+            if (other := rest[1].partition("...")[2]).startswith("head"):  # of a pull request
+                files = self.pulls[int(other[4:])][1]
                 return 200, {"status": "diverged", "files": [{"filename": f} for f in files], "commits": [{"sha": "9" * 40}], "total_commits": 1}
             # What the second one has that the first hasn't, as with three dots.
+            rest[1] = re.sub(r"^head\d+", A, rest[1])
             old, new = ([*self.line(self.refs.get((repo, f"heads/{one}"), one))] for one in rest[1].split("..."))
             more = [c for c in new if c not in old]
             return 200, {"status": "identical" if old == new else "ahead" if old[0] in new else "behind" if new[0] in old else "diverged", "files": [{"filename": f} for c in more for f in self.commits[c][1]],
@@ -222,7 +225,8 @@ def test_a_day_of_damage_is_undone_in_the_right_order(world, capsys):
     ("DELETE " + FILE, {"message": "m", "sha": A}), ("DELETE /repos/me/p/git/refs/heads/none", None), ("DELETE /repos/me/p/git/refs/heads%2Fmain", None), ("DELETE /repos/me/p/issues/comments/7", None),
     ("DELETE /repos/me/p/git/refs/tags/v1", None),  # its release would stay a draft
     ("DELETE " + FILE + "?branch=dev", {"message": "m", "sha": undo._blob(b"dev text\n")}),  # which branch?
-    ("PUT /repos/me/p/pulls/8/merge", {}), ("PUT /repos/me/p/pulls/9/merge", {}), ("PUT /repos/me/p/pulls/8/update-branch", {}),
+    ("PUT /repos/me/p/pulls/8/merge", {}), ("PUT /repos/me/p/pulls/9/merge", {}), ("PATCH /repos/me/p", {"default_branch": "ci"}), ("POST /repos/me/p/git/refs", {"ref": "refs/heads/gh-pages", "sha": A}),
+    ("DELETE /repos/me/p/git/refs/heads/feat/x", {"more": "x"}),
     ("PATCH /repos/me/p/git/refs/heads/main", {"sha": "e" * 40, "force": True}), ("PATCH /repos/me/p/git/refs/heads/main", {"sha": "d" * 40}), ("POST /repos/me/p/git/refs", {"ref": "refs/heads/n", "sha": "e" * 40}),
     ("POST /repos/me/p/merges", {"base": "main", "head": "d" * 40}), ("POST /repos/me/p/merges", {"base": "main", "head": "e" * 40}), ("POST /repos/me/p/merges", {"base": "main", "head": "ci"}),
     ("POST /repos/me/p/merges", {"base": "main", "head": "refs/pull/8/head"}), ("PATCH /repos/me/p/git/refs/heads/main", {"sha": "f" * 40}), ("PATCH /repos/me/p/git/refs/heads/main", {"sha": "0" * 40, "force": True}),
@@ -344,6 +348,48 @@ def test_what_one_does_every_day_with_branches_goes(world):
                        ("POST /repos/me/p/git/refs", {"ref": "refs/heads/new", "sha": "c" * 40}), ("POST /repos/me/p/git/refs", {"ref": "refs/heads/from-an-older-one", "sha": A})):
         assert ask(exchange, made[0], line, body)[9:11] == b"20", line
     assert github.merged == [7, "feat/x"] and not exchange.stopped
+
+
+def test_a_branch_gets_no_workflow_by_way_of_another(world):
+    """What the fourth review got through (2027-01-01)."""
+    github, exchange, made = world
+    github.commits["d" * 40] = (A, [".github/workflows/x.yml"])
+    github.refs["me/p", "heads/ci"] = "d" * 40
+    github.base = "ci"
+    assert ask(exchange, made[0], "PUT /repos/me/p/pulls/7/update-branch", {}).startswith(b"HTTP/1.1 403")
+    assert ask(exchange, made[0], "DELETE /repos/me/p/git/refs/heads/feat/x").startswith(b"HTTP/1.1 204")
+    assert ask(exchange, made[0], "POST /repos/me/p/git/refs", {"ref": "refs/heads/feat/x", "sha": "d" * 40}).startswith(b"HTTP/1.1 403")
+    assert ask(exchange, made[0], "POST /repos/me/p/git/refs", {"ref": "refs/heads/feat/x", "sha": B}).startswith(b"HTTP/1.1 201")  # as it was
+
+
+def test_undo_finds_the_file_when_another_branch_is_the_first_one(world):
+    github, exchange, made = world
+    ask(exchange, made[0], *CHANGES["a file is written over"][:2])
+    github.repos["me/p"]["default_branch"] = "dev"
+    github.files["me/p", "dev", "docs/a b.md"] = b"old text\n"
+    assert protect.undo("last") == 0 and github.files["me/p", "main", "docs/a b.md"] == b"old text\n"
+
+
+def test_what_changes_while_it_is_looked_at_is_not_written_over(world):
+    github, exchange, made = world
+    judge = exchange.judge
+
+    def slowly(*a, **k):
+        said = judge(*a, **k)
+        github.refs["me/p", "heads/feat/x"] = "c" * 40  # someone pushes
+        threading.Event().wait(0.4)  # the fixture's sleep takes no time
+        return said
+    github.commits["c" * 40] = (B, ["src/b.py"])
+    exchange.judge = slowly
+    assert ask(exchange, made[0], "DELETE /repos/me/p/git/refs/heads/feat/x").startswith(b"HTTP/1.1 403") and ("me/p", "heads/feat/x") in github.refs
+
+
+def test_why_it_was_closed_comes_back_too(world):
+    github, exchange, made = world
+    github.issues["me/p", 3].update(state="closed", state_reason="not_planned")
+    assert ask(exchange, made[0], "PATCH /repos/me/p/issues/3", {"state": "open"}).startswith(b"HTTP/1.1 200")
+    github.issues["me/p", 3]["state_reason"] = "reopened"
+    assert protect.undo("last") == 0 and github.issues["me/p", 3]["state_reason"] == "not_planned"
 
 
 def test_a_commit_that_was_made_here_may_go_on_a_branch(world):

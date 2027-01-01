@@ -131,14 +131,15 @@ def _github(ask: Ask, method: str, path: str, query: str, asked: dict) -> Back |
         if query and asked:
             raise NoWay  # which of them counts?
         given = asked or dict(urllib.parse.parse_qsl(query))
-        branch = given.get("branch")
-        if branch is not None and not isinstance(branch, str):
+        home, branch = file[1].removesuffix("/contents/"), given.get("branch")
+        if branch is None:  # by its name, for another can be the first one later
+            status, now = ask("GET", home, None)
+            branch = now["default_branch"] if status == 200 else None
+        if not branch or not isinstance(branch, str):
             raise NoWay
-        home = file[1].removesuffix("/contents/")
         # In full, for a tag can have the same name.
-        look = path + (f"?ref={urllib.parse.quote(f'refs/heads/{branch}', safe='')}" if branch else "")
-        near = f"{home}/git/ref/heads/{urllib.parse.quote(branch)}" if branch else home
-        where = {"branch": branch} if branch else {}
+        look = f"{path}?ref={urllib.parse.quote(f'refs/heads/{branch}', safe='')}"
+        near, where = f"{home}/git/ref/heads/{urllib.parse.quote(branch)}", {"branch": branch}
         status, before = ask("GET", look, None)
         name = urllib.parse.unquote(file[2])
         if status == 200:
@@ -168,13 +169,19 @@ def _github(ask: Ask, method: str, path: str, query: str, asked: dict) -> Back |
             return Back(f"make {name} again, at {old[:7]}", look, GONE, {"object": {"sha": old}}, [("POST", f"{ref[1]}refs", {"ref": f"refs/{urllib.parse.unquote(ref[2])}", "sha": old})], branch, near)
         return Back(f"set {name} back to {old[:7]}", look, {"object": {"sha": asked["sha"]}}, {"object": {"sha": old}}, [("PATCH", path, {"sha": old, "force": True})], branch)
     if method == "PATCH" and re.fullmatch(r"/repos/[^/]+/[^/]+", path):
-        return _changed(ask, path, asked, True, set(asked) <= {"archived", "description", "homepage", "has_issues", "has_wiki", "has_projects", "default_branch"})
+        return _changed(ask, path, asked, True, set(asked) <= {"archived", "description", "homepage", "has_issues", "has_wiki", "has_projects"})
     if method == "PATCH" and re.fullmatch(r"/repos/[^/]+/[^/]+/(?:issues|pulls)/(?:comments/)?\d+", path):
         back = _changed(ask, path, asked, True, True)
         if back.was.get("state") == "open":
             # Of one that was opened again GitHub says that it was, and there
             # is no way to have it say nothing.
             back.was.pop("state_reason", None)
+        elif "state" in back.was and "/issues/" in path and "state_reason" not in back.was:
+            status, before = ask("GET", path, None)
+            if status != 200:
+                raise NoWay
+            if before.get("state_reason"):  # or it would be closed as done
+                back.was["state_reason"] = before["state_reason"]
         return back
     return None
 
@@ -211,6 +218,8 @@ def way_back(ask: Ask, act: acts.Act, target: str, body: bytes) -> Back | None:
     path, _, query = target.partition("?")
     if re.search(r"%00|//|/$|/\.{1,2}(?:/|$)|%2e", path, re.IGNORECASE) or (act.host != "api.github.com" and "%2f" in path.lower()) or "webhook" in path or "/hooks" in path:
         return None  # one address for us and another for the service
+    if act.host == github.HOST and act.kind == acts.DESTROY and github.not_daily(act.method, target, body) is not None:
+        return None  # there is more in it than is known
     try:
         asked = json.loads(body, object_pairs_hook=github.once) if body.strip() else {}
         if not isinstance(asked, dict):
@@ -268,6 +277,14 @@ class Ways:
             else:
                 db.execute("UPDATE ways SET state=? WHERE id=?", (state, number))
 
+    def gone(self, branch: str) -> str:
+        """The last commit of a branch that was deleted through Legwork, or "".
+        `branch`: its address."""
+        for one in self.all():
+            if one["host"] == github.HOST and one["state"] != "undone" and one["back"].left == GONE and urllib.parse.unquote(one["back"].target).lower() == branch.lower():
+                return str(one["back"].was.get("object", {}).get("sha", ""))
+        return ""
+
     def all(self, since: float = 0) -> list[dict]:
         """The newest first: the way back is gone in that order."""
         names = ("id", "at", "server", "host", "act", "place", "public", "key", "mark", "headers", "back", "grave", "state")
@@ -300,7 +317,7 @@ def _same(one: object, other: object) -> bool:
     if isinstance(one, dict) and isinstance(other, dict):
         return one.keys() == other.keys() and all(_same(one[k], other[k]) for k in one)
     if isinstance(one, list) and isinstance(other, list):
-        return sorted(map(str, one)) == sorted(map(str, other))
+        return sorted(str(o).casefold() for o in one) == sorted(str(o).casefold() for o in other)
     if isinstance(one, str) and isinstance(other, str):
         return one.replace("\r\n", "\n") == other.replace("\r\n", "\n")
     return one == other or (one in (None, "") and other in (None, ""))
@@ -341,7 +358,7 @@ def undo(ask: Ask, way: dict, anyway: bool = False) -> str:
 STRANGER, NOT_READ, NOT_KNOWN = "that brings in a stranger's code", "that brings in what can't be looked through", "that brings in commits that are on no branch"
 
 
-def brings(ask: Ask, act: acts.Act, target: str, body: bytes, made: Callable[[str], bool] = lambda commit: False) -> str:
+def brings(ask: Ask, act: acts.Act, target: str, body: bytes, made: Callable[[str], bool] = lambda commit: False, gone: Callable[[str], str] = lambda branch: "") -> str:
     """Merging, or moving a branch, is one small request, and can bring in a
     program that runs at once with the project's secrets. What it is that it
     brings, or "" for nothing of that kind.
@@ -360,10 +377,13 @@ def brings(ask: Ask, act: acts.Act, target: str, body: bytes, made: Callable[[st
             status, one = ask("GET", f"{merge[1]}/pulls/{merge[2]}", None)
             if status != 200:
                 return NOT_READ
+            if merge[3] == "update-branch":
+                # It brings the other branch into this one. What is on the
+                # first branch of the project runs there already.
+                return "" if one["base"]["ref"] == one["base"]["repo"]["default_branch"] else _look(ask, merge[1], one["head"]["sha"], one["base"]["ref"])
             if not one["head"]["repo"] or one["head"]["repo"]["full_name"] != one["base"]["repo"]["full_name"]:
                 return STRANGER
-            # The other way round it brings what the project has already.
-            return _look(ask, merge[1], one["base"]["sha"], one["head"]["sha"]) if merge[3] == "merge" else ""
+            return _look(ask, merge[1], one["base"]["ref"], one["head"]["sha"])
         if branches and act.method == "POST":
             home, base, head = branches[1], str(asked["base"]), str(asked["head"])
             on_a_branch = not _A_HASH.fullmatch(head)
@@ -383,6 +403,9 @@ def brings(ask: Ask, act: acts.Act, target: str, body: bytes, made: Callable[[st
             status, now = ask("GET", home, None)
             if status != 200:
                 return NOT_READ
+            # Deleted and made again is moved.
+            if before := gone(f"{home}/git/ref/{str(asked['ref']).removeprefix('refs/')}"):
+                return _look(ask, home, before, new, made, True)
             if _on_a_branch(ask, home, new):
                 return ""  # a second name for what is there
             return _look(ask, home, now["default_branch"], new, made)

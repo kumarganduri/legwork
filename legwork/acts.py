@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
 import json
 import os
 import re
@@ -34,6 +35,7 @@ import shlex
 import sqlite3
 import threading
 import time
+import unicodedata
 import urllib.parse
 from collections.abc import Iterable, Iterator
 from contextlib import closing
@@ -59,8 +61,8 @@ _LETS_IN = {"collaborator", "collaborators", "member", "members", "membership", 
             "permission", "permissions", "share", "shares", "shared"}
 # What sounds grave and is taken back with a click.
 _LIGHT = {"closeIssue", "closePullRequest", "closeDiscussion", "removeLabelsFromLabelable", "removeAssigneesFromAssignable", "removeReaction", "removeStar", "removeUpvote", "disablePullRequestAutoMerge",
-          "unarchiveRepository", "reopenIssue"}
-_LIGHT_ADDRESS = re.compile(r"/repos/\{owner\}/\{repo\}/(?:issues/\{id\}/(?:labels|assignees|lock)\b.*|pulls/\{id\}/requested_reviewers|.*/reactions/\{id\}|subscription)|/user/starred/.*")
+          "unarchiveRepository", "reopenIssue", "removeSubIssue"}
+_LIGHT_ADDRESS = re.compile(r"/repos/\{owner\}/\{repo\}/(?:issues/\{id\}/(?:labels|assignees|lock|sub_issue)\b.*|pulls/\{id\}/requested_reviewers|.*/reactions/\{id\}|subscription)|/user/starred/.*|/notifications/threads/\{id\}(?:/subscription)?|/gists/\{id\}/star")
 # POST that only asks, on services where that is the usual way.
 _ASKS = {
     "api.openai.com": r"/v1/(?:chat/completions|responses|completions|embeddings|moderations|audio/\w+|images/\w+)", "api.anthropic.com": r"/v1/(?:messages|messages/count_tokens|complete)",
@@ -253,7 +255,7 @@ def _graphql(host: str, method: str, target: str, body: bytes) -> Act:
         texts = [t for one in asked for t in github.strings(one.get("variables")) + [github.written(t) for t in _tokens(one["query"]) if t[0] == '"']]
     except ValueError:
         return Act(host, "MUTATION", "something that can't be read", DESTROY)
-    if any(map(_runs, texts)):  # which of them is a path isn't always to be seen
+    if ("createCommitOnBranch" in names or not ours) and any(map(_runs, texts)):  # which of them is a path isn't always to be seen
         kind, why = OPEN, RUNS_IT
     if set(names) & _BRINGS:
         kind, why = OPEN, "that can run someone's code"
@@ -351,7 +353,7 @@ def _graver(fields: list[tuple[str, str]]) -> tuple[str, str]:
 
 # Files that a service runs as soon as they are there, with the secrets of the
 # project: to write one is to run a program. No undoing brings that back.
-_RUNS = re.compile(r"(?:^|/)(?:\.(?:github|gitea|forgejo)/(?:workflows|actions)(?:/|$)|action\.ya?ml$|\.gitlab-ci\.ya?ml$|\.circleci(?:/|$)|\.travis\.ya?ml$|azure-pipelines\.ya?ml$|jenkinsfile$|\.buildkite(?:/|$)|bitbucket-pipelines\.ya?ml$|\.drone\.ya?ml$|\.woodpecker(?:/|\.ya?ml$))", re.IGNORECASE)
+_RUNS = re.compile(r"(?:^|/)(?:\.(?:github|gitea|forgejo)/(?:workflows|actions)(?:/|$)|action\.ya?ml$|\.gitlab-ci\.ya?ml$|\.circleci(?:/|$)|\.travis\.ya?ml$|azure-pipelines\.ya?ml$|jenkinsfile$|\.buildkite(?:/|$)|bitbucket-pipelines\.ya?ml$|\.drone\.ya?ml$|\.woodpecker(?:/|\.ya?ml$)|\.cirrus\.(?:ya?ml|star)$|\.?appveyor\.ya?ml$|cloudbuild\.ya?ml$|\.semaphore(?:/|$)|netlify\.toml$|vercel\.json$)", re.IGNORECASE)
 RUNS_IT = "a file that runs by itself"
 # In a tree a folder can be made first and given its place later: then what is
 # in it isn't seen.
@@ -417,7 +419,8 @@ def _by_its_form(host: str, method: str, target: str, body: bytes, whole: bool) 
         return Act(host, method, address, kind, place, why)
     if telling and re.fullmatch(r"sql|query|queries|statements?|execute", telling[-1], re.IGNORECASE) and any(_SQL.search(v) for _, v in fields):
         return Act(host, method, address, DESTROY, place, "with SQL that can delete")
-    if any(map(_runs, ["/".join(parts), *(v for n, v in fields if n.lower() in ("path", "file_path", "filename", "previous_path"))])):
+    its_files = host != github.HOST or "/contents/" in raw or raw.endswith("/git/trees")  # and not a comment on one
+    if its_files and any(map(_runs, ["/".join(parts), *(v for n, v in fields if n.lower() in ("path", "file_path", "filename", "previous_path"))])):
         return Act(host, method, address, OPEN, place, RUNS_IT)
     if telling and telling[-1] == "trees" and any(_IN_A_TREE.fullmatch(v) for n, v in fields if n == "path"):
         return Act(host, method, address, OPEN, place, RUNS_IT)
@@ -539,6 +542,10 @@ class Book:
             if db.execute("SELECT count(*) FROM prints").fetchone()[0] > self.MOST:
                 db.execute("DELETE FROM prints WHERE random() % 2 = 0")
 
+    def has_any(self) -> bool:
+        with self._lock, closing(self._open()) as db:
+            return db.execute("SELECT 1 FROM prints WHERE at > ? LIMIT 1", (time.time() - self.KEEP_SECONDS,)).fetchone() is not None
+
     def whose(self, prints: Iterable[bytes]) -> dict[str, set[bytes]]:
         """source -> which of these fingerprints came from there."""
         wanted, found = list(prints), {}
@@ -625,7 +632,7 @@ def by_place(data: bytes, place: str = "", goes_down: bool = True) -> dict[str, 
     try:
         waiting = [(json.loads(data), place)]
     except (ValueError, RecursionError):
-        return {place: list(texts(data))}
+        return {place if goes_down else "": list(texts(data))}
     while waiting:
         one, place = waiting.pop()
         if isinstance(one, dict):
@@ -664,6 +671,7 @@ def _pieces(text: str) -> str:
         return rest if len(rest) > 60 or many else " "
 
     many = sum(len(one) for one in re.findall(r"https?://[^\s/?#]*(\S*)", text)) > 200  # and in many short ones
+    text = unicodedata.normalize("NFKC", html.unescape(text))  # wide letters, and &#84; for T
     return re.sub(r"[\W_]+", "", re.sub(r"https?://[^\s/?#]*(\S*)", link, text).casefold())
 
 
@@ -758,11 +766,29 @@ def is_text_kept(act: Act) -> bool:
     return act.kind == READ and act.host not in _PUBLIC and (act.method in ("GET", "HEAD", "QUERY") or holds_private(act.host))
 
 
-def keep(book: Book, act: Act, data: bytes) -> list[str]:
-    """Remembers the text of an answer, and says from which places it was."""
+# What only some may see, in a repository that all can read.
+_NOT_FOR_ALL = re.compile(r"/(?:security-advisories|secret-scanning|code-scanning|dependabot|vulnerability-alerts)(?:/|$)")
+# Where GitHub has files for who was given an address with a pass in it.
+_ITS_FILES = re.compile(r"(?:.+\.)?githubusercontent\.com|(?:codeload\.)?github\.com|productionresults\w*\.blob\.core\.windows\.net")
+
+
+def file_of_github(host: str, method: str, target: str) -> Act | None:
+    """A download without the key: it has its pass in the address."""
+    if method.upper() != "GET" or not _ITS_FILES.fullmatch(host):
+        return None
+    place = re.match(r"/([\w.-]+/[\w.-]+)/", target, re.ASCII) if host in ("raw.githubusercontent.com", "codeload.github.com") else None
+    return Act(github.HOST, "GET", "/repos/{owner}/{repo}/contents/{path}", READ, place[1].lower() if place else "")
+
+
+def keep(book: Book, act: Act, data: bytes, part: bool = False) -> list[str]:
+    """Remembers the text of an answer, and says from which places it was.
+    `part`: a piece of JSON, which doesn't say any more where it was."""
+    if act.host == github.HOST and _NOT_FOR_ALL.search(act.address):
+        book.came(act.host, fingerprints(data, book.salt))
+        return []
     # A file is what its writer wrote: it says nothing about where it is.
     if act.host == "api.github.com" and not re.search(r"/contents/|/blobs/|/readme|/tarball|/zipball", act.address) and act.why != OTHER_NAMES:
-        found = by_place(data, act.place, act.method != "QUERY" or bool(act.place))
+        found = by_place(data, act.place, not part and (act.method != "QUERY" or bool(act.place)))
         for place, several in found.items():
             book.came(f"{act.host} {place}".strip(), _prints_of(several, book.salt)[0])
         return [p for p in found if p]

@@ -30,7 +30,7 @@ What can't be undone:
 - deleting a repository, making it public or letting someone in
 - private text on its way into the open
 - a file that runs by itself, such as a GitHub workflow. Its old text could be put back, but not the secrets it sent away meanwhile
-- merging a pull request from someone else's fork, any merge or moved branch that brings such a file, and approving a run
+- merging a pull request from someone else's fork, any merge or moved branch that brings such a file, making another branch the default one, and approving a run
 - deleting a tag, or moving it by force: a release whose tag goes becomes a draft, and stays one
 
 See [acts and flows](acts.md).
@@ -49,6 +49,9 @@ So do more than 20 deletions in an hour, and all of it with `--strict`.
 - **It brings back what was there, not what happened.** Mails that GitHub sent stay sent, a pull request that was closed because its branch went stays closed, and what a deployment did is done.
 - A deleted branch can come back for as long as GitHub keeps its last commit.
 - The old text of an issue is kept on your computer for 30 days, in `~/.legwork/undo.db`, which only you can read. Of files only git's number is kept.
+- Your project's own workflows run its scripts and tests, with its secrets, as soon as a file changes. So an ordinary change can run code at once. Undoing it brings the file back and not what ran.
+- An AI can write what a stranger told it, into a file as anywhere else. That is an ordinary change, which you can undo.
+- A label or a comment can set off a robot of your project.
 - A change to a file, branch, issue or repository on GitHub that has no way back, such as a file that is too large, still goes if it destroys nothing. You are told on the server's log.
 - Some files run on *your* computer once you fetch them and open the project or install it: `package.json`, `.vscode/tasks.json`, `.claude/settings.json`. Changing them doesn't wait. Look at what your AI pushed before you run it.
 - Changes by GraphQL, and most of Slack, Linear and Jira, have no way back yet.

@@ -602,7 +602,7 @@ def test_real_programs_work_with_nothing_changed(name, world, tmp_path):
 
 def test_the_real_way_out_checks_the_other_side(monkeypatch):
     """No test server's certificate would pass here."""
-    monkeypatch.setattr(chips.netlog, "public_address", lambda host, port: (_ for _ in ()).throw(ValueError("isn't a public internet address")))
+    monkeypatch.setattr(chips.netlog, "public_address", lambda host, port, proven=False: (_ for _ in ()).throw(ValueError("isn't a public internet address")))
     with pytest.raises(ValueError):
         chips._connect("localhost", 443, True)
 
