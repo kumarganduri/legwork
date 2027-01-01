@@ -254,6 +254,8 @@ def _describe(finding: Finding, app: str = "") -> list[str]:
     if finding.access == FULL_ACCESS:
         lines.append(f"can't be moved into the sandbox: {finding.unsupported}" if finding.unsupported
                      else f"→ {_command('protect', server.name)}{app}")
+        if finding.unsupported.endswith(guard.NOT_FOUND):
+            lines.append(f"→ {_command('why', server.name)}{app}")
     return lines
 
 

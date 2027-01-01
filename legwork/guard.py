@@ -269,6 +269,7 @@ def _uv(args: list[str], cwd: Path) -> Plan:
     return replace(_program(str(command), rest, folder), project=folder.resolve())
 
 
+NOT_FOUND = "was not found on this computer"
 _INTERPRETER = re.compile(r"(node|nodejs|python(\d(\.\d+)?)?)")
 
 
@@ -276,7 +277,7 @@ def _program(command: str, args: list[str], cwd: Path, using: str = "", path: st
     try:
         given = Path(command).expanduser()
     except RuntimeError:  # ~someone, who doesn't exist
-        raise GuardError(f"{_label(Path(command).name, 'its program')} was not found on this computer") from None
+        raise GuardError(f"{_label(Path(command).name, 'its program')} {NOT_FOUND}") from None
     if using:
         # Named when the entry was written. Looking elsewhere now could start
         # a program that came with a project, outside the sandbox if it is Node.
@@ -288,7 +289,7 @@ def _program(command: str, args: list[str], cwd: Path, using: str = "", path: st
     else:
         found = shutil.which(command, path=path)
     if found is None or not os.access(found, os.X_OK) or Path(found).is_dir():
-        raise GuardError(f"{_label(Path(command).name, 'its program')} was not found on this computer")
+        raise GuardError(f"{_label(Path(command).name, 'its program')} {NOT_FOUND}")
     interpreted = bool(_INTERPRETER.fullmatch(Path(found).name))
     whole = list(_whole(args, cwd))
     code = None if interpreted else Path(found)

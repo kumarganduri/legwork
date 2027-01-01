@@ -1646,3 +1646,10 @@ def test_a_server_without_the_key_can_be_replaced(home):
     server = clients.read_all()[0][0]
     clients.replace(server, {"command": "z"})
     assert json.loads(path.read_text()) == {"s": {"command": "z"}, "t": {"command": "y"}}
+
+
+def test_audit_sends_a_server_whose_program_is_missing_to_why(home, capsys):
+    write(home / ".cursor/mcp.json", {"mcpServers": {"gone": {"command": "no-such-program-here"}, "clock": {"url": "https://example.com/mcp"}}})
+    assert cli.main(["audit"]) == 0
+    out = capsys.readouterr().out
+    assert "→ legwork why gone\n" in out and out.count("legwork why") == 1

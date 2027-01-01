@@ -4,6 +4,7 @@ tests/test_serve_integration.py covers the real build-then-serve path."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from unittest.mock import patch
 
@@ -358,3 +359,24 @@ def test_the_name_alone_says_what_to_try_first(capsys):
     assert cli.main([]) == 0
     said = capsys.readouterr().out
     assert all(f" {name} " in said for name in ("audit", "why", "tools", "back")) and "--help" in said
+
+
+def test_the_whole_list_has_every_command_once_in_a_group(monkeypatch, capsys):
+    monkeypatch.setenv("COLUMNS", "80")
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["--help"])
+    assert stop.value.code == 0
+    out = capsys.readouterr().out
+    listed = re.findall(r"^  (\w+) +\S", out, re.M)
+    names = [name for _, group in cli._COMMANDS for name in group]
+    assert listed == names and len(set(names)) == len(names)
+    assert all(len(line) <= 80 for line in out.splitlines())
+
+
+@pytest.mark.parametrize("name", [name for _, group in cli._COMMANDS for name in group])
+def test_each_listed_command_explains_itself(name, capsys):
+    with pytest.raises(SystemExit) as stop:
+        cli.main([name, "--help"])
+    assert stop.value.code == 0
+    out = capsys.readouterr().out
+    assert out.startswith("usage: ") and name in out.split("\n")[0] and "Your AI at work" not in out

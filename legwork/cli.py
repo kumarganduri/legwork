@@ -43,6 +43,7 @@ import shlex
 import shutil
 import sys
 import tempfile
+import textwrap
 import time
 import urllib.parse
 from collections.abc import Callable
@@ -532,6 +533,32 @@ def _first_words() -> str:
             + f"\n\nAll commands: {me} --help")
 
 
+# Every command, in the order of the whole list: by what someone wants to do.
+_COMMANDS = (
+    ("The MCP servers you already have", ("audit", "why", "tools", "protect", "unprotect", "run")),
+    ("What they did with your keys", ("acts", "allow", "undo")),
+    ("Your AI at work", ("back",)),
+    ("A project someone else wrote", ("check", "clone", "try", "lock", "dev")),
+    ("Tools from GitHub for your AI", ("hub", "find", "build", "serve", "scan", "show", "log", "contribute")),
+    ("Legwork itself", ("doctor", "clean")),
+)
+
+
+class _Parser(argparse.ArgumentParser):
+    """The whole list of commands in groups: one long row is hard to read."""
+
+    commands: dict[str, str] = {}
+
+    def format_help(self) -> str:
+        width = max(60, min(shutil.get_terminal_size().columns, 110))
+        out = [f"usage: {self.prog} COMMAND ...", "", *textwrap.wrap(self.description or "", width)]
+        for title, names in _COMMANDS:
+            out += ["", f"{title}:"]
+            for name in names:
+                out += textwrap.wrap(self.commands[name], width, initial_indent=f"  {name:<12}", subsequent_indent=" " * 14)
+        return "\n".join([*out, "", f"More on one of them: {self.prog} COMMAND --help", f"The version: {self.prog} --version", ""])
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
@@ -539,8 +566,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if argv and argv[0] == "serve-registry":
         return cmd_serve_registry(argv[1:])
-    commands = ("build", "serve", "contribute", "clean", "find", "hub", "doctor", "show", "log", "scan",
-                "audit", "check", "clone", "try", "lock", "dev", "acts", "allow", "undo", "back", "tools", "why", "protect", "unprotect", "run")
+    commands = tuple(name for _, names in _COMMANDS for name in names)
     if argv and argv[0] not in (*commands, "-h", "--help", "-V", "--version"):
         if not argv[0].startswith("-") and "/" not in argv[0]:
             # "legwork doctr" said "Invalid repo URL: 'doctr'" (fresh QA, 2026-10-03)
@@ -566,12 +592,12 @@ def main(argv: list[str] | None = None) -> int:
         at = argv.index("--")
         argv, server_command = argv[:at], argv[at + 1:]
 
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog=local_store.command_name(),
         description="See what your MCP servers can reach, and run them in a sandbox. Your AI can also find tools on GitHub and install them there.",
     )
     parser.add_argument("-V", "--version", action="version", version=f"legwork {_installed_version()}")
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND", parser_class=argparse.ArgumentParser)
     audit = sub.add_parser("audit", help="what every MCP server set up in your AI apps can reach; starts and sends nothing")
     how = audit.add_mutually_exclusive_group()
     how.add_argument("--json", action="store_true", help="print it as JSON")
@@ -716,6 +742,7 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("repo", help="github.com URL or owner/repo")
     scan.add_argument("--commit", type=_full_sha, metavar="SHA", help="scan this commit (full SHA) instead of the default branch as it is now")
     scan.add_argument("--json", action="store_true", help="print the receipt as JSON")
+    parser.commands = {action.dest: action.help or "" for action in sub._choices_actions}
     args = parser.parse_args(argv)
 
     if args.command == "check":
