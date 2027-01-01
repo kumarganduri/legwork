@@ -522,12 +522,25 @@ def _installed_version() -> str:
         return "unknown"
 
 
+def _first_words() -> str:
+    """For who types the name alone: what to try first, all of it harmless."""
+    me = local_store.command_name()
+    lines = [("audit", "what your MCP servers can reach on this computer"), ("why", "why one of them doesn't start"), ("tools", "which of their tools you use, and what the others cost"),
+             ("back", "which AI waits for you, and what was done meanwhile"), ("protect NAME", "try one in a sandbox; your config changes only with --apply")]
+    return ("Legwork looks after the tools of your AI. To try first; none of these changes your settings:\n\n"
+            + "\n".join(f"  {me + ' ' + name:{len(me) + 15}} {what}" for name, what in lines)
+            + f"\n\nAll commands: {me} --help")
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        print(_first_words())
+        return 0
     if argv and argv[0] == "serve-registry":
         return cmd_serve_registry(argv[1:])
     commands = ("build", "serve", "contribute", "clean", "find", "hub", "doctor", "show", "log", "scan",
-                "audit", "check", "clone", "try", "lock", "dev", "acts", "allow", "undo", "back", "tools", "protect", "unprotect", "run")
+                "audit", "check", "clone", "try", "lock", "dev", "acts", "allow", "undo", "back", "tools", "why", "protect", "unprotect", "run")
     if argv and argv[0] not in (*commands, "-h", "--help", "-V", "--version"):
         if not argv[0].startswith("-") and "/" not in argv[0]:
             # "legwork doctr" said "Invalid repo URL: 'doctr'" (fresh QA, 2026-10-03)
@@ -651,6 +664,12 @@ def main(argv: list[str] | None = None) -> int:
     tools_parser.add_argument("--drop", action="append", metavar="NAME", default=[], help="switch this one off (repeatable)")
     tools_parser.add_argument("--all", action="store_true", help="switch all on again")
     tools_parser.add_argument("--apply", action="store_true", help="change the config, after keeping a copy")
+    why_parser = sub.add_parser("why", help="why an MCP server doesn't start, and what to do",
+                                description="Reads the configs and what your AI apps wrote down at the last start. Starts nothing, but for --start.")
+    why_parser.add_argument("name", nargs="?", help="the server's name (default: all)")
+    why_parser.add_argument("--app", metavar="APP", help="the AI app, when two have a server of that name")
+    why_parser.add_argument("--start", action="store_true", help="start it as the app does, with the same access, and see what it says")
+    why_parser.add_argument("--fix", action="store_true", help="where the app only can't find the program: put its whole path in the config, after keeping a copy")
     build = sub.add_parser("build", help="build an MCP wrapper for a GitHub repo (also: legwork <repo>)")
     build.add_argument("repo", help="github.com URL or owner/repo")
     build.add_argument("--no-cache", action="store_true", help="always write a fresh wrapper, even if the repo is in the Legwork cache")
@@ -729,6 +748,10 @@ def main(argv: list[str] | None = None) -> int:
         from legwork import check
 
         return check.clone(args.repo, args.folder, args.anyway)
+    if args.command == "why":
+        from legwork import why
+
+        return why.why(args.name, args.app, args.start, args.fix)
     if args.command == "tools":
         from legwork import tools
 

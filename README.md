@@ -60,6 +60,12 @@ Plugins and connectors are not covered, and it doesn't judge whether a server
 is malicious. Claude Code's own sandbox [covers shell commands, not MCP
 servers](https://code.claude.com/docs/en/sandboxing).
 
+## Repair: `why`
+
+Your app says "failed" or "Connection closed" and nothing more? `legwork why` finds
+the reason in the app's own log and says what to do: a program the app can't find, a
+missing key, a file that is gone, a comma too many. It starts nothing. [More](docs/why.md)
+
 ## Fix: `protect`
 
 `protect NAME` installs the server in the sandbox, starts it there, and shows

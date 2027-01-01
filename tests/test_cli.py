@@ -352,3 +352,9 @@ def test_scan_as_text_names_the_file_and_pattern(capsys):
         assert cli.main(["scan", "owner/repo"]) == 0
     out = capsys.readouterr().out
     assert "not blocked: 1 weaker pattern noted" in out and "setup.py:1: literal-exec-eval" in out
+
+
+def test_the_name_alone_says_what_to_try_first(capsys):
+    assert cli.main([]) == 0
+    said = capsys.readouterr().out
+    assert all(f" {name} " in said for name in ("audit", "why", "tools", "back")) and "--help" in said
