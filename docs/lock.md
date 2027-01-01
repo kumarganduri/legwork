@@ -1,6 +1,6 @@
 # Hold a project to what it did before
 
-*Mac only for now. New, and still under review.*
+*New. On macOS and [Linux](linux.md). On Linux, `legwork dev` needs Linux 5.13 or later.*
 
 A scanner asks whether code looks bad, and an attacker can rewrite code for ever. `legwork.lock` asks something else: **does this project do anything it didn't do before?**
 

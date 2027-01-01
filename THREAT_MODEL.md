@@ -167,6 +167,32 @@ sandbox as a tool Legwork built, with these differences:
   extensions but can't protect them, it can't see plugins and connectors, and
   it reads the project configs of the folder it is run in only.
 
+## Projects you didn't write
+
+`check` and `clone` read a stranger's project. `try`, `lock` and `dev` run it,
+in a tighter sandbox than the one for tools: this names what may be read, and
+all else is shut.
+
+| | `check`, `clone` | `try` and `lock` | `dev` |
+|---|---|---|---|
+| Runs the project's code | no | a copy of it, without its key files | where it is |
+| Your home folder | – | a made-up one with fake secrets | the same |
+| The project's own files | read | the copy | it can change them, but not the ones that act outside the sandbox later (`.git`, `.vscode`, `.claude`, `CLAUDE.md`, the lock). Its `.env` is shut, and its keys go in as [chips](docs/chips.md) |
+| The internet | git, to fetch a repository | the package registries, in a step that runs none of the packages' code. `lock --reach` adds an address | the addresses in the lock |
+| Services on this machine | – | only ports that were free when it began | the same |
+| Programs it may start | – | any, and each is written down | the ones in the lock |
+
+- **`check` covers what starts by itself**, and not what a program does once you
+  start it. No warning sign does not mean safe. [What it reads](docs/check.md#what-it-reads).
+- **One quiet run proves nothing.** Code can wait for days or for a click.
+  `lock` and `dev` are the answer to that: what comes later isn't in the lock.
+- **An allowed program or address can be misused.** With `node` in the lock any
+  JavaScript runs, and the project's own code can go to an address in it.
+- **On Linux a file that acts later can't be shut before it exists.** One that
+  the project makes is moved out of it when the step ends, and you are told.
+  Until then it is there.
+- **Your editor is outside the sandbox**, and so is all you start yourself.
+
 ## Keys, and what is done with them
 
 These are off unless you use them. The sandbox decides what a server
