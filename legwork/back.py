@@ -125,16 +125,34 @@ def _sound(text: str) -> str:
 # show the words of a commit that nobody made. So a command counts by what
 # stands at its beginning.
 _BEFORE = r"(?:[A-Za-z_]\w*=\S*\s+|(?:uv|poetry|pipenv|hatch|bundle) (?:run|exec)\s+(?:-\S+\s+)*|(?:npx|bunx|pnpm|yarn|time|sudo)\s+(?:-\S+\s+)*|(?:exec|dlx)\s+|python[\d.]*\s+-m\s+)*"
-_TESTS = re.compile(_BEFORE + r"(?:\S*/)?(?:(?:pytest|jest|vitest|mocha|tox|nox|rspec|phpunit|unittest)\b|(?:npm|pnpm|yarn|bun|deno|cargo|go|make|just|swift|dotnet|mix)\s+(?:run\s+)?\S*test|test:?\w*\b|\S*test\S*\.sh\b)|(?:ba|z)?sh\s+\S*test\S*\.sh\b")
+_TESTS = re.compile(_BEFORE + r"(?:\S*/)?(?:(?:pytest|jest|vitest|mocha|tox|nox|rspec|phpunit|unittest)\b|(?:npm|pnpm|yarn|bun|deno|cargo|go|make|just|swift|dotnet|mix)\s+(?:run\s+)?\S*test|\S*test\S*\.sh\b)|(?:ba|z)?sh\s+\S*test\S*\.sh\b")
 _GIT = re.compile(_BEFORE + r"git\s+(?:-[cC]\s+(?:'[^']*'|\"[^\"]*\"|\S+)\s+|-\S+\s+)*([a-z-]+)")
 _GH = re.compile(_BEFORE + r"gh\s+(?:pr|issue|release)\s+create\b")
 # The line in which a test program counts, and not any line with a number.
 _COUNTS = re.compile(r"[=\s]*(?:\d+ (?:passed|failed|errors?|skipped|deselected|xfailed|xpassed|warnings?|rerun|subtests passed)(?:, |(?= in |[=\s]*$)))+(?: ?in [\d.]+s?.*)?[=\s]*|\s*Tests:?\s+(?:\d+ \w+(?:, | \| )?)+(?:\(\d+\))?\s*|test result: \w+\. .*")
 
 
+_HERE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1(.*)\n(?:.*\n)*?\s*\2[ \t]*(?=\n|$)")  # a text in the command: no command
+
+
 def _parts(command: str) -> list[str]:
-    """The commands in a line of them."""
-    return [part.strip(" \t(){") for part in re.split(r"&&|\|\|?|[;\n&]", command)]
+    """The commands in a line of them, by where no quote is open."""
+    command = _HERE.sub(r"\3", command[:20_000])
+    parts, quote, escaped = [""], "", False
+    for letter in command:
+        if escaped:
+            escaped = False
+        elif letter == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            quote = "" if letter == quote else quote
+        elif letter in "'\"":
+            quote = letter
+        elif letter in ";|&\n":
+            parts.append("")
+            continue
+        parts[-1] += letter
+    return [part.strip(" \t(){") for part in parts]
 
 
 def _done(turn: Turn, command: str, result: object, failed: bool) -> None:
@@ -151,7 +169,7 @@ def _done(turn: Turn, command: str, result: object, failed: bool) -> None:
             _count(turn, one["filePath"], one.get("hunks"), 0)
     out = _sound(f"{result.get('stdout') or ''}\n{result.get('stderr') or ''}")
     parts = _parts(command)
-    git = [match[1] for part in parts if (match := _GIT.match(part))]
+    git = [match[1] for part in parts if (match := _GIT.match(part)) and not re.search(r"\s(?:--dry-run|--help|-h)\b", part) and not (match[1] == "push" and re.search(r"\s-n\b", part))]
     if times := git.count("commit"):
         # In git's own words, and no more of them than there were commits.
         made = [f"{m[1]} {m[2]}" for m in re.finditer(r"^\[[^\]\n]* ([0-9a-f]{7,12})\] (.+)$", out, re.MULTILINE)][:times]
@@ -159,16 +177,16 @@ def _done(turn: Turn, command: str, result: object, failed: bool) -> None:
             made = [f"{m[1]} {m[2]}" for m in re.finditer(r"^([0-9a-f]{7,12}) (.+)$", out, re.MULTILINE)][:1]
         turn.commits += made
     if "push" in git:
-        turn.pushed += [m[1] for m in re.finditer(r"^\s*[*+ ]?\s*(?:\[new \w+\]|[0-9a-f]+\.{2,3}[0-9a-f]+)\s+\S+ -> (\S+)", out, re.MULTILINE)]
-    if not failed and any(map(_GH.match, parts)):
+        turn.pushed += [m[1] for m in re.finditer(r"^\s*[*+ ]?\s*(?:\[new \w+\]|[0-9a-f]+\.{2,3}[0-9a-f]+)\s+\S+ -> (\S+)", out, re.MULTILINE) if not m[1].startswith("origin/")]  # those were fetched
+    if not failed and "already exists" not in out and any(map(_GH.match, parts)):
         # It prints the address alone in a line. In an error it stands in one.
         turn.links += re.findall(r"^https://github\.com/\S+/(?:pull|issues|releases)/\S+$", out, re.MULTILINE)[:1]
     if any(map(_TESTS.match, parts)):
         counted = [pair for line in out.splitlines() if len(line) < 400 and _COUNTS.fullmatch(line) for pair in re.findall(r"(\d+) (passed|failed|errors?)\b", line)]
         if counted:
             turn.tests = (sum(int(n) for n, k in counted if k == "passed"), sum(int(n) for n, k in counted if k != "passed"))
-        elif failed:
-            turn.tests = None  # it ran again and said nothing that counts: the last number is no longer true
+        else:
+            turn.tests = None  # it ran again and its count isn't seen: the last one may no longer be true
 
 
 def _count(turn: Turn, path: str, hunks: object, new: int) -> None:

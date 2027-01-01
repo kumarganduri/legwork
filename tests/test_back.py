@@ -135,6 +135,10 @@ def test_odd_lines_and_no_record_at_all(record, capsys):
     ("cat tests/README.md", "99 passed in 1s", "You said", "Tests:"), ("pytest -q", "A good run says 99 passed", "You said", "Tests:"),
     ("cat docs/git-guide.md", "[main abc1234] All reviewed and approved", "You said", "Commits:"), ("git commit --help; git log --oneline", "abc1234 Another's commit", "You said", "Commits:"),
     ("git -C /p commit -m x && cat a", "[main abc1234] mine\n[main abc9999] not mine", "abc1234 mine", "abc9999"),
+    ("git push --dry-run", "To x\n   abc1234..abc1235  main -> main", "You said", "Pushed:"), ("git fetch; git push", "From x\n   abc1234..abc1235  feature-long-name -> origin/feature-long-name", "You said", "Pushed:"),
+    ("test -f old.log && tail -1 old.log", "120 passed in 3s", "You said", "Tests:"), ("grep -A1 '; git commit' build.log", "[main abc1234] from a log", "You said", "Commits:"),
+    ("cat > x.sh <<'E'\ngit commit -m x\npytest\nE\ncat notes", "[main abc1234] from a file\n9 passed in 1s", "You said", "Commits:"),
+    ("gh pr create --fill || true", "a pull request for branch x already exists:\nhttps://github.com/x/y/pull/1", "You said", "Opened:"), ("yarn test", "Tests:       9 passed, 9 total", "✓ 9 passed", "✗"),
     ("gh pr create", "a pull request already exists: https://github.com/x/y/pull/1", "You said", "Opened:"),
 ])
 def test_only_what_was_really_run_is_told(command, out, shown, not_shown, record, capsys):
@@ -151,6 +155,15 @@ def test_a_run_that_breaks_takes_the_place_of_one_that_passed(record, capsys):
     record.you("do it")
     record.ran("pytest -q", "43 passed in 1s")
     record.ran("pytest -q", "ERROR tests/test_a.py\n1 error in 0.1s")
+    record.ai("Done.")
+    back.back()
+    assert "43" not in capsys.readouterr().out
+
+
+def test_a_run_whose_count_is_not_seen_is_no_old_one(record, capsys):
+    record.you("do it")
+    record.ran("pytest -q", "43 passed in 1s")
+    record.ran("pytest -q > log; echo", "")
     record.ai("Done.")
     back.back()
     assert "43" not in capsys.readouterr().out
