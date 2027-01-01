@@ -564,7 +564,7 @@ class Book:
 _PIECE, _WINDOW = 32, 16  # any copy of 47 letters shares one
 ENOUGH = 3  # that is about 80 letters in a row, or several shorter ones
 ENOUGH_IN_PARTS = 8  # over several requests to one place
-MOST_LETTERS, MOST_SECONDS = 4_000_000, 4.0  # looked through at once; of work, so that a busy computer sees as much
+MOST_LETTERS, MOST_SECONDS = 4_000_000, 8.0  # looked through at once; of work, so that a busy computer sees as much. An old Mac needs most of it
 _STREAMS = ("text/event-stream", "ndjson", "jsonl", "stream+json", "json-seq")
 
 
@@ -707,27 +707,33 @@ def _prints_of(every: Iterable[str], salt: bytes) -> tuple[set[bytes], bool]:
 def _chosen(plain: bytes, salt: bytes) -> set[bytes]:
     """Of each window the smallest: the same choice in any copy."""
     hashes = _rolling(plain)
-    chosen, last = set(), -1
-    for start in range(max(1, len(hashes) - _WINDOW + 1)):
+    chosen: set[int] = set()
+    last, end = -1, len(hashes)
+    for start in range(max(1, end - _WINDOW + 1)):
         if last < start:
-            last = min(range(start, min(start + _WINDOW, len(hashes))), key=lambda i: (hashes[i], -i))
+            window = hashes[start:start + _WINDOW]
+            last = start + len(window) - 1 - window[::-1].index(min(window))  # the last one of the smallest
             chosen.add(last)
-        elif start + _WINDOW - 1 < len(hashes) and hashes[start + _WINDOW - 1] <= hashes[last]:
+        elif start + _WINDOW <= end and hashes[start + _WINDOW - 1] <= hashes[last]:
             last = start + _WINDOW - 1
             chosen.add(last)
     return {hashlib.blake2b(plain[i:i + _PIECE], key=salt, digest_size=8).digest() for i in chosen if len(set(plain[i:i + _PIECE])) > 7}
 
 
+_BASE, _SIZE, _MIX, _ALL = 257, (1 << 61) - 1, 0x9E3779B97F4A7C15, 0xFFFFFFFFFFFFFFFF
+_LEAVES = [letter * pow(_BASE, _PIECE, _SIZE) % _SIZE for letter in range(256)]  # what goes with the letter that falls out
+
+
 def _rolling(data: bytes) -> list[int]:
     """A number for each piece, made from the one before it."""
-    base, size, top = 257, (1 << 61) - 1, pow(257, _PIECE - 1, (1 << 61) - 1)
-    now, found = 0, []
-    for i, letter in enumerate(data):
-        if i >= _PIECE:
-            now = (now - data[i - _PIECE] * top) % size
-        now = (now * base + letter) % size
-        if i >= _PIECE - 1:
-            found.append((now * 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF)  # so that the smallest isn't always the letter a
+    now = 0
+    for letter in data[:_PIECE]:
+        now = (now * _BASE + letter) % _SIZE
+    found = [now * _MIX & _ALL]  # mixed, so that the smallest isn't always the letter a
+    add, leaves = found.append, _LEAVES
+    for out, letter in zip(data, data[_PIECE:]):
+        now = (now * 257 - leaves[out] + letter) % 2305843009213693951
+        add(now * _MIX & _ALL)
     return found
 
 

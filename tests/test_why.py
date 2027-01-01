@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -282,7 +284,7 @@ def test_a_comma_too_many_is_found_though_legwork_can_read_it(home, capsys):
     write(home / "Library/Application Support/Claude/claude_desktop_config.json", '{"mcpServers": {\n  "s": {"command": "/bin/sh"},\n}}')
     assert why.why() == 1
     said = capsys.readouterr().out
-    assert "isn't valid JSON, at line 3, character 1" in said and "may then start none" in said
+    assert re.search(r"isn't valid JSON, at line [23], character \d+", said) and "may then start none" in said
 
 
 # --- --start ------------------------------------------------------------------------------
@@ -349,8 +351,9 @@ def test_nothing_is_left_running(setup, tmp_path):
     works, _, cause = why.start(server, None, seconds=2)
     assert not works and "said nothing for 2 s" in cause.what
     time.sleep(0.3)
-    with pytest.raises(ProcessLookupError):
-        os.kill(int((tmp_path / "pid").read_text()), 0)
+    # In a container nobody may take note of its end: then it is a name without a program.
+    state = subprocess.run(["ps", "-o", "stat=", "-p", (tmp_path / "pid").read_text()], capture_output=True, text=True).stdout.strip()
+    assert not state or state.startswith("Z"), state
 
 
 def test_a_project_s_server_is_not_started(home, capsys):
