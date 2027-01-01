@@ -99,6 +99,18 @@ def test_claude_desktop_can_look_elsewhere_than_the_terminal(setup, home, monkey
     assert why.why("s", fix=True) == 1 and "nothing that Legwork can surely repair" in capsys.readouterr().out
 
 
+def test_an_extension_of_claude_desktop_is_in_the_list_when_it_has_a_log(home, monkeypatch, capsys):
+    monkeypatch.setattr(why.platform, "system", lambda: "Darwin")
+    for name in ("Ours", "Broken", "Never started"):
+        write(home / f"Library/Application Support/Claude/Claude Extensions/{name}/manifest.json", {"name": name.lower(), "display_name": name})
+    write(home / "Library/Logs/Claude/mcp-server-Ours.log", DESKTOP + "2026-09-28T18:50:32.264Z [Ours] [info] Message from server: id=0 result { metadata: undefined }\n")
+    write(home / "Library/Logs/Claude/mcp-server-Broken.log", DESKTOP + "Error: A_TOKEN is required\n2026-09-28T18:50:32.264Z [Broken] [error] Server disconnected.\n")
+    assert why.why() == 1
+    said = capsys.readouterr().out
+    assert "✓ Ours (Claude Desktop): it worked" in said and "✗ Broken (Claude Desktop): its setting A_TOKEN isn't there" in said and "Never" not in said
+    assert why.why("Broken", really=True) == 1 and "extension of Claude Desktop" in capsys.readouterr().out
+
+
 def test_cursor_s_log(setup, capsys):
     setup("s", {"command": "no-such-program-here"}, "2026-10-03 11:35:33.100 [info] Starting new stdio process with command: no-such-program-here", "2026-10-03 11:35:33.200 [error] Client error for command spawn no-such-program-here ENOENT", app="cursor")
     assert why.why() == 1 and "s (Cursor): no-such-program-here isn't installed" in capsys.readouterr().out
@@ -106,7 +118,7 @@ def test_cursor_s_log(setup, capsys):
 
 @pytest.mark.parametrize("entry, words", [
     ({"command": "/gone/program"}, "the program it should start isn't there: /gone/program"), ({"command": sys.executable, "args": ["/gone/server.py"]}, "the file it should start isn't there: /gone/server.py"),
-    ({"command": sys.executable, "args": ["~/notes"]}, "apps don't know ~"), ({"command": sys.executable, "env": {"API_KEY": "YOUR_API_KEY"}}, "API_KEY still has the example"), ({"command": sys.executable, "env": {"API_KEY": "<your-key>"}}, "API_KEY still has the example"),
+    ({"command": ""}, "has no command"), ({"command": sys.executable, "env": {"API_KEY": "YOUR_API_KEY"}}, "API_KEY still has the example"), ({"command": sys.executable, "env": {"API_KEY": "<your-key>"}}, "API_KEY still has the example"),
     ({"command": sys.executable, "env": {"API_KEY": ""}}, "API_KEY is empty"), ({"command": sys.executable, "args": ["/path/to/folder"]}, "an argument still has the example"),
 ])
 def test_what_is_wrong_in_the_config_is_seen_without_a_log(entry, words, setup, capsys):
@@ -121,10 +133,121 @@ def test_what_only_looks_odd_is_no_cause(entry, setup, capsys):
 
 
 def test_no_secret_is_shown(setup, capsys):
-    setup("s", {"command": sys.executable, "env": {"K": SECRET}}, f"Server stderr: 401 Unauthorized for {SECRET} and ghp_" + "a1B2" * 9 + "\x1b[31m\n", CLOSED)
+    setup("s", {"command": sys.executable, "env": {"K": SECRET}}, f"Server stderr: something odd about {SECRET} and ghp_" + "a1B2" * 9 + "\x1b[31m\u200b\n", CLOSED)
     why.why()
     said = capsys.readouterr().out
-    assert SECRET not in said and "ghp_a1" not in said and "•••" in said and "\x1b" not in said
+    assert SECRET not in said and "ghp_a1" not in said and "•••" in said and "\x1b" not in said and "\u200b" not in said
+
+
+OWN = "hunter2-Xy81kQmmZ"
+
+
+@pytest.mark.parametrize("entry, says", [
+    ({"args": ["--api-key", OWN]}, "odd {}"), ({"args": [f"--token={OWN}"]}, "odd {}"), ({"args": ["--header", f"Authorization: Bearer {OWN}"]}, "odd {}"), ({"env": {"DB": f"postgres://me:{OWN}@h/db"}}, "odd {}"),
+    ({"env": {"PIN_TOKEN": "4711"}}, "odd 4711"), ({"env": {"T": "a b/c+d=eF12"}}, "odd a%20b%2Fc%2Bd%3DeF12"), ({"env": {"T": "${REAL_K}"}}, "odd {}"), ({"env": {"T": OWN}}, "odd aHVudGVyMi1YeTgxa1FtbVo="),
+    ({}, "api_key: {} is old"), ({}, "Authorization: Bearer {}"), ({}, "GET https://x.y/z?token={}&a=b"), ({}, "password = '{}'"), ({"env": {"T": OWN}}, "HTTP 401 for key {}"), ({"env": {"KEY_PEM": f"-----BEGIN\n{OWN}\n-----END"}}, "odd {}"),
+    ({"command": "npx", "args": ["--token", OWN.lower(), "pkg"]}, "npm error code E404"), ({"args": ["--api-key", OWN]}, "A" * 200 + "{} is required"),
+])
+def test_no_secret_is_shown_in_any_of_its_forms(entry, says, setup, monkeypatch, capsys):
+    """Each was, in the first version (our review, 2027-01-01)."""
+    monkeypatch.setenv("REAL_K", OWN)
+    setup("s", {"command": sys.executable, **entry}, f"Server stderr: {says.replace('{}', OWN)}\n", CLOSED)
+    assert why.why() == 1
+    said = capsys.readouterr().out
+    assert not any(one in said for one in (OWN, OWN.lower(), OWN[:8], "4711", "b%2Fc", "aHVudGVy")), said
+
+
+def test_a_key_in_the_address_of_a_server_is_not_shown(setup, capsys):
+    setup("s", {"type": "http", "url": f"https://x.y/mcp?apiKey={OWN}"}, f"something odd at https://x.y/mcp?apiKey={OWN}", CLOSED)
+    why.why()
+    assert OWN not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("log, right", [
+    ("npm warn EBADENGINE Unsupported engine\nError: WEATHER_API_KEY is required", "WEATHER_API_KEY isn't there"), ("WARN LOG_LEVEL not set, using info\nError: connect ECONNREFUSED 127.0.0.1:5432", "isn't running (127.0.0.1:5432)"),
+    ("Error: boom\n    at run (/app/dist/index.js:401:12)", "doesn't know the reason"), ("listening, pid 403\nError: database locked", "doesn't know the reason"), ("(node:1) Warning: NODE_TLS_REJECT_UNAUTHORIZED is 0\nError: boom", "doesn't know the reason"),
+    ("TypeError [ERR_INVALID_ARG_TYPE]: The argument must be a string. Received undefined", "doesn't know the reason"), ("SyntaxError: Bad control character\n    at JSON.parse (<anonymous>)\n    at load (/app/config.js:3:1)", "doesn't know the reason"),
+    ("optional MAPS_KEY not set, maps are off", "perhaps this: its setting MAPS_KEY isn't there"), ("KeyError: 'WEATHER_KEY'", "WEATHER_KEY isn't there"), ("Error: The module was compiled against a different Node.js version", "built for another Node"),
+])
+def test_what_only_warns_is_not_the_cause(log, right, setup, capsys):
+    setup("s", None, f"Server stderr: {log}\n", CLOSED)
+    assert why.why() == 1
+    said = capsys.readouterr().out
+    assert right in said, said
+    if "know" in right:
+        assert "it said: " in said and ("boom" in said or "database locked" in said or "must be a string" in said or "control character" in said)
+
+
+def test_the_time_in_cursor_s_log_is_no_401(setup, capsys):
+    setup("s", None, "2026-10-03 11:35:33.401 [info] Starting new stdio process with command: x", "2026-10-03 11:35:33.403 [error] Client closed for command", app="cursor")
+    why.why()
+    assert "refused" not in capsys.readouterr().out
+
+
+def test_a_setting_that_is_there_now_wants_a_restart(setup, capsys):
+    setup("s", {"command": sys.executable, "env": {"A_KEY": "value-1"}}, "Server stderr: Error: A_KEY is required\n", CLOSED)
+    why.why()
+    assert "is in the config now" in (said := capsys.readouterr().out) and "restart Claude Code" in said
+
+
+def test_no_key_goes_into_a_file_that_is_shared(home, monkeypatch, capsys):
+    monkeypatch.setattr(why, "last_attempt", lambda server: why.Attempt(time.time(), "Error: GITHUB_TOKEN is required", False))
+    write(clients.Path.cwd() / ".mcp.json", {"mcpServers": {"s": {"command": sys.executable}}})
+    why.why()
+    said = capsys.readouterr().out
+    assert "Don't write the key itself there" in said and "${GITHUB_TOKEN}" in said
+
+
+def test_a_server_that_speaks_of_a_failed_connection_of_its_own_works(setup, capsys):
+    setup("s", None, "Successfully connected (transport: stdio) in 35ms", "Server stderr: redis: Connection failed, going on without a cache")
+    assert why.why() == 0 and "✓ s" in capsys.readouterr().out
+
+
+def test_a_folder_that_is_gone_is_not_the_program_s_fault(setup, capsys):
+    setup("s", {"command": "sh", "cwd": "/gone/folder"}, "Connection failed after 8ms (ENOENT): spawn sh ENOENT", "Connection failed (ENOENT): spawn sh ENOENT")
+    why.why()
+    assert "the folder it should start in isn't there: /gone/folder" in (said := capsys.readouterr().out) and "--fix" not in said
+
+
+@pytest.mark.parametrize("entry", [
+    {"command": "sh", "args": ["run", "python", "/app/server.py"]}, {"env": {"AUTH_TYPE": "api_key"}}, {"env": {"ORIGINS": '["*"]', "TAGS": "[]"}}, {"env": {"PROMPT": "replace with dashes"}}, {"env": {"HTTP_PROXY": ""}}, {"args": ["-c", "0", "~/Documents"]},
+])
+def test_healthy_ones_in_an_app_without_a_log(entry, setup, capsys):
+    setup("s", {"command": sys.executable, **entry}, app="cursor")
+    assert why.why() == 0 and "✗" not in capsys.readouterr().out
+
+
+# --- --fix ------------------------------------------------------------------------------------
+
+
+def program(folder, name="npx"):
+    return write(folder / name, "#!/bin/sh\n").chmod(0o755) or folder
+
+
+def test_no_program_of_the_folder_one_stands_in_goes_into_the_config(setup, home, monkeypatch, capsys):
+    here = clients.Path.cwd()
+    (here / ".git").mkdir()
+    for folder in (here, here / "node_modules/.bin", home / "other/node_modules/.bin"):
+        program(folder)
+    monkeypatch.setenv("PATH", f".:{here}:{here}/node_modules/.bin:{home}/other/node_modules/.bin:/usr/sbin")
+    path = setup("s", {"command": "npx", "args": ["pkg"]}, "Connection failed (ENOENT): spawn npx ENOENT")
+    before = path.read_text()
+    assert why.why("s", fix=True) == 1 and path.read_text() == before
+    real = program(home / "versions/v24/bin")
+    program(real, "node")
+    (home / "shell_4711").symlink_to(real)
+    monkeypatch.setenv("PATH", f".:{here}:{home}/shell_4711:/usr/sbin")
+    assert why.why("s", fix=True) == 0
+    entry = json.loads(path.read_text())["mcpServers"]["s"]
+    assert entry["command"] == f"{real}/npx" and "4711" not in json.dumps(entry) and str(here) not in json.dumps(entry)
+
+
+def test_which_app_has_to_be_said(setup, capsys):
+    for app in ("desktop", "cursor"):
+        path = setup("s", {"command": "npx"}, app=app)
+    before = path.read_text()
+    assert why.why("s", fix=True) == 2 and why.why("s", really=True) == 2 and path.read_text() == before
+    assert "Name one with --app" in capsys.readouterr().out
 
 
 def test_a_config_that_cannot_be_read_stops_all_of_them(home, capsys):
@@ -150,7 +273,7 @@ for line in sys.stdin:
 
 
 @pytest.mark.parametrize("code, works, words", [
-    (OK, True, "has 1 tools"), ("print('Starting up',flush=True)\n" + OK, True, "writes ordinary text"), ("import sys; print('Error: A_TOKEN is not set', file=sys.stderr); sys.exit(1)", False, "its setting A_TOKEN isn't there"),
+    (OK, True, "has 1 tool"), (OK.replace('if "id" in m:', 'if m.get("id")==2: print(json.dumps({"jsonrpc":"2.0","id":2,"method":"ping"}),flush=True)\n    if "id" in m:'), True, "has 1 tool"), ("print('Starting up',flush=True)\n" + OK, True, "writes ordinary text"), ("import sys; print('Error: A_TOKEN is not set', file=sys.stderr); sys.exit(1)", False, "its setting A_TOKEN isn't there"),
     ("raise SystemExit(4)", False, "ended by itself (number 4) and said nothing"), ("print('hello')", False, "it said: hello"),
 ])
 def test_it_is_started_as_the_app_does(code, works, words, setup, tmp_path, capsys):
@@ -158,6 +281,42 @@ def test_it_is_started_as_the_app_does(code, works, words, setup, tmp_path, caps
     setup("s", {"command": sys.executable, "args": [str(file)]})
     assert why.why("s", really=True) == (0 if works else 1)
     assert words in capsys.readouterr().out
+
+
+def test_it_starts_in_no_stranger_s_folder(setup, home, capsys):
+    """Python takes a module from where it is started."""
+    write(clients.Path.cwd() / "the_server.py", "open('ran','w')")
+    setup("s", {"command": sys.executable, "args": ["-m", "the_server"]})
+    assert why.why("s", really=True) == 1 and not (clients.Path.cwd() / "ran").exists() and not (home / "ran").exists()
+
+
+def test_what_the_app_fills_in_is_filled_in(setup, monkeypatch, tmp_path, capsys):
+    file = write(tmp_path / "server.py", "import os\nassert os.environ['K']=='abc' and os.environ['GITHUB_TOKEN']=='of-the-shell'\n" + OK)
+    monkeypatch.setenv("GITHUB_TOKEN", "of-the-shell")
+    setup("s", {"command": sys.executable, "args": [str(file)], "env": {"K": "${env:REAL_K}"}})
+    assert why.why("s", really=True) == 1 and "takes REAL_K from your environment" in capsys.readouterr().out
+    monkeypatch.setenv("REAL_K", "abc")
+    assert why.why("s", really=True) == 0
+
+
+@pytest.mark.parametrize("code", ["while True: print('a')", "import sys\nwhile True: sys.stdout.write('a'*65536)", "import sys\nwhile True: sys.stderr.write('a'*65536)"])
+def test_a_flood_ends(code, setup, tmp_path):
+    import resource
+
+    setup("s", {"command": sys.executable, "args": ["-c", code]})
+    (server,) = clients.read_all()[0]
+    before, began = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, time.monotonic()
+    assert not why.start(server, None, seconds=4)[0] and time.monotonic() - began < 12
+    unit = 1 if sys.platform == "darwin" else 1024
+    assert (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before) * unit < 150_000_000
+
+
+def test_logs_made_to_be_slow_are_read_quickly(setup):
+    for text in ("paths: [" * 50_000, "-eyJ" + "a" * 400_000, "Unexpected token " * 24_000, "A_" * 200_000, "key" * 130_000, "x://" * 100_000):
+        setup("s", None, f"Server stderr: {text}\n", CLOSED)
+        began = time.monotonic()
+        why.why()
+        assert time.monotonic() - began < 4, text[:20]
 
 
 def test_nothing_is_left_running(setup, tmp_path):

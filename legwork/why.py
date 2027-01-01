@@ -20,10 +20,13 @@ import platform
 import queue
 import re
 import shutil
+import shlex
 import signal
 import subprocess
+import sys
 import threading
 import time
+import urllib.parse
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -43,9 +46,16 @@ class Attempt:
     text: str
     worked: bool
     path: list[str] = field(default_factory=list)  # where the app looks for programs, if it says
+    last: str = ""  # the server's own last words
 
 
 LAST_BYTES = 400_000
+
+
+def _last_words(text: str) -> str:
+    """What a server said at the end that is no place in its code."""
+    strong, weak = _lines_of(text)
+    return (strong or weak or [""])[-1]
 
 
 def _tail(file: Path) -> str:
@@ -67,7 +77,8 @@ def _newest(files: Iterator[Path]) -> list[Path]:
     return [file for _, file in sorted(found, reverse=True, key=lambda one: one[0])[:5]]
 
 
-def _claude_code(name: str) -> Attempt | None:
+def _claude_code(name: str, folder: str = "") -> Attempt | None:
+    """`folder`: of the project the entry is for. Two can have a server of one name."""
     home = Path.home()
     root = home / "Library/Caches/claude-cli-nodejs" if platform.system() == "Darwin" else Path(os.environ.get("XDG_CACHE_HOME") or home / ".cache") / "claude-cli-nodejs"
     last: Attempt | None = None
@@ -76,6 +87,8 @@ def _claude_code(name: str) -> Attempt | None:
         for line in _tail(file).splitlines():
             with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):
                 one = json.loads(line)
+                if folder and not Path(str(one.get("cwd") or "/")).is_relative_to(folder):
+                    continue
                 text = str(one.get("error") or one.get("debug") or "")
                 if text.startswith("Starting connection"):
                     said = []
@@ -83,7 +96,10 @@ def _claude_code(name: str) -> Attempt | None:
         if not any(t.startswith(("Starting connection", "Connection failed", "Successfully connected")) for _, t in said):
             continue
         text = "\n".join(t.removeprefix("Server stderr: ") for _, t in said)
-        attempt = Attempt(said[0][0], text, "Successfully connected" in text and "Connection failed" not in text)
+        # The app's own lines decide: a server can speak of a failed connection of its own.
+        own = [t for _, t in said if not t.startswith("Server stderr: ")]
+        theirs = [line for _, t in said if t.startswith("Server stderr: ") for line in t.removeprefix("Server stderr: ").splitlines() if line.strip()]
+        attempt = Attempt(said[0][0], text, any(t.startswith("Successfully connected") for t in own) and not any(t.startswith("Connection failed") for t in own), last=_last_words("\n".join(theirs)))
         if last is None or attempt.at > last.at:
             last = attempt
     return last
@@ -102,19 +118,20 @@ def _by_lines(file: Path, works: str) -> Attempt | None:
     if when:
         with contextlib.suppress(ValueError):
             at = datetime.fromisoformat(f"{when[1]}T{when[2]}" + ("+00:00" if when[4] else "")).timestamp()
-    path = re.search(r"paths: \[(.*?)\]\s*\n", text, re.DOTALL)
-    return Attempt(at, text, re.search(works, text) is not None, re.findall(r"'([^'\n]+)'", path[1]) if path else [])
+    path = re.search(r"paths: \[([^\]]{0,20000})", text)
+    theirs = [line for line in text.splitlines() if line.strip(" \t[]{}%o,'") and not _WHEN.match(line) and not re.match(r"\s*(?:paths: |metadata: |'/|\[length\])", line)]
+    return Attempt(at, text, re.search(works, text) is not None, re.findall(r"'([^'\n]+)'", path[1]) if path else [], _last_words("\n".join(theirs)))
 
 
-def _claude_desktop(name: str) -> Attempt | None:
+def _claude_desktop(name: str, folder: str = "") -> Attempt | None:
     home = Path.home()
     root = home / "Library/Logs/Claude" if platform.system() == "Darwin" else home / ".config/Claude/logs"
     for file in _newest(f for f in root.glob("mcp-server-*.log") if _plain(f.stem.removeprefix("mcp-server-")) == _plain(name)):
-        return _by_lines(file, r"Message from server: ")
+        return _by_lines(file, r'Message from server: (?:id=\d+ result|\{[^\n]{0,200}"result")')
     return None
 
 
-def _cursor(name: str) -> Attempt | None:
+def _cursor(name: str, folder: str = "") -> Attempt | None:
     home = Path.home()
     root = home / "Library/Application Support/Cursor/logs" if platform.system() == "Darwin" else home / ".config/Cursor/logs"
     for file in _newest(f for f in root.glob("*/mcp-server-*.log") if _plain(f.stem.removeprefix("mcp-server-")) in (_plain(name), _plain(f"user {name}"), _plain(f"project {name}"))):
@@ -127,9 +144,63 @@ _LOGS = {clients.CLAUDE_CODE: _claude_code, clients.CLAUDE_DESKTOP: _claude_desk
 
 def last_attempt(server: clients.Server) -> Attempt | None:
     try:
-        return _LOGS[server.client](server.name) if server.client in _LOGS else None
+        return _LOGS[server.client](server.name, server.folder) if server.client in _LOGS else None
     except OSError:
         return None
+
+
+# --- what may not be shown ---------------------------------------------------------------
+
+
+_IS_SECRET = re.compile(r"key|token|secret|pass(?:word|wd|phrase)?|pwd|auth|credential|cookie|signature|dsn|connection", re.IGNORECASE)
+_BY_ITS_NAME = re.compile(r"""((?:api|access|secret|private)?[-_ ]?(?:key|token|secret|password|passwd|pwd|auth|authorization|cookie)["']?\s{0,3}[:=]\s{0,3}["']?(?:bearer |basic |token )?)[^\s"',;&]{3,}|\b((?:bearer|basic) )[^\s"',;]{6,}|([?&][\w-]{0,40}(?:key|token|secret|sig|auth|password|code)[\w-]{0,20}=)[^&\s"']{3,}|(://)[^/\s@"']{1,200}@""", re.IGNORECASE)
+_HIDDEN = "•••"
+
+
+def _secrets(server: clients.Server) -> list[str]:
+    """Every value of the entry that could be one, in each form in which a
+    program could show it. The longest first."""
+    found: set[str] = set()
+    for name, value in [*server.settings.items(), *server.headers.items()]:
+        if outer := re.fullmatch(r"\$\{(?:env:)?(\w+)(?::-[^}]*)?\}", value):
+            value = os.environ.get(outer[1], "")
+        found |= {v for v in (value, *value.split()) if len(v) >= 6 or (len(v) >= 3 and _IS_SECRET.search(name))}
+    before = ""
+    for word in server.args:
+        option, equals, value = word.partition("=")
+        if equals and _IS_SECRET.search(option):
+            found.add(value)
+        elif before.startswith("-") and _IS_SECRET.search(before) or before in ("-H", "--header"):
+            found |= {v for v in (word, *word.split()) if len(v) >= 3 and v.lower().rstrip(":") not in ("bearer", "basic", "authorization")}
+        elif re.fullmatch(r"(?=\S*\d)(?=\S*[A-Za-z])[A-Za-z0-9_~+=-]{24,}", word):
+            found.add(word)
+        before = word
+    for text in (*server.args, *server.settings.values(), str(server.entry.get("url") or server.entry.get("serverUrl") or "")):
+        with contextlib.suppress(ValueError):
+            url = urllib.parse.urlsplit(text)
+            if url.scheme and url.netloc:
+                found |= {v for v in (url.password, url.username if url.password else None) if v}
+                found |= {v for n, v in urllib.parse.parse_qsl(url.query) if _IS_SECRET.search(n) or len(v) >= 16}
+    import base64
+
+    found |= {line.strip() for v in found for line in v.splitlines() if len(line.strip()) >= 8}
+    found |= {form for v in found if len(v) >= 6 for form in (urllib.parse.quote(v, safe=""), urllib.parse.quote_plus(v), json.dumps(v)[1:-1], base64.b64encode(v.encode()).decode().rstrip("="))}
+    return sorted((v for v in found if v.strip()), key=len, reverse=True)
+
+
+def _without_secrets(server: clients.Server, text: str, ours: bool = False) -> str:
+    """`ours`: words of Legwork's own, which can name a setting."""
+    from legwork import back, chips
+
+    for value in _secrets(server):
+        text = text.replace(value, _HIDDEN) if len(value) >= 6 else re.sub(rf"(?<![A-Za-z0-9]){re.escape(value)}(?![A-Za-z0-9])", _HIDDEN, text)
+    if ours:
+        return text
+    shown = []
+    for line in text.splitlines():
+        line = back._MORE_KEYS.sub(_HIDDEN, chips._HOLDS_ONE.sub(_HIDDEN, line[:2000]))
+        shown.append(_BY_ITS_NAME.sub(lambda m: next(g for g in m.groups() if g) + _HIDDEN, line))
+    return "\n".join(shown)
 
 
 # --- what is wrong -------------------------------------------------------------------------
@@ -143,6 +214,24 @@ class Cause:
     entry: dict | None = None  # the entry that would work, where that is sure
 
 
+def _own_folders() -> list[str]:
+    """Where programs of the user's own are looked for: this terminal's PATH,
+    without what belongs to the folder it stands in, which can be a
+    stranger's, or to Legwork. Each by where it leads: some version managers
+    have a link that lives as long as the terminal."""
+    here, home = Path.cwd().resolve(), Path.home().resolve()
+    project = next((one for one in (here, *here.parents) if (one / ".git").exists()), here)
+    found = []
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not os.path.isabs(entry) or not os.path.isdir(entry):
+            continue
+        folder = Path(entry).resolve()
+        if (folder.is_relative_to(project) and not home.is_relative_to(project)) or "node_modules" in folder.parts or folder.is_relative_to(Path(sys.prefix).resolve()):
+            continue
+        found.append(str(folder))
+    return list(dict.fromkeys(found))
+
+
 _TAKES_NODE = {"npx", "npm", "pnpm", "yarn"}  # programs that start with `env node`
 
 
@@ -150,8 +239,8 @@ def _on_path(command: str, folders: list[str]) -> str | None:
     return shutil.which(command, path=os.pathsep.join(folders))
 
 
-def _not_found(server: clients.Server, command: str, said: str = "") -> Cause:
-    here = shutil.which(command)
+def _not_found(server: clients.Server, command: str, said: str = "", path: list[str] | None = None) -> Cause:
+    here = _on_path(command, _own_folders())
     shown = _shown(command, 80)
     if not here:
         how = {"npx": "install Node.js", "node": "install Node.js", "npm": "install Node.js", "uvx": "install uv: https://docs.astral.sh/uv/", "uv": "install uv: https://docs.astral.sh/uv/", "docker": "install Docker, or start it once"}.get(command, "install it, or write its whole path in the config")
@@ -160,94 +249,158 @@ def _not_found(server: clients.Server, command: str, said: str = "") -> Cause:
     entry = None
     if server.command == command and not server.shared:
         entry = clients.with_command(server, [here, *server.args], protected=any(n.startswith(clients.PASS_PREFIX) for n in server.env))
-        if command in _TAKES_NODE and (node := shutil.which("node")):
+        if command in _TAKES_NODE and (node := _on_path("node", _own_folders())):
             key = "environment" if "environment" in entry or server.client == "opencode" else "env"
             if "PATH" not in (entry.get(key) or {}):
-                entry[key] = {**(entry.get(key) or {}), "PATH": os.pathsep.join(dict.fromkeys([str(Path(node).parent), str(Path(here).parent), "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))}
+                entry[key] = {**(entry.get(key) or {}), "PATH": os.pathsep.join(dict.fromkeys([str(Path(node).parent), str(Path(here).parent), *(path or []), "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]))}
     return Cause(f"{server.client} can't find {shown}. Your terminal can: it is at {protect._tilde(here)}", f"write that path as its command in {protect._tilde(server.path)}", said, entry)
 
 
-def _line_with(text: str, match: re.Match) -> str:
-    start, end = text.rfind("\n", 0, match.start()) + 1, text.find("\n", match.end())
-    return text[start: end if end >= 0 else len(text)].strip()
-
-
-_A_NAME = r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+"
+_A_NAME = r"(?!ERR_|NODE_|E[A-Z]+_)[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+"
 _RULES: list[tuple[str, str, str]] = [
     (r"Cannot connect to the Docker daemon|docker daemon (?:is not )?running", "Docker isn't running", "start Docker, then restart the app"),
     (r"Cannot find module '(/[^']+)'|can't open file '(/?[^']+)'|Cannot find module \"(/[^\"]+)\"", "the file it should start isn't there: {0}", "correct the path in {config}"),
-    (r"npm (?:error|ERR!) code E404|(?:was|were) not found in the package registry|No matching distribution found for (\S+)", "its package doesn't exist under that name, or only with a sign-in", "look up the right name; the config has {package}"),
-    (r"npm (?:error|ERR!) could not determine executable to run", "the package has no program in it that npx could start", "look up how it is started in its README; the config has {package}"),
-    (r"EBADENGINE|Unsupported engine|requires (?:a )?Node(?:\.js)? ?(?:version )?[v>=^ ]*(\d+)|does not provide an export named|ReferenceError: (?:File|ReadableStream|fetch) is not defined|No such built-in module: node:", "its Node is too old for it", "install a newer Node.js. Node that the app finds can be another one than your terminal's"),
-    (r"requires-python|requires Python ?[><=~ ]*([\d.]+)|No interpreter found for Python", "it needs another version of Python", "with uvx: put \"--python\", \"3.12\" before its name"),
+    (r"npm (?:error|ERR!) code E404|(?:was|were) not found in the package registry|No matching distribution found for (\S+)", "its package doesn't exist under that name, or only with a sign-in", "look up the right name{package}"),
+    (r"npm (?:error|ERR!) could not determine executable to run", "the package has no program in it that npx could start", "look up how it is started in its README{package}"),
+    (r"was compiled against a different Node\.js version|NODE_MODULE_VERSION", "a part of it was built for another Node", "fetch its packages again with the Node that the app uses: npm rebuild in its folder, or for npx remove the folder ~/.npm/_npx"),
+    (r"EBADENGINE|Unsupported engine|requires (?:a )?Node(?:\.js)? ?(?:version )?[v>=^ ]{0,5}(\d+)|does not provide an export named|ReferenceError: (?:File|ReadableStream|fetch) is not defined|No such built-in module: node:", "its Node is too old for it", "install a newer Node.js. Node that the app finds can be another one than your terminal's"),
+    (r"requires-python|requires Python ?[><=~ ]{0,5}([\d.]+)|No interpreter found for Python", "it needs another version of Python", "with uvx: put \"--python\", \"3.12\" before its name"),
     (r"Cannot find (?:module|package) '([^'/.][^']*)'|ModuleNotFoundError: No module named '([^']+)'|Error \[ERR_MODULE_NOT_FOUND\]", "a part that it needs is missing: {0}", "{reinstall}"),
-    (rf"\b({_A_NAME})\b[^\n]{{0,60}}?\b(?:(?:is|are|must be|was|has to be)\s+)?(?:required|not set|missing|not defined|not provided|undefined|must be set|be set)\b|(?:missing|required|set|provide|need|expected)\b[^\n]{{0,60}}?\b({_A_NAME})\b",
-     "its setting {0} isn't there", "put it under \"env\" in {config}, as \"{0}\": \"…\""),
-    (r"\b(?:401|403)\b[^\n]{0,40}|(?:bad credentials|invalid (?:api[ _-]?key|token|credentials)|unauthori[sz]ed|authentication failed|invalid_grant|token (?:has )?expired)", "the service refused its key or sign-in", "renew the key, or sign in again in the app"),
-    (r"(?:EADDRINUSE|address already in use)(?:[^\n]*:(\d+))?", "the port it wants is taken: {0}", "end the other program, often an older copy of the same server, or give this one another port"),
-    (r"(?:ECONNREFUSED|Connection refused)(?:[^\n]*?((?:127\.0\.0\.1|localhost|::1)[: ]\d+))?", "a program it has to reach isn't running{at}", "start it first, such as the database or the app that the server belongs to"),
+    (rf"KeyError: ['\"]({_A_NAME})['\"]|\b({_A_NAME})\b[^\n]{{0,60}}?\b(?:required|not set|missing|not defined|not provided|undefined|must be set|be set)\b|\b(?:missing|required|set|provide|need|expected)\b[^\n]{{0,60}}?\b({_A_NAME})\b",
+     _A_SETTING := "its setting {0} isn't there", ""),
+    (r"\b(?:HTTP|status|code|error)\b[^\n]{0,20}\b40[13]\b|\b40[13]\b[ :]{1,3}(?:Unauthorized|Forbidden)|(?:bad credentials|invalid (?:api[ _-]?key|(?:access )?token|credentials)|(?<![_A-Za-z])unauthori[sz]ed\b|authentication failed|invalid_grant|token (?:has )?expired)", _REFUSED := "the service refused its key or sign-in", "renew the key, or sign in again in the app"),
+    (r"(?:EADDRINUSE|address already in use)(?:[^\n]{0,200}:(\d+))?", "the port it wants is taken: {0}", "end the other program, often an older copy of the same server, or give this one another port"),
+    (r"(?:ECONNREFUSED|Connection refused)(?:[^\n]{0,200}?((?:127\.0\.0\.1|localhost|::1)[: ]\d+))?", "a program it has to reach isn't running{at}", "start it first, such as the database or the app that the server belongs to"),
     (r"403 Refused by Legwork", "Legwork refused it the internet", "see what was refused: legwork audit"),
     (r"getaddrinfo (?:ENOTFOUND|EAI_AGAIN) (\S+)|ETIMEDOUT|ENETUNREACH|network is unreachable|Could not resolve host", "it can't reach the internet, or its service: {0}", "look at your connection, VPN or proxy, and at the address in the config"),
-    (r"(?:EACCES|Permission denied|EPERM|Operation not permitted)(?:[^\n]*?(/[^\s'\":,]+))?", "it isn't allowed to use {0}", "look at who owns it. On a Mac, folders such as Documents also need a yes under Privacy & Security"),
-    (r"is not valid JSON|Unexpected token [^\n]* in JSON|JSON\.parse|invalid JSON|Failed to parse (?:JSON|message)", "it writes ordinary text where only the protocol may be", "that is the server's fault: look for a newer version, or an option such as --quiet"),
+    (r"(?:EACCES|Permission denied|EPERM|Operation not permitted)(?:[^\n]{0,200}?(/[^\s'\":,]+))?", "it isn't allowed to use {0}", "look at who owns it. On a Mac, folders such as Documents also need a yes under Privacy & Security"),
+]
+# The app's words, and only when the server said nothing that explains it.
+_AT_LAST = [
+    (r"(?:is not valid JSON|Unexpected token [^\n]{0,200} in JSON|Failed to parse (?:JSON|message))", "it writes ordinary text where only the protocol may be", "that is the server's fault: look for a newer version, or an option such as --quiet"),
     (r"CONNECT_TIMEOUT|connection timed out|Request timed out|-32001|timeout triggered", "it didn't answer in time", "the first start often downloads much: try once more.{longer}"),
 ]
+_WARNS = re.compile(r"\bwarn(?:ing)?\b|\boptional\b|\bdefault(?:s|ing)?\b|\bdeprecat|\bnotice\b|\bfalling back\b|\bgoing on\b|\[info\]|\[debug\]|\bINFO\b|\bDEBUG\b", re.IGNORECASE)
 
 
-def _read_rules(server: clients.Server, text: str) -> Iterator[Cause]:
-    package = next((a for a in server.args if not a.startswith("-")), "")
-    config = protect._tilde(server.path)
-    program = Path(server.command).name
-    reinstall = ("npx can hold a half-finished copy. Remove the folder ~/.npm/_npx, and it is fetched again" if program == "npx" else "in a terminal: uv cache clean, and it is fetched again" if program in ("uvx", "uv")
-                 else "install what the project needs, such as with npm install, in its folder" if program == "node" else "install it in the Python that the config names")
-    for pattern, what, do in _RULES:
-        if not (match := re.search(pattern, text, re.IGNORECASE if not pattern.startswith(r"\b([A-Z]") else 0)):
+def _lines_of(text: str) -> tuple[list[str], list[str]]:
+    """(what may be an error, what only warns), without the time in front,
+    whose numbers mean nothing, and without the places in the code."""
+    strong, weak = [], []
+    for line in text.splitlines():
+        line = re.sub(r"^\s*\[?\d{4}-\d\d-\d\d[T ][\d:.,]+(?:Z|[+-]\d\d:?\d\d)?\]?\s*", "", line)[:2000]
+        line = re.sub(r"^(?:\[[^\]]{0,80}\] (?=\[(?:info|debug|error|warn)))", "", line)
+        if not line.strip() or re.match(r"\s+at |\s+File \"|\s*\^+\s*$", line):
             continue
-        found = next((g for g in match.groups() if g), "")
-        if server.remote and what.startswith(("a program it has to reach", "it can't reach")):
-            what, do = "nobody answers at its address", "look at the address in {config}, and whether you need a VPN for it"
-        if "{0}" in what and not found:
-            what = re.sub(r"(?:: |\s)?\{0\}", "", what) if ": {0}" in what else what.replace("{0}", "something")
-        at = f" ({found})" if found else ""
-        longer = " Or give it longer: MCP_TIMEOUT=60000 claude" if server.client == clients.CLAUDE_CODE else ""
-        fill = {"{0}": _shown(found, 120), "{config}": config, "{package}": _shown(package, 80) or "no name", "{reinstall}": reinstall, "{at}": _shown(at, 60), "{longer}": longer}
-        for name, value in fill.items():
-            what, do = what.replace(name, value), do.replace(name, value)
-        yield Cause(what, do, _line_with(text, match))
+        (weak if _WARNS.search(line) else strong).append(line)
+    return strong, weak
 
 
-def from_words(server: clients.Server, text: str) -> Cause | None:
+def _last_match(rules: list[tuple[str, str, str]], lines: list[str]) -> tuple[re.Match, str, str, str] | None:
+    """Of all that fits, what was said last: a server goes on after a
+    complaint that didn't matter."""
+    for line in reversed(lines):
+        for pattern, what, do in rules:
+            if match := re.search(pattern, line, 0 if _A_NAME in pattern else re.IGNORECASE):
+                return match, what, do, line
+    return None
+
+
+def _package(server: clients.Server) -> str:
+    """The package in the command, if one is surely that, and no value of an option."""
+    words = protect.original(server) or [server.command, *server.args]
+    if Path(words[0]).name not in ("npx", "uvx", "bunx", "pnpx"):
+        return ""
+    for word in words[1:]:
+        if word in ("-y", "--yes", "-q", "--quiet"):
+            continue
+        return word if re.fullmatch(r"(?:@[a-z0-9._-]{1,60}/)?[a-z0-9][a-z0-9._-]{0,80}(?:(?:@|==)[\w.^~-]{1,20})?", word) and not re.fullmatch(r"(?=.*\d)[a-z0-9]{20,}", word) else ""
+    return ""
+
+
+def _in_words(server: clients.Server, match: re.Match, what: str, do: str, line: str) -> Cause:
+    package, config, program = _package(server), protect._tilde(server.path), Path(server.command).name
+    found = next((g for g in match.groups() if g), "")
+    if server.remote and what.startswith(("a program it has to reach", "it can't reach")):
+        what, do = "nobody answers at its address", "look at the address in {config}, and whether you need a VPN for it"
+    if what == _REFUSED:
+        return Cause(what, do, "")  # the line can hold the key that was refused
+    if what == _A_SETTING:
+        what = f"its setting {_shown(found, 80)} isn't there"
+        if server.settings.get(found, "").strip():
+            return Cause(f"its setting {_shown(found, 80)} was missing at the last try, and is in the config now", f"restart {server.client}", line)
+        if server.shared:
+            do = f"set {found} in your own environment, and refer to it in {config} as \"{found}\": \"${{{found}}}\". Don't write the key itself there: that file is shared with the project"
+        else:
+            do = f"put it under \"{'environment' if server.client == 'opencode' else 'env'}\" in {config}, as \"{found}\": \"…\""
+        return Cause(what, do, line)
+    if "{0}" in what and not found:
+        what = what.replace(": {0}", "").replace("{0}", "something")
+    reinstall = ("npx can hold a half-finished copy. Remove the folder ~/.npm/_npx, and it is fetched again" if program == "npx"
+                 else f"in a terminal: uv cache clean {package or 'PACKAGE'}, and it is fetched again" if program in ("uvx", "uv")
+                 else "install what the project needs, such as with npm install, in its folder" if program == "node" else "install it in the Python that the config names")
+    fill = {"{0}": _shown(found, 120), "{config}": config, "{package}": f"; the config has {package}" if package else "", "{reinstall}": reinstall, "{at}": _shown(f" ({found})" if found else "", 60),
+            "{longer}": " Or give it longer: MCP_TIMEOUT=60000 claude" if server.client == clients.CLAUDE_CODE else ""}
+    for name, value in fill.items():
+        what, do = what.replace(name, value), do.replace(name, value)
+    return Cause(what, do, line)
+
+
+def from_words(server: clients.Server, text: str, path: list[str] | None = None) -> Cause | None:
     """The cause, by what the app or the server said."""
-    if match := re.search(r"spawn (\S+) ENOENT|Executable not found in \$PATH: \\?\"([^\"\\]+)|exec: \"([^\"]+)\": executable file not found|(?:^|\n)(?:[\w/]*sh: )?(?:line \d+: )?([\w.-]+): command not found|env: ([\w.-]+): No such file", text):
+    text = _without_secrets(server, text)
+    if match := re.search(r"spawn (\S+) ENOENT|Executable not found in \$PATH: \\?\"([^\"\\]+)|exec: \"([^\"]+)\": executable file not found|(?:^|\n)(?:[\w/]{0,80}sh: )?(?:line \d+: )?([\w.-]+): command not found|env: ([\w.-]+): No such file", text):
         command = next(g for g in match.groups() if g)
+        said = text[text.rfind("\n", 0, match.start() + 1) + 1:].partition("\n")[0]
+        folder = server.entry.get("cwd")
+        if isinstance(folder, str) and folder and "$" not in folder and not Path(folder).expanduser().is_dir():
+            return Cause(f"the folder it should start in isn't there: {_shown(protect._tilde(folder), 120)}", f"correct \"cwd\" in {protect._tilde(server.path)}", said)
+        words = protect.original(server) or []
+        if match[1] and command != server.command and command not in words:
+            return Cause("its command was another one at the last try", f"restart {server.client}")
         if "/" not in command:
-            return _not_found(server, command, _line_with(text, match))
-        return Cause(f"the program it should start isn't there: {_shown(protect._tilde(command), 120)}", f"correct the path in {protect._tilde(server.path)}", _line_with(text, match))
-    return next(_read_rules(server, text), None)
+            return _not_found(server, command, said, path)
+        return Cause(f"the program it should start isn't there: {_shown(protect._tilde(command), 120)}", f"correct the path in {protect._tilde(server.path)}", said)
+    strong, weak = _lines_of(text)
+    for rules, lines in ((_RULES, strong), (_AT_LAST, strong + weak), (_RULES, weak)):
+        if found := _last_match(rules, lines):
+            cause = _in_words(server, *found)
+            if lines is weak:  # it was only a warning, and there is nothing better
+                cause.what = f"perhaps this: {cause.what}"
+            return cause
+    return None
 
 
-_TO_FILL_IN = re.compile(r"<[^>]*>|\[[^\]]*\]|\{[A-Z_ ]+\}|your[-_ ].*|.*[-_ ]here|x{4,}|\*{3,}|\.{3}|change[-_ ]?me|replace[-_ ]?(?:me|this|with).*|(?:sk|ghp|xoxb)-?_?(?:\.{3}|x{3,}).*|api[-_ ]?key|/path/to/.*|/users/(?:your|username|me|name)[-_/].*", re.IGNORECASE)
+# What instructions write where the user's own belongs.
+_TO_FILL_IN = re.compile(r"<[^<>]{1,60}>|your[-_ ].{1,60}|x{4,}|\*{3,}|\.{3}|change[-_ ]?me|replace[-_ ]?me|(?:sk|ghp|xoxb)[-_]?(?:\.{3}|x{3,}).{0,60}", re.IGNORECASE)
+_TO_FILL_IN_A_PATH = re.compile(r"/path/to/.*|/users/(?:your[-_ ]?\w*|username)(?:/.*)?", re.IGNORECASE)
+_RUNS_A_FILE = {"node", "python", "python3", "bun", "deno", "tsx", "ts-node"}
 
 
 def from_entry(server: clients.Server, attempt: Attempt | None) -> Iterator[Cause]:
     """What can be seen without anybody having said it. Only what is surely
-    wrong: a server can have an argument that looks odd."""
+    wrong: a healthy server can have a setting that looks odd."""
     config = protect._tilde(server.path)
     words = protect.original(server) or [server.command, *server.args]
+    command = words[0] if words else ""
+    if not command.strip():
+        yield Cause("its entry has no command", f"look at it in {config}")
+        return
     for name, value in server.settings.items():
-        if not value.strip():
+        if not value.strip() and _IS_SECRET.search(name):
             yield Cause(f"its setting {_shown(name, 60)} is empty", f"fill it in, in {config}")
         elif _TO_FILL_IN.fullmatch(value.strip()):
             yield Cause(f"its setting {_shown(name, 60)} still has the example from the instructions", f"put your own in its place, in {config}")
     for word in words[1:]:
         value = word.partition("=")[2] if word.startswith("-") else word
-        if _TO_FILL_IN.fullmatch(value) and value.startswith(("/", "<")):
+        if _TO_FILL_IN_A_PATH.fullmatch(value) and not Path(value).exists():
             yield Cause(f"an argument still has the example from the instructions: {_shown(value, 80)}", f"put your own in its place, in {config}")
-        elif value.startswith("~/"):
-            yield Cause(f"{_shown(value, 80)} is taken as it stands: apps don't know ~ in an argument", f"write the whole path in {config}: {_shown(str(Path(value).expanduser()), 200)}")
-        elif re.fullmatch(r"/[^:*?\"<>|]+\.(?:m?[jt]s|cjs|py)", value) and not Path(value).exists():
-            yield Cause(f"the file it should start isn't there: {_shown(protect._tilde(value), 120)}", f"correct the path in {config}")
-    command = words[0]
+        elif value.startswith("~/") and attempt and not attempt.worked:
+            yield Cause(f"an argument begins with ~/, and apps pass it on as it stands: {_shown(value, 80)}", f"try the whole path in {config}: {_shown(str(Path(value).expanduser()), 200)}")
+    if Path(command).name in _RUNS_A_FILE:
+        file = next((w for w in words[1:] if not w.startswith("-")), "")
+        if re.fullmatch(r"/[^:*?\"<>|]+\.(?:m?[jt]s|cjs|py)", file) and not Path(file).exists():
+            yield Cause(f"the file it should start isn't there: {_shown(protect._tilde(file), 120)}", f"correct the path in {config}")
     if "$" in command or "{" in command:
         return
     if "/" in command:
@@ -255,48 +408,88 @@ def from_entry(server: clients.Server, attempt: Attempt | None) -> Iterator[Caus
         if path.is_absolute() and not path.exists():
             yield Cause(f"the program it should start isn't there: {_shown(protect._tilde(path), 120)}", f"correct the path in {config}")
         elif path.is_absolute() and not os.access(path, os.X_OK):
-            yield Cause(f"its program may not be run: {_shown(protect._tilde(path), 120)}", f"chmod +x {_shown(str(path), 200)}")
-    elif attempt and attempt.path and not _on_path(command, attempt.path) or not shutil.which(command):
-        yield _not_found(server, command)
+            yield Cause(f"its program may not be run: {_shown(protect._tilde(path), 120)}", f"chmod +x {shlex.quote(_shown(str(path), 200))}")
+        return
+    if "PATH" in server.settings and "$" not in server.settings["PATH"]:
+        folders = server.settings["PATH"].split(os.pathsep)  # the entry has its own
+    elif attempt and attempt.path:
+        folders = attempt.path
+    else:
+        folders = _own_folders()
+    if not _on_path(command, folders):
+        yield _not_found(server, command, path=attempt.path if attempt else None)
 
 
 # --- starting it ---------------------------------------------------------------------------
 
 
+MOST_BYTES = 8_000_000  # of what a server says while it is tried
+
+
+def _filled_in(value: str) -> tuple[str, str]:
+    """(the value with what the app would put in it, a name that isn't set)"""
+    missing = ""
+
+    def put(match: re.Match) -> str:
+        nonlocal missing
+        found = os.environ.get(match[1])
+        if found is None and match[2] is None:
+            missing = missing or match[1]
+        return found if found is not None else (match[2] or "")
+    return re.sub(r"\$\{(?:env:)?([A-Za-z_]\w*)(?::-([^}]*))?\}", put, value), missing
+
+
 def start(server: clients.Server, attempt: Attempt | None, seconds: float = 45) -> tuple[bool, str, Cause | None]:
     """(whether it works, what to say of it, the cause)."""
-    words = protect._filled(server, [server.command, *server.args])
-    path = os.pathsep.join(attempt.path) if attempt and attempt.path else os.environ.get("PATH", "")
-    env = {**protect._plain_env(), "PATH": path, **server.env}
-    program = shutil.which(words[0], path=env["PATH"]) if "/" not in words[0] else words[0]
+    config = protect._tilde(server.path)
+    words, settings = [], {}
+    for name, value in [*((None, w) for w in protect._filled(server, [server.command, *server.args])), *server.env.items()]:
+        value, missing = _filled_in(value)
+        if missing:
+            return False, "", Cause(f"it takes {_shown(missing, 60)} from your environment, and that isn't set here", f"set it, or write the value in {config}" if not server.shared else "set it where the app is started from")
+        if name is None:
+            words.append(value)
+        else:
+            settings[name] = value
+    path = settings.get("PATH") or os.pathsep.join(attempt.path if attempt and attempt.path else _own_folders())
+    env = {**{k: v for k, v in os.environ.items() if not k.startswith("LEGWORK_") and k not in ("PYTHONPATH", "VIRTUAL_ENV")}, **settings, "PATH": path}
+    program = _on_path(words[0], path.split(os.pathsep)) if "/" not in words[0] else str(Path(words[0]).expanduser())
     if not program or not os.access(program, os.X_OK):
-        return False, "", _not_found(server, words[0]) if "/" not in words[0] else Cause(f"the program it should start isn't there: {_shown(words[0], 120)}", f"correct the path in {protect._tilde(server.path)}")
-    folder = server.entry.get("cwd") if isinstance(server.entry.get("cwd"), str) else None
+        return False, "", _not_found(server, words[0], path=attempt.path if attempt else None) if "/" not in words[0] else Cause(f"the program it should start isn't there: {_shown(protect._tilde(words[0]), 120)}", f"correct the path in {config}")
+    # Not in the folder the user stands in: it can be a stranger's project,
+    # and Python and npx take what lies there.
+    folder = server.entry.get("cwd") if isinstance(server.entry.get("cwd"), str) else server.folder or str(Path.home())
     began = time.monotonic()
     try:
-        running = subprocess.Popen([program, *words[1:]], env=env, cwd=folder or protect._cwd(server), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        running = subprocess.Popen([program, *words[1:]], env=env, cwd=Path(folder).expanduser(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     except OSError as exc:
+        if not Path(folder).expanduser().is_dir():
+            return False, "", Cause(f"the folder it should start in isn't there: {_shown(protect._tilde(folder), 120)}", f"correct \"cwd\" in {config}")
         return False, "", Cause(f"it can't be started: {exc.strerror}")
     lines: queue.Queue[bytes | None] = queue.Queue()
     errors: list[bytes] = []
+    endless = threading.Event()
 
-    def read() -> None:
-        for line in running.stdout:
-            lines.put(line[:100_000])
-        lines.put(None)
-
-    def read_errors() -> None:
-        for line in running.stderr:
-            if len(errors) < 2000:
-                errors.append(line[:2000])
-    threads = [threading.Thread(target=one, daemon=True) for one in (read, read_errors)]
+    def read(stream, keep) -> None:
+        """No more than MOST_BYTES: then it is a flood, and it waits."""
+        size = 0
+        while line := stream.readline(MOST_BYTES):
+            size += len(line) + 80  # many short ones take room as well
+            if size >= MOST_BYTES:
+                endless.set()
+                break
+            keep(line)
+        keep(None)
+    threads = [threading.Thread(target=read, args=one, daemon=True) for one in ((running.stdout, lines.put), (running.stderr, lambda line: errors.append(line[:2000]) if line and len(errors) < 2000 else None))]
     [one.start() for one in threads]
-    noise, tools, ended = [], None, False
+    noise: list[str] = []
+    tools, ended = None, False
 
     def send(**message: object) -> None:
         with contextlib.suppress(OSError):
             running.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
             running.stdin.flush()
+    refused = None
     try:
         send(id=1, method="initialize", params={"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "legwork", "version": "0"}})
         while time.monotonic() - began < seconds and tools is None:
@@ -309,62 +502,68 @@ def start(server: clients.Server, attempt: Attempt | None, seconds: float = 45) 
                 break
             try:
                 said = json.loads(line)
-            except ValueError:
-                noise.append(line.decode("utf-8", "replace").strip())
+            except (ValueError, RecursionError):
+                if len(noise) < 50 and line.strip():
+                    noise.append(line[:2000].decode("utf-8", "replace").strip())
                 continue
-            if isinstance(said, dict) and said.get("id") == 1:
+            if not isinstance(said, dict) or "method" in said:
+                continue  # it asks something itself
+            if said.get("id") == 1:
                 if "error" in said:
-                    return False, "", from_words(server, json.dumps(said["error"])) or Cause("it refused the first question of the protocol", "look for a newer version of it", json.dumps(said["error"]))
+                    refused = json.dumps(said["error"])[:2000]
+                    break
                 send(method="notifications/initialized")
                 send(id=2, method="tools/list", params={})
-            elif isinstance(said, dict) and said.get("id") == 2:
+            elif said.get("id") == 2:
                 listed = (said.get("result") or {}).get("tools") if isinstance(said.get("result"), dict) else None
                 tools = len(listed) if isinstance(listed, list) else 0
         took = time.monotonic() - began
         if tools is None and ended:
             threads[1].join(2)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                running.wait(timeout=1)
+        number = running.poll()
     finally:
         for how in (signal.SIGTERM, signal.SIGKILL):
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(running.pid, how)
             with contextlib.suppress(subprocess.TimeoutExpired):
                 running.wait(timeout=3)
-    talk = [one for one in noise if one]
+    if refused is not None:
+        return False, "", from_words(server, refused) or Cause("it refused the first question of the protocol", "look for a newer version of it", refused)
+    if endless.is_set() and tools is None:
+        return False, "", Cause("it writes without end, and not in the protocol", "its command may start another program than the server: look at its README", noise[0] if noise else "")
     if tools is not None:
-        said = f"it starts, in {took:.1f} s, and has {tools} tools"
-        if talk:
-            return True, said, Cause("it writes ordinary text where only the protocol may be, and some apps end it for that", "look for a newer version, or an option such as --quiet", talk[0])
+        said = f"it starts, in {took:.1f} s, and has {tools} tool{'' if tools == 1 else 's'}"
+        if noise:
+            return True, said, Cause("it writes ordinary text where only the protocol may be, and some apps end it for that", "look for a newer version, or an option such as --quiet", noise[0])
         return True, said, Cause("it took long to start, and an app may not wait so long", "start it once more: what was downloaded is kept") if took > 25 else None
-    text = b"".join(errors).decode("utf-8", "replace") + "\n" + "\n".join(talk)
-    if cause := from_words(server, text):
+    text = b"".join(errors).decode("utf-8", "replace") + "\n" + "\n".join(noise)
+    if cause := from_words(server, text, attempt.path if attempt else None):
         return False, "", cause
-    last = next((line for line in reversed(text.splitlines()) if line.strip()), "")
+    last = _last_words(text)
     if ended:
-        return False, "", Cause(f"it ended by itself (number {running.returncode})" + ("" if last else " and said nothing"), "ask whoever makes it; the last words help them" if last else "look at its README for what it needs", last)
-    if talk:
-        return False, "", Cause("it writes ordinary text and doesn't speak the protocol", "its command may start another program than the server: look at its README", talk[0])
+        return False, "", Cause("it ended by itself" + (f" (number {number})" if number is not None else "") + ("" if last else " and said nothing"), "ask whoever makes it; the last words help them" if last else "look at its README for what it needs", last)
+    if noise:
+        return False, "", Cause("it writes ordinary text and doesn't speak the protocol", "its command may start another program than the server: look at its README", noise[0])
     return False, "", Cause(f"it said nothing for {int(seconds)} s", "it may wait for something, such as a sign-in in a browser. Run its command in a terminal to see", last)
 
 
 # --- the screen ------------------------------------------------------------------------------
 
 
-def _without_secrets(server: clients.Server, text: str) -> str:
-    from legwork import back, chips
-
-    for value in sorted({*server.env.values(), *server.headers.values()}, key=len, reverse=True):
-        if len(value) >= 6:
-            text = text.replace(value, "•••")
-    return back._MORE_KEYS.sub("•••", chips._HOLDS_ONE.sub("•••", text))
+_UNSEEN = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff\U000e0000-\U000e007f]")
 
 
 def _say(server: clients.Server, cause: Cause, mark: str) -> None:
-    print(f"  {mark} {_shown(server.name, 60)} ({server.client}): {_shown(_without_secrets(server, cause.what), 300)}")
+    def clean(text: str, most: int, ours: bool = False) -> str:
+        return _shown(_UNSEEN.sub("", _without_secrets(server, " ".join(text.split()), ours)), most)
+    print(f"  {mark} {_shown(server.name, 60)} ({server.client}): {clean(cause.what, 300)}")
     if cause.said:
-        said = re.sub(r"^\d{4}-\d\d-\d\d[T ]\S+ (?:\[[^\]]*\] )*", "", " ".join(_without_secrets(server, cause.said).split()))
-        print(f"      it said: {_shown(said, 220)}")
+        said = re.sub(r"^(?:\d{4}-\d\d-\d\d[T ]\S+ )?(?:\[[^\]]*\] )*", "", cause.said.strip())
+        print(f"      it said: {clean(said, 220)}")
     if cause.do:
-        print(f"      → {_shown(_without_secrets(server, cause.do), 400)}")
+        print(f"      → {clean(cause.do, 400, True)}")
     if cause.entry:
         print(f"      → or let Legwork do it: {protect._command('why', server.name)} --fix")
 
@@ -377,11 +576,18 @@ def _ago(at: float) -> str:
 
 def why(name: str | None = None, app: str | None = None, really: bool = False, fix: bool = False) -> int:
     servers, problems = clients.read_all()
+    # Claude Desktop's extensions have a log and no entry in a config. Only
+    # the log counts there: how one is started is the app's own business.
+    more = [s for s in clients.extensions() if last_attempt(s)]
+    servers += more
     if name is not None:
-        matches = protect._find(name, app)
+        matches = [s for s in servers if s.name == name and (not app or app.lower() in s.client.lower())] or protect._find(name, app)
         if not matches:
             return 1
         servers = matches
+        if (really or fix) and len(servers) > 1:
+            print(f"Several apps have it: {', '.join(dict.fromkeys(s.client for s in servers))}. Name one with --app")
+            return 2
     elif really or fix:
         protect._err("name the server")
         return 2
@@ -399,8 +605,8 @@ def why(name: str | None = None, app: str | None = None, really: bool = False, f
             off.append(server)
             continue
         attempt = last_attempt(server)
-        causes = [] if server.remote else list(from_entry(server, attempt))
-        if attempt and not attempt.worked and (read := from_words(server, attempt.text)):
+        causes = [] if server.remote or server.extension else list(from_entry(server, attempt))
+        if attempt and not attempt.worked and (read := from_words(server, attempt.text, attempt.path)):
             # What was said and what can be seen are often the same thing.
             causes = [read, *(c for c in causes if c.what.partition(":")[0] != read.what.partition(":")[0] and not (c.entry and read.entry))]
         unclear = bool(attempt and not attempt.worked and not causes)
@@ -409,7 +615,7 @@ def why(name: str | None = None, app: str | None = None, really: bool = False, f
         elif causes:
             bad.append((server, attempt, causes))
         elif unclear:
-            bad.append((server, attempt, [Cause("it ended, and no reason was written down", f"start it here and see: {protect._command('why', server.name)} --start" if not server.remote else "look at the address in the config, and sign in again in the app")]))
+            bad.append((server, attempt, [Cause("it ended, and Legwork doesn't know the reason" if attempt.last else "it ended, and no reason was written down", f"start it here and see: {protect._command('why', server.name)} --start" if not server.remote else "look at the address in the config, and sign in again in the app", attempt.last)]))
         else:
             silent.append(server)
     if fix:
@@ -442,7 +648,7 @@ def _not_strict(servers: list[clients.Server]) -> dict[Path, tuple[str, str]]:
     last entry is enough. Cursor and VS Code don't mind one."""
     found = {}
     for server in servers:
-        if server.client not in (clients.CLAUDE_DESKTOP, clients.CLAUDE_CODE) or server.path.suffix != ".json" or server.path in found:
+        if server.extension or server.client not in (clients.CLAUDE_DESKTOP, clients.CLAUDE_CODE) or server.path.suffix != ".json" or server.path in found:
             continue
         with contextlib.suppress(OSError):
             try:
@@ -455,10 +661,13 @@ def _not_strict(servers: list[clients.Server]) -> dict[Path, tuple[str, str]]:
 
 
 def _start(servers: list[clients.Server]) -> int:
-    if len(servers) > 1:
-        protect._err(f"several apps have it: {', '.join(s.client for s in servers)}. Name one with --app")
-        return 2
     server = servers[0]
+    if server.off:
+        print(f"It is switched off in {server.client}'s config. Switch it on first.")
+        return 1
+    if server.extension:
+        print("It is an extension of Claude Desktop, which starts it in its own way. Switch it off and on again under Settings, Extensions.")
+        return 1
     if server.remote:
         print("It runs on another computer, so there is nothing to start here.")
         return 1
