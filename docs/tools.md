@@ -36,6 +36,7 @@ The server has to run through Legwork: `legwork protect files --apply` first. Wi
 
 - **A tool that comes with an update is off** until you add it. `legwork tools files` shows it.
 - What you used is counted in the records that Claude Code keeps on your computer. Only the names of the tools are taken from them, and nothing is sent anywhere. Other AI apps write no such record: there you choose with `--only`.
+- `legwork tools` also names servers in Claude Code that you didn't use once. In other apps it can't know.
 - One you need once a year looks unused. Look at the list before you add `--apply`.
 - The number of tokens is an estimate, at four letters to a token. Some apps, such as Claude Code, load many tools only when they are needed. There you gain less room, and the tools you don't want are off all the same.
 - It costs one more small process for each server. A message that it can't read for certain is not passed on.

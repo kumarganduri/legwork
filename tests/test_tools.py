@@ -189,6 +189,16 @@ def test_what_makes_no_sense_changes_nothing(how, words, home, protected, capsys
     assert words in said and "\x1b" not in said
 
 
+def test_a_server_that_is_never_used_is_named_where_that_is_known(home, capsys):
+    one = {"command": "npx", "args": ["a"]}
+    write(home / ".claude.json", {"mcpServers": {"s": one, "idle": one, "both": one}})
+    write(home / ".cursor/mcp.json", {"mcpServers": {"both": one, "elsewhere": one}})
+    used(home, "read")
+    assert tools.tools() == 0
+    (line,) = [one for one in capsys.readouterr().out.splitlines() if "Not used once" in one]
+    assert "idle" in line and not any(n in line for n in ("both", "elsewhere"))
+
+
 @pytest.mark.parametrize("name", ["--allow-net", "--", "-x", "a b", "a,b", "a\n"])
 def test_a_tool_s_name_is_no_option_of_ours(name, home, protected, monkeypatch, capsys):
     path, _, _ = protected

@@ -94,6 +94,10 @@ def overview(days: int = DAYS) -> int:
         used = used_of(name, found)
         said = ", ".join(f"{_shown(t, 60)} ({n})" for t, n in used.most_common(6)) + (f" and {len(used) - 6} more" if len(used) > 6 else "")
         print(f"  {_shown(name, 60)} ({apps}): {said or 'none'}")
+    # Of another app nothing is known: there it may be used every day.
+    idle = [n for n in names if not used_of(n, found) and all(s.client == "Claude Code" for s in servers if s.name == n)]
+    if idle:
+        print(f"\nNot used once in that time: {_shown(', '.join(idle), 300)}. If you don't need {'it' if len(idle) == 1 else 'them'}, take {'it' if len(idle) == 1 else 'them'} out: claude mcp remove NAME")
     print(f"\nAll tools of one, what they cost, and to switch some off: {protect._legwork()} tools NAME")
     return 0
 
