@@ -294,13 +294,17 @@ def _in_one_piece(server: clients.Server, command: str) -> Cause | None:
         while words and _SETS.match(words[0]):
             name, _, value = words.pop(0).partition("=")
             sets[name] = value
-        try:
-            shlex.split(command[:MOST_LETTERS])
-        except ValueError:
-            return Cause("its command has a quote without its other half", f"correct it in {config}, and write each argument by itself under \"args\"")
-        if re.search(r"&&|\|\||[;|<>`]|\$\(|(?<!\S)&(?!\S)", command):
+        if len(command) > MOST_LETTERS or not words:
+            return None
+        outside = re.sub(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", "x", command)  # what is in quotes is text
+        if re.search(r"(?<!\S)(?:&&?|\|\|?|;|\d?>>?|<)(?!\S)|;(?=\s)|`|\$\(", outside):
             return Cause("its command is a line for a shell, and is taken for the name of one program", f"in {config}, write \"command\": \"sh\", and the whole line as the second of two \"args\", after \"-c\"")
-        sure = len(command) <= MOST_LETTERS
+        try:
+            shlex.split(command)
+        except ValueError:
+            return None if command.startswith(("/", "~")) else Cause("its command has a quote without its other half", f"correct it in {config}, and write each argument by itself under \"args\"")
+        # $A and *.js are a shell's to fill in. ${A} some apps know.
+        sure = not re.search(r"\$(?!\{)|[*?]", command) and not re.search(r"[|&;<>]", outside)
         if not sets and len(words) < 2 or not words or not (_on_path(words[0], _own_folders()) if "/" not in words[0] else _is_there(words[0], True)):
             return None
         what = "its command has the arguments in it, and is taken for the name of one program"
@@ -308,12 +312,15 @@ def _in_one_piece(server: clients.Server, command: str) -> Cause | None:
     else:
         return None
     program = str(Path(words[0]).expanduser()) if words[0].startswith("~/") else words[0]  # an app passes ~ on as it stands
-    entry = {**server.entry, "command": program, "args": words[1:]} if sure and server.command == command and not shared else None
+    key = "environment" if server.client == "opencode" else "env"
+    parts = {"command": [program, *words[1:]]} if server.client == "opencode" else {"command": program, "args": words[1:]}
+    entry = {**server.entry, **parts} if sure and server.command == command and not shared else None
     if sets:
         what = "its command begins with settings, and is taken for the name of one program"
         if entry:
-            entry["env"] = {**sets, **(entry.get("env") or {})}
-    return Cause(what, f"in {config}, write the program under \"command\" and each argument by itself under \"args\"" + (f", and {_shown(', '.join(sets), 80)} under \"env\"" if sets else ""), "", entry)
+            entry[key] = {**sets, **(entry.get(key) or {})}
+    return Cause(what, f"in {config}, write the program under \"command\" and each argument by itself under \"args\"" + (f", and {_shown(', '.join(sets), 80)} under \"{key}\"" if sets else "")
+                 if server.client != "opencode" else f"in {config}, write \"command\" as a list, with the program and each argument by itself" + (f", and {_shown(', '.join(sets), 80)} under \"{key}\"" if sets else ""), "", entry)
 
 
 def _not_found(server: clients.Server, command: str, said: str = "", path: list[str] | None = None) -> Cause:
@@ -809,7 +816,7 @@ def _fix(bad: list, good: list, name: str) -> int:
             if cause.entry is None:
                 continue
             if not clients.can_write(server.path):
-                print(f"Legwork can't change {protect._tilde(server.path)} without losing its comments. Put this there yourself: \"command\": {json.dumps(cause.entry.get('command'))}" + (f", \"args\": {_shown(_without_secrets(server, json.dumps(cause.entry['args'], ensure_ascii=False)), 600)}" if cause.entry.get("args") != server.entry.get("args") else ""))
+                print(f"Legwork can't change {protect._tilde(server.path)} without losing its comments. Put this there yourself: " + ", ".join(f'"{key}": {_shown(_without_secrets(server, json.dumps(value, ensure_ascii=False)), 600)}' for key, value in cause.entry.items() if value != server.entry.get(key)))
                 return 1
             if not protect._may_write(server):
                 return 1

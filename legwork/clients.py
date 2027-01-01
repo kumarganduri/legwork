@@ -482,7 +482,7 @@ def misplaced(cwd: Path | None = None, of_a_stranger: bool = False) -> list[Misp
                 add(value, f'under "{other}", and {config.client} looks under "{key}"',
                     f'move what is in "{other}" into "{key}"' if key in data else f'call it "{key}" there')
         if config.path.name in _ONLY_SERVERS or config.path.name == ".mcp.json" and isinstance(right, dict):
-            add(data, f'outside "{key}", and {config.client} looks in there', f'put "{key}": {{ … }} around it')
+            add({name: value for name, value in data.items() if name != key}, f'outside "{key}", and {config.client} looks in there', f'put "{key}": {{ … }} around it')
         if _is_one(right):
             add({_NAMELESS: right}, f'in "{key}" itself, and has no name', f'write "{key}": {{"NAME": {{"command": …}}}}')
         elif isinstance(right, list):

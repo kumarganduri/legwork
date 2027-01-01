@@ -543,3 +543,36 @@ def test_copilot_s_own_server_can_be_named(home, capsys):
 def test_copilot_hears_of_a_broken_file_it_shares(text, said, home, capsys):
     write(Path.cwd() / ".mcp.json", text)
     assert why.why(app="copilot") == 1 and said in capsys.readouterr().out
+
+
+def test_fix_writes_opencode_s_own_form(home, capsys):
+    path = write(home / ".config/opencode/opencode.json", {"mcp": {"s": {"type": "local", "command": "A=b sh -x y", "environment": {"C": "d"}}}})
+    assert why.why("s", fix=True) == 0
+    assert json.loads(path.read_text())["mcp"]["s"] == {"type": "local", "command": ["sh", "-x", "y"], "environment": {"A": "b", "C": "d"}}
+
+
+@pytest.mark.parametrize("command", ["PATH=/opt/x:$PATH sh x", "sh $HOME/x.sh", "sh *.js", "sh x >log"])
+def test_what_only_a_shell_fills_in_is_not_fixed(command, setup, capsys):
+    path = setup("s", {"command": command}, app="cursor")
+    before = path.read_text()
+    assert why.why("s", fix=True) == 1 and path.read_text() == before
+
+
+def test_all_of_a_fix_is_said_for_a_file_with_comments(home, capsys):
+    write(home / ".cursor/mcp.json", '{"mcpServers": {"s": {"command": "A=b sh x"}}} // mine')
+    assert why.why("s", fix=True) == 1
+    out = capsys.readouterr().out
+    assert '"command": "sh", "args": ["x"]' in out and '"env": {"A"' in out
+
+
+@pytest.mark.parametrize("command", ["/Volumes/Bob's Disk/run it", "sh --filter 'a|b'", "sh https://example.com/?a=1;b=2", "sh " + "x " * 15_000])
+def test_no_false_word_about_quotes_or_a_shell(command, setup, capsys):
+    setup("s", {"command": command}, app="cursor")
+    why.why("s")
+    out = capsys.readouterr().out
+    assert "a shell" not in out and "other half" not in out
+
+
+def test_a_server_right_under_the_key_is_said_once(home, capsys):
+    write(home / ".cursor/mcp.json", {"mcpServers": S})
+    assert why.why() == 1 and capsys.readouterr().out.count("✗") == 1

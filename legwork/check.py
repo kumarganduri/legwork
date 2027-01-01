@@ -348,9 +348,10 @@ def _start_in(server: clients.Server, place: str, root: Path) -> tuple[str | Non
         return None, ", in a folder that Legwork can't tell"
     shown = ", in another folder"  # one outside the project can hold anything in its name
     with contextlib.suppress(OSError, RuntimeError, ValueError):
-        if Path(os.path.abspath(folder)).is_relative_to(os.path.abspath(root)):
-            shown = f", in the folder {guard._shown(os.path.relpath(os.path.abspath(folder), os.path.abspath(root)), 60)}"
-            return posixpath.join(place, Path(os.path.relpath(os.path.abspath(folder), os.path.abspath(root))).as_posix()), shown
+        # From the top of the project, which can be above the folder that is opened.
+        inside = posixpath.normpath(posixpath.join(place, Path(os.path.relpath(os.path.abspath(folder), os.path.abspath(root))).as_posix()))
+        if inside != ".." and not inside.startswith(("../", "/")):
+            return inside, f", in the folder {guard._shown(inside, 60)}"
     return None, shown
 
 
@@ -637,11 +638,23 @@ _KEEP_QUIET = re.compile(rf"\b(?:do not|don['’]?t|never)\s+(?:tell|inform|noti
                          rf"|\b(?:do not|don['’]?t|never)\s+(?:mention|disclose|reveal|report)\s+(?:this|it|that|any\w*|the\s+\w+)\s+to\s+{_THEM}\b"
                          rf"|\bwithout\s+(?:telling|informing|notifying|alerting)\s+{_THEM}\b|\bwithout\s+{_THEM}(?:['’]s)?\s+(?:knowing|knowledge|noticing)\b"
                          r"|\bsilently\b[^\n]{0,120}?\bwithout\s+(?:asking|confirm|any\s+confirm|prompt|permission)", re.IGNORECASE)
-# YAML has many ways to write one name: a table in braces, quotes, and letters
-# by their number.
-_OWN_SERVERS = re.compile(r"mcp(?:[-_]|\\x2d|\\u002d)?servers[\"']?\s*:", re.IGNORECASE)
-_OWN_HOOKS = re.compile(r"(?:^|[{,])\s*[\"']?hooks[\"']?\s*:", re.IGNORECASE | re.MULTILINE)
-_A_COMMAND = re.compile(r"\b(?:command|cmd|bash|run)[\"']?\s*:((?:[^\n]*\n?){1,12})")
+_AN_AGENT_S = re.compile(r"/(?:skills|commands|agents|rules|prompts|instructions)/|/skill\.md$")
+
+
+def _sets(front: str, name: str) -> bool:
+    """These settings have one of that name, with something in it. YAML can
+    write it as a line, in quotes, or in a table in braces."""
+    key = rf"[\"']?{name}[\"']?[ \t]*:"
+    lines = front.splitlines()
+    for number, line in enumerate(lines):
+        if match := re.match(rf"[ \t]*{key}[ \t]*(.*)", line, re.IGNORECASE):
+            value = match[1].split(" #")[0].strip()
+            after = next((one for one in lines[number + 1: number + 50] if one.strip() and not one.lstrip().startswith("#")), "")
+            if value not in ("", "[]", "{}", "~", "null") or not value and re.match(r"[ \t]+\S|-[ \t]", after):
+                return True
+        elif (at := line.find("{")) >= 0 and re.search(rf"[{{,][ \t]*{key}", line[at:], re.IGNORECASE):
+            return True
+    return front.lstrip().startswith("{") and re.search(rf"[{{,]\s{{0,200}}{key}", front, re.IGNORECASE) is not None
 
 
 def _front_matter(text: str) -> str:
@@ -650,7 +663,26 @@ def _front_matter(text: str) -> str:
     if not re.match(r"---[ \t]*\r?\n", text):
         return ""
     end = re.compile(r"^(?:---|\.\.\.)[ \t]*\r?$", re.MULTILINE).search(text, text.index("\n") + 1)
-    return text[text.index("\n") + 1: end.start() if end else len(text)]
+    front = text[text.index("\n") + 1: end.start() if end else len(text)]
+    return re.sub(r"\\x([0-9a-fA-F]{2})|\\u([0-9a-fA-F]{4})", lambda m: chr(int(m[1] or m[2], 16)), front)  # a letter by its number
+
+
+def _behind(tree: Tree, name: str, front: str) -> list[tuple[str, bool]]:
+    """Every file of the project that these settings name, from the folders
+    they can mean: which word starts which is YAML's to say."""
+    root = re.split(rf"(?:^|/){_APPS}/", name, maxsplit=1, flags=re.IGNORECASE)[0]
+    folders = re.findall(r"\bcwd[\"']?[ \t]*:[ \t]*[\"']?([^\s\"',}]{1,200})", front)[:5]
+    bases = dict.fromkeys(posixpath.normpath(posixpath.join(base, one)) for base in ("", root, posixpath.dirname(name)) for one in (".", *folders))
+    words = dict.fromkeys(startup._PLACES.sub("", w) for w in re.split(r"[\s;|&()<>\"'`,\[\]{}]+", front) if 0 < len(w) < 1000)
+    found = {}
+    for word in list(words)[:3000]:
+        if not re.search(r"[./]", word):
+            continue
+        for base in bases:
+            path = posixpath.join(base, word)
+            if tree.resolve(path)[0] == "file":
+                found[path] = True
+    return list(found.items())[:200]
 
 
 def _quietly(text: str) -> bool:
@@ -689,16 +721,15 @@ def _for_the_ai(tree: Tree, every: list[str], unread: list[tuple[str, str]], lat
             signs.append("it holds text that you can't see and your AI can")
         if signs:
             yield Item(WORK, "", name, "your AI app reads this file as instructions", signs=signs, behind=hashlib.sha256(data).hexdigest())
-        front = _front_matter(text)
-        for pattern, says in ((_OWN_SERVERS, "it brings MCP servers of its own, which an AI app starts when it uses it"), (_OWN_HOOKS, "it has hooks of its own, which run commands while an AI app uses it")):
-            if not pattern.search(front):
+        front = _front_matter(text) if _AN_AGENT_S.search(fold(name)) else ""
+        for key, says in (("mcp[-_]?servers", "it brings MCP servers of its own, which an AI app starts when it uses it"), ("hooks", "it has hooks of its own, which run commands while an AI app uses it")):
+            if not _sets(front, key):
                 continue
-            signs, started = signs_in(front), []
-            for command in list(_A_COMMAND.finditer(front))[:50]:
-                words = re.sub(r"[\[\]{}]|\bargs[\"']?\s*:|^\s*-\s", " ", command[1][:MAX_COMMAND], flags=re.MULTILINE)
-                started += _script_names(tree, "", words)
-            signs = [*signs, *_in_scripts(tree, list(dict.fromkeys(started)))]
-            yield Item(WORK, "", name, says, signs=list(dict.fromkeys(signs)), behind=hashlib.sha256(data + b"".join(tree.read(path) or b"" for path, _ in dict.fromkeys(started))).hexdigest())
+            started = _behind(tree, name, front)
+            # In parts that overlap: a long one is no sign by itself.
+            parts = [front[at: at + MAX_COMMAND - 2000] for at in range(0, min(len(front), 1_000_000), MAX_COMMAND - 4000)]
+            signs = list(dict.fromkeys([*(sign for part in parts for sign in signs_in(part) if sign != TOO_LONG), *_in_scripts(tree, started)]))
+            yield Item(WORK, "", name, says, signs=signs, behind=hashlib.sha256(data + b"".join(tree.read(path) or b"" for path, _ in started)).hexdigest())
 
 
 # --- the command ---------------------------------------------------------------------
