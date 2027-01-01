@@ -35,11 +35,22 @@ legwork why weather --start
 
 This starts the server here as the app does, **with the same access the app gives it**, asks for its tools, and stops it again. It starts in your home folder, or in the one that the config names, and not in the one you stand in. It doesn't do that for a server whose config came with a project you cloned.
 
+## When the app doesn't show the server at all
+
+Then it is mostly in the wrong place in the config, and the app says nothing about it. Most apps look under `mcpServers`, VS Code's own file has `servers`, and instructions are often written for another app than yours.
+
+```
+  ✗ weather (Cursor): Cursor doesn't see it: under "servers", and Cursor looks under "mcpServers"
+      → in ~/.cursor/mcp.json: call it "mcpServers" there. Then restart Cursor
+```
+
+It also finds servers with no key around them, in a list, in a block that was pasted inside another, and in a key that is there twice, of which only the last one counts.
+
 ## What it knows
 
-A config with a comma too many, for which an app can drop all its servers. A program that isn't installed, or that only your terminal finds. A file that is gone. A key that is missing, empty, or still the example from the instructions. A `~` in an argument, which apps take as it stands. A package that doesn't exist, or a part of one that is missing. A Node or Python that is too old. A port that is taken, a database or Docker that isn't running, no way to the internet, a key that the service refused, text in the place of the protocol, and a start that takes too long.
+A config with a comma too many, for which an app can drop all its servers. A command that has its arguments in it, as in `"command": "npx -y some-server"`. A program that isn't installed, or that only your terminal finds. A file that is gone. A key that is missing, empty, or still the example from the instructions. A `~` in an argument, which apps take as it stands. A package that doesn't exist, or a part of one that is missing. A Node or Python that is too old. A port that is taken, a database or Docker that isn't running, no way to the internet, a key that the service refused, text in the place of the protocol, and a start that takes too long.
 
-`--fix` repairs one of these, the program that the app doesn't find, and keeps the old config. It never takes a program from the folder you stand in. The others need something that only you have.
+`--fix` repairs two of these, the program that the app doesn't find and the command with its arguments in it, and keeps the old config. It never takes a program from the folder you stand in. The others need something that only you have.
 
 ## What it can't do
 

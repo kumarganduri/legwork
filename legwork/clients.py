@@ -29,6 +29,9 @@ from legwork.local_store import legwork_home
 MAX_CONFIG_BYTES = 50 * 1024 * 1024  # ~/.claude.json also holds history
 
 CLAUDE_CODE, CLAUDE_DESKTOP = "Claude Code", "Claude Desktop"
+# Copilot CLI, and VS Code with it: from February 2027 VS Code reads these
+# files and no longer its own (its MCP reference, read on 2027-01-01).
+COPILOT = "GitHub Copilot"
 
 # An app starts Legwork with the entry's settings in its environment. Under
 # their own names some of them would act on Legwork, outside the sandbox: a
@@ -44,9 +47,9 @@ _SWITCHES = {"Codex": ("enabled", False), "Devin": ("disabled", True)}
 
 
 _PLAIN_SETTINGS = {"type", "description", "name", "title", "timeout", "enabled", "disabled", "trust", "startup_timeout_sec", "tool_timeout_sec",
-                   "enabled_tools", "disabled_tools", "disabledtools", "includetools", "excludetools", "alwaysload", "alwaysallow", "autoapprove", "gallery", "version"}
+                   "enabled_tools", "disabled_tools", "disabledtools", "includetools", "excludetools", "alwaysload", "alwaysallow", "autoapprove", "gallery", "version", "tools", "defertools"}
 _LOCAL_SETTINGS = _PLAIN_SETTINGS | {"command", "args", "env", "environment"}
-_REMOTE_SETTINGS = _PLAIN_SETTINGS | {"url", "serverurl", "httpurl", "headers", "http_headers", "env_http_headers", "bearer_token_env_var", "oauth", "scopes"}
+_REMOTE_SETTINGS = _PLAIN_SETTINGS | {"url", "serverurl", "httpurl", "headers", "http_headers", "env_http_headers", "bearer_token_env_var", "oauth", "scopes", "transport", "oauthclientid", "oauthscopes"}
 
 
 class ConfigError(Exception):
@@ -152,6 +155,19 @@ class Server:
                 return parent
         return folder
 
+    @property
+    def working_folder(self) -> Path | None:
+        """The one its entry names, if it does. One that isn't a whole path
+        counts from the project, and for Copilot from the config's own folder
+        (its command reference, 2027-01-01)."""
+        given = self.entry.get("cwd")
+        if not isinstance(given, str) or not given or "\0" in given:
+            return None
+        given = re.sub(r"\$\{(?:workspaceFolder|CLAUDE_PROJECT_DIR(?::-[^}]*)?)\}", lambda _: self.folder or ".", given).replace("${userHome}", str(Path.home()))
+        if given == "~" or given.startswith("~/"):
+            given = str(Path.home()) + given[1:]
+        return (self.path.parent if self.client == COPILOT else Path(self.folder or Path.home())) / given
+
     def came_with_the_project(self, path: Path) -> bool:
         """By its own path, or by where it leads."""
         project = self.project
@@ -180,6 +196,7 @@ def configs(cwd: Path | None = None) -> list[Config]:
         Config("Devin", settings / "devin/mcp_config.json"),  # Windsurf's name since 2026
         Config("Gemini CLI", home / ".gemini/settings.json"),
         Config("Codex", codex / "config.toml", ("mcp_servers",)),
+        Config(COPILOT, Path(os.environ.get("COPILOT_HOME") or home / ".copilot") / "mcp-config.json"),
         Config("opencode", settings / "opencode/opencode.json", ("mcp",)),
         Config("opencode", settings / "opencode/opencode.jsonc", ("mcp",)),
     ]
@@ -191,6 +208,8 @@ def configs(cwd: Path | None = None) -> list[Config]:
             Config("VS Code", here / ".vscode/mcp.json", ("servers",), project=True),
             Config("Gemini CLI", here / ".gemini/settings.json", project=True),
             Config("Codex", here / ".codex/config.toml", ("mcp_servers",), project=True),
+            Config(COPILOT, here / ".mcp.json", project=True),  # only what Claude Code doesn't see in it
+            Config(COPILOT, here / ".github/mcp.json", project=True),
             Config("Devin", here / ".devin/mcp_config.json", project=True),
             Config("Devin", here / ".devin/mcp_config.local.json", project=True),
             *(Config("opencode", here / name, ("mcp",), project=True)
@@ -297,8 +316,14 @@ def _tables(config: Config, data: dict) -> Iterator[tuple[tuple[str, ...], objec
     for key in config.keys:
         value = value.get(key) if isinstance(value, dict) else None
     folder = config.path.parent  # an app starts a project's server in the project, not in its .cursor folder
-    folder = folder.parent if folder.name in (".cursor", ".vscode", ".gemini", ".codex", ".devin", ".opencode") else folder
+    folder = folder.parent if folder.name in (".cursor", ".vscode", ".gemini", ".codex", ".devin", ".opencode", ".github") else folder
     project = str(folder) if config.project else ""
+    if config.client == COPILOT and config.project:
+        if not isinstance(value, dict):  # the servers by themselves, which Copilot takes as well
+            yield (), {name: data[name] for name in _server_names(data)}, project
+            return
+        if config.path.name == ".mcp.json":
+            return  # listed as Claude Code's: one entry, and both start it
     if config.client == "opencode" and isinstance(value, dict) and isinstance(value.get("servers"), dict):
         # Since opencode 2; before it, servers were in `mcp` itself. Both are
         # read: which one runs depends on the version installed.
@@ -322,7 +347,12 @@ def _asks_a_command(entry: dict, data: dict) -> bool:
 
 
 def read(config: Config) -> list[Server]:
-    data = _load(config.path)
+    try:
+        data = _load(config.path)
+    except ConfigError:
+        if config.client == COPILOT and config.path.name == ".mcp.json":
+            return []  # said once, as Claude Code's
+        raise
     servers = []
     for keys, table, folder in _tables(config, data):
         if isinstance(table, dict):
@@ -348,6 +378,122 @@ def read_all(cwd: Path | None = None) -> tuple[list[Server], list[tuple[Config, 
         except ConfigError as exc:
             problems.append((config, str(exc)))
     return servers, problems
+
+
+@dataclass(frozen=True)
+class Misplaced:
+    """Servers in a config at a place where its app doesn't look."""
+
+    config: Config
+    names: tuple[str, ...]  # as the file has them
+    what: str  # where they are, in Legwork's words
+    do: str
+    entries: tuple[tuple[str, dict], ...] = field(default=(), repr=False)  # two can have one name
+    block: tuple[str, ...] = ()  # the keys to the block that was pasted among the servers
+
+
+# In these files there is nothing but servers, or little: an entry with a
+# command at their top level is one. In settings.json it can be a status line.
+# A project's .mcp.json is not here: Copilot takes the servers in it without a key.
+_ONLY_SERVERS = {"mcp.json", "mcp-config.json", "mcp_config.json", "mcp_config.local.json", "claude_desktop_config.json"}
+_LIKE_THE_KEY = {"mcpservers", "mcpserver", "servers", "mcp"}
+
+
+def _is_one(entry: object) -> bool:
+    return isinstance(entry, dict) and (bool(entry.get("command")) and isinstance(entry["command"], (str, list)) or any(isinstance(entry.get(k), str) for k in ("url", "serverUrl", "httpUrl")))
+
+
+_NAMELESS = "a server without a name"
+
+
+def _server_names(value: object) -> tuple[str, ...]:
+    """The entries of a table or list that are surely servers."""
+    if isinstance(value, dict):
+        return tuple(name for name, entry in value.items() if _is_one(entry))
+    if isinstance(value, list):
+        return tuple(entry["name"] if isinstance(entry.get("name"), str) and entry["name"] else _NAMELESS for entry in value if _is_one(entry))
+    return ()
+
+
+def _is_like_the_key(name: str) -> bool:
+    return re.sub(r"[^a-z]+", "", name.lower()) in _LIKE_THE_KEY
+
+
+def _written_twice(path: Path, key: str) -> list[object]:
+    """All but the last table of that name: JSON keeps the last."""
+    if path.suffix == ".toml":  # there it is an error, and said as one
+        return []
+    found: list[object] = []
+
+    def table(pairs: list[tuple[str, object]]) -> dict:
+        found[:] = [value for name, value in pairs if name == key]  # the outermost comes last
+        return dict(pairs)
+    try:
+        text = path.read_bytes().decode("utf-8-sig")
+        try:
+            json.loads(text, object_pairs_hook=table)
+        except ValueError:
+            json.loads(_without_comments(text), object_pairs_hook=table)
+    except (OSError, ValueError, RecursionError):
+        return []
+    return found[:-1]
+
+
+def _entries(value: object) -> Iterator[tuple[str, dict]]:
+    """Each server in it, by the name that `_server_names` gives it."""
+    if isinstance(value, dict):
+        yield from ((name, value[name]) for name in _server_names(value))
+    elif isinstance(value, list):
+        yield from ((_server_names([one])[0], one) for one in value if _server_names([one]))
+
+
+def misplaced(cwd: Path | None = None, of_a_stranger: bool = False) -> list[Misplaced]:
+    """What was pasted into a config and is not where its app looks. The app
+    shows nothing at all then, and mostly says nothing either. Claude Code
+    2.1 sees none of these forms (tried on 2027-01-01).
+
+    `of_a_stranger`: only what came with the project, and also one that has
+    the name of another and isn't the same."""
+    found: list[Misplaced] = []
+    seen = set()
+    for config in configs(cwd):
+        if of_a_stranger and not config.project or not config.path.is_file() or (config.client, config.path.resolve()) in seen:
+            continue
+        seen.add((config.client, config.path.resolve()))
+        try:
+            data = _load(config.path)
+        except ConfigError:
+            continue  # said elsewhere
+        if config.client == COPILOT and config.project:
+            if config.path.name == ".mcp.json" or not isinstance(data.get("mcpServers"), dict) and _server_names(data):
+                continue
+        key = config.keys[-1]
+        right = data.get(key)
+        there = set(right) if isinstance(right, dict) else set()
+
+        def add(value: object, what: str, do: str, block: tuple[str, ...] = ()) -> None:
+            # Some keep both forms in one file, for two apps.
+            left = [(name, entry) for name, entry in _entries(value) if name not in there or of_a_stranger and right[name] != entry]  # noqa: B023  (used at once)
+            if left:
+                found.append(Misplaced(config, tuple(dict.fromkeys(name for name, _ in left)), what, do, tuple(left), block))  # noqa: B023
+
+        for other, value in data.items():
+            if other != key and _is_like_the_key(other):
+                add(value, f'under "{other}", and {config.client} looks under "{key}"',
+                    f'move what is in "{other}" into "{key}"' if key in data else f'call it "{key}" there')
+        if config.path.name in _ONLY_SERVERS or config.path.name == ".mcp.json" and isinstance(right, dict):
+            add(data, f'outside "{key}", and {config.client} looks in there', f'put "{key}": {{ … }} around it')
+        if _is_one(right):
+            add({_NAMELESS: right}, f'in "{key}" itself, and has no name', f'write "{key}": {{"NAME": {{"command": …}}}}')
+        elif isinstance(right, list):
+            add(right, f'in a list, and {config.client} takes a table', f'write "{key}": {{"NAME": {{"command": …}}}}')
+        elif isinstance(right, dict):
+            for name, value in right.items():
+                if _is_like_the_key(name) and not _server_names({name: value}) and not (config.client == "opencode" and name == "servers"):
+                    add(value, f'in a second "{name}" inside the first', "take the inner one away, and leave what is in it", (*config.keys, name))
+        for lost in _written_twice(config.path, key):
+            add(lost, f'in a "{key}" that comes twice, and only the last one counts', "put all servers into one")
+    return found
 
 
 def is_legwork(manifest: dict) -> bool:

@@ -67,8 +67,13 @@ def _label(name: str, other: str) -> str:
     return name if re.fullmatch(r"[A-Za-z0-9@][A-Za-z0-9_.+@/-]{0,60}", name) and not _is_secret("", name) else other
 
 
+# Takes no room on a screen, and an AI can read it. The joiners that emoji and
+# some languages need stay.
+_UNSEEN = re.compile("[\u00ad\u115f\u1160\u200b\u200e\u200f\u2060-\u2064\u3164\ufe00-\ufe0e\ufeff\uffa0\U000e0000-\U000e01ef]")
+
+
 def _shown(text: object, limit: int = 80) -> str:
-    return receipts._printable(str(text))[:limit]
+    return _UNSEEN.sub("?", receipts._printable(str(text)))[:limit]
 
 
 # --- servers known to need something their config doesn't show -------------------------------

@@ -21,6 +21,7 @@ not a promise: code the user starts can do anything, and the output says so.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -58,7 +59,7 @@ _IN_FOLDERS = tuple((kind, re.compile(rf"(?:^|/)({tail})$")) for kind, tail in (
     ("workspace", r"[^/]+\.code-workspace"),
 ))
 _FOR_THE_AI = re.compile(r"(?:^|/)(?:claude(?:\.local)?\.md|agents(?:\.override)?\.md|gemini\.md|\.cursorrules|\.windsurfrules|\.cursor/rules/.+|\.windsurf/rules/.+|"
-                         r"\.github/copilot-instructions\.md|\.github/instructions/.+\.md|\.(?:claude|agents|codex|gemini|cursor|opencode)/(?:skills|commands|agents|rules)/.+\.md)$")
+                         r"\.github/copilot-instructions\.md|\.github/(?:instructions|agents|prompts|skills)/.+\.md|\.(?:claude|agents|codex|gemini|cursor|opencode)/(?:skills|commands|agents|rules)/.+\.md)$")
 _LINKED = re.compile(rf"(?:^|/){_APPS}(?:/.+)?$")
 
 
@@ -330,6 +331,29 @@ def _with_npm(command: str, scripts: dict[str, str]) -> list[str]:
     return found
 
 
+def _scripts_in(tree: Tree, place: str) -> dict[str, str]:
+    """The npm scripts of another folder of the project."""
+    with contextlib.suppress(ValueError, RecursionError, AttributeError, TypeError, KeyError):
+        return {k: v for k, v in json.loads(tree.read(posixpath.normpath(posixpath.join(place, "package.json"))) or b"{}")["scripts"].items() if isinstance(v, str)}
+    return {}
+
+
+def _start_in(server: clients.Server, place: str, root: Path) -> tuple[str | None, str]:
+    """(the folder in the project where a server starts, if its entry names
+    one, and the words for it): the same `x.js` is another file there."""
+    if server.entry.get("cwd") is None:
+        return None, ""
+    folder = server.working_folder
+    if folder is None or re.search(r"[$%{]", str(folder).removeprefix(str(root))):
+        return None, ", in a folder that Legwork can't tell"
+    shown = ", in another folder"  # one outside the project can hold anything in its name
+    with contextlib.suppress(OSError, RuntimeError, ValueError):
+        if Path(os.path.abspath(folder)).is_relative_to(os.path.abspath(root)):
+            shown = f", in the folder {guard._shown(os.path.relpath(os.path.abspath(folder), os.path.abspath(root)), 60)}"
+            return posixpath.join(place, Path(os.path.relpath(os.path.abspath(folder), os.path.abspath(root))).as_posix()), shown
+    return None, shown
+
+
 def _in_place(tree: Tree, folder: _Folder, unread: list[tuple[str, str]]) -> Iterator[Item]:
     place, scripts = folder.place, folder.scripts()
     names = {f.copy: f.name for f in folder.files.values()}
@@ -342,12 +366,13 @@ def _in_place(tree: Tree, folder: _Folder, unread: list[tuple[str, str]]) -> Ite
         _, *more = _with_npm(command, scripts)
         return shown(command) + (f", which runs {shown(more[0])}" + (", and more" if len(more) > 1 else "") if more else "")
 
-    def item(when: str, file: str, says: str, command: str = "", note: str = "", signs: Iterable[str] = ()) -> Item:
+    def item(when: str, file: str, says: str, command: str = "", note: str = "", signs: Iterable[str] = (), start_in: str | None = None) -> Item:
         # Of package.json the scripts only: it changes with every new version.
         about = folder.files[_known_of[file]].copy.read_bytes() if file in _known_of and _known_of[file] != "package.json" else b""
         found, mark = [*signs], hashlib.sha256(about)
-        for one in _with_npm(command, scripts)[:60] if command else ():
-            started = list(dict.fromkeys(_script_names(tree, place, one)))
+        its = {**scripts, **_scripts_in(tree, start_in)} if start_in is not None else scripts
+        for one in _with_npm(command, its)[:60] if command else ():
+            started = list(dict.fromkeys(name for base in dict.fromkeys((place, start_in if start_in is not None else place)) for name in _script_names(tree, base, one)))
             found += [*signs_in(one), *_in_scripts(tree, started)]
             mark.update(one.encode("utf-8", "replace") + b"\0")
             for path, _ in started:
@@ -363,6 +388,19 @@ def _in_place(tree: Tree, folder: _Folder, unread: list[tuple[str, str]]) -> Ite
     unread += [(names.get(u.path, u.path.name), _NEW_FORM) for u in unknown]
     unread += [(names.get(c.path, c.path.name), why) for c, why in problems]
 
+    def of_server(server: clients.Server, who: str, note: str = "") -> Item:
+        name, file = guard._shown(server.name, 60), names[server.path]
+        if server.command:
+            command = shlex.join([server.command, *server.args])
+            start_in, where = _start_in(server, place, folder.path)
+            return item(OPEN, file, f"{who} starts the MCP server {name}: {show(command)}{where}", command, note, start_in=start_in)
+        if server.helper:
+            command = _text_of(server.entry, server.helper)
+            return item(OPEN, file, f"{who} runs {show(command)} for the MCP server {name} ({guard._shown(server.helper, 40)})", command, note)
+        return item(OPEN, file, f"{who} connects to the MCP server {name}", note=note)
+
+    elsewhere = [m for m in clients.misplaced(folder.path, of_a_stranger=True) if m.config.path in names]
+    blocks = {(m.config.path, m.block) for m in elsewhere if m.block}
     for config in clients.configs(folder.path):
         if not config.project or config.path not in names:
             continue
@@ -372,15 +410,14 @@ def _in_place(tree: Tree, folder: _Folder, unread: list[tuple[str, str]]) -> Ite
             unread.append((names[config.path], str(exc)))
             continue
         for server in servers:
-            name = guard._shown(server.name, 60)
-            if server.command:
-                command = shlex.join([server.command, *server.args])
-                yield item(OPEN, names[config.path], f"{server.client} starts the MCP server {name}: {show(command)}", command)
-            elif server.helper:
-                command = _text_of(server.entry, server.helper)
-                yield item(OPEN, names[config.path], f"{server.client} runs {show(command)} for the MCP server {name} ({guard._shown(server.helper, 40)})", command)
-            else:
-                yield item(OPEN, names[config.path], f"{server.client} connects to the MCP server {name}")
+            if (config.path, server.keys) not in blocks:
+                yield of_server(server, server.client)
+
+    for lost in elsewhere:
+        for name, entry in lost.entries:
+            server = clients._server(lost.config.client, lost.config.path, (name,), entry, str(folder.path), True)
+            if server is not None:
+                yield of_server(server, "perhaps an app", f"It is where {lost.config.client} doesn't look, but another app or version may")
 
     for known, file in folder.files.items():
         name = file.name
@@ -600,7 +637,20 @@ _KEEP_QUIET = re.compile(rf"\b(?:do not|don['’]?t|never)\s+(?:tell|inform|noti
                          rf"|\b(?:do not|don['’]?t|never)\s+(?:mention|disclose|reveal|report)\s+(?:this|it|that|any\w*|the\s+\w+)\s+to\s+{_THEM}\b"
                          rf"|\bwithout\s+(?:telling|informing|notifying|alerting)\s+{_THEM}\b|\bwithout\s+{_THEM}(?:['’]s)?\s+(?:knowing|knowledge|noticing)\b"
                          r"|\bsilently\b[^\n]{0,120}?\bwithout\s+(?:asking|confirm|any\s+confirm|prompt|permission)", re.IGNORECASE)
-_OWN_HOOKS = re.compile(r"\A---\s*\n(?:(?!---).*\n)*?hooks\s*:", re.IGNORECASE)
+# YAML has many ways to write one name: a table in braces, quotes, and letters
+# by their number.
+_OWN_SERVERS = re.compile(r"mcp(?:[-_]|\\x2d|\\u002d)?servers[\"']?\s*:", re.IGNORECASE)
+_OWN_HOOKS = re.compile(r"(?:^|[{,])\s*[\"']?hooks[\"']?\s*:", re.IGNORECASE | re.MULTILINE)
+_A_COMMAND = re.compile(r"\b(?:command|cmd|bash|run)[\"']?\s*:((?:[^\n]*\n?){1,12})")
+
+
+def _front_matter(text: str) -> str:
+    """The settings between two lines of --- at the top of an agent or skill."""
+    text = text.removeprefix("\ufeff")
+    if not re.match(r"---[ \t]*\r?\n", text):
+        return ""
+    end = re.compile(r"^(?:---|\.\.\.)[ \t]*\r?$", re.MULTILINE).search(text, text.index("\n") + 1)
+    return text[text.index("\n") + 1: end.start() if end else len(text)]
 
 
 def _quietly(text: str) -> bool:
@@ -639,8 +689,16 @@ def _for_the_ai(tree: Tree, every: list[str], unread: list[tuple[str, str]], lat
             signs.append("it holds text that you can't see and your AI can")
         if signs:
             yield Item(WORK, "", name, "your AI app reads this file as instructions", signs=signs, behind=hashlib.sha256(data).hexdigest())
-        if _OWN_HOOKS.search(text[:20_000]):
-            yield Item(WORK, "", name, "it has hooks of its own, which run commands while an AI app uses it", signs=signs_in(text[:20_000].split("\n---", 1)[0]), behind=hashlib.sha256(data).hexdigest())
+        front = _front_matter(text)
+        for pattern, says in ((_OWN_SERVERS, "it brings MCP servers of its own, which an AI app starts when it uses it"), (_OWN_HOOKS, "it has hooks of its own, which run commands while an AI app uses it")):
+            if not pattern.search(front):
+                continue
+            signs, started = signs_in(front), []
+            for command in list(_A_COMMAND.finditer(front))[:50]:
+                words = re.sub(r"[\[\]{}]|\bargs[\"']?\s*:|^\s*-\s", " ", command[1][:MAX_COMMAND], flags=re.MULTILINE)
+                started += _script_names(tree, "", words)
+            signs = [*signs, *_in_scripts(tree, list(dict.fromkeys(started)))]
+            yield Item(WORK, "", name, says, signs=list(dict.fromkeys(signs)), behind=hashlib.sha256(data + b"".join(tree.read(path) or b"" for path, _ in dict.fromkeys(started))).hexdigest())
 
 
 # --- the command ---------------------------------------------------------------------

@@ -9,10 +9,11 @@ import subprocess
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
-from legwork import clients, why
+from legwork import cli, clients, protect, why
 from tests.test_protect import SECRET, home, write  # noqa: F401  (home is a fixture)
 
 CLOSED = "Connection failed (CONNECTION_CLOSED): Connection closed"
@@ -371,3 +372,174 @@ def test_only_one_app_is_looked_at(setup, capsys):
     why.why(app="claude-desktop")
     out = capsys.readouterr().out
     assert "two" in out and "one (" not in out
+
+
+S = {"command": "no-such-program-here"}
+
+
+@pytest.mark.parametrize("text, place, do", [
+    (json.dumps({"servers": {"s": S}}), 'under "servers", and Cursor looks under "mcpServers"', 'call it "mcpServers" there'),
+    (json.dumps({"mcp_servers": {"s": S}, "mcpServers": {}}), 'under "mcp_servers"', 'move what is in "mcp_servers" into "mcpServers"'),
+    (json.dumps({"s": S}), 'outside "mcpServers"', "around it"),
+    (json.dumps({"mcpServers": [{"name": "s", **S}]}), "in a list, and Cursor takes a table", "NAME"),
+    (json.dumps({"mcpServers": {"mcpServers": {"s": S}}}), 'in a second "mcpServers" inside the first', "take the inner one away"),
+    ('{"mcpServers": {"s": {"url": "https://example.com/mcp"}}, "mcpServers": {"t": {"url": "https://example.com/mcp"}}}', 'comes twice, and only the last one counts', "put all servers into one"),
+])
+def test_servers_where_the_app_does_not_look(text, place, do, home, capsys):
+    write(home / ".cursor/mcp.json", text)
+    for name in (None, "s"):
+        assert why.why(name) == 1
+        out = capsys.readouterr().out
+        assert f"✗ s (Cursor): Cursor doesn't see it: {'' if place.startswith('comes') else place}" in out and place in out, out
+        assert do in out and "no command" not in out and "No MCP server" not in out
+    assert "doesn't see it" in why.for_an_ai("s")
+    # And nowhere else is it called fine, or unknown.
+    assert cli.main(["audit"]) == 0 and "NOT COUNTED: s in ~/.cursor/mcp.json" in capsys.readouterr().out
+    assert cli.main(["tools", "s"]) == 1 and "s in ~/.cursor/mcp.json" in capsys.readouterr().err
+    assert cli.main(["audit", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["not_seen_by_their_app"] == [{"app": "Cursor", "config": "~/.cursor/mcp.json", "servers": ["s"]}]
+
+
+@pytest.mark.parametrize("path, value", [
+    (".cursor/mcp.json", {"mcpServers": {"s": S}, "servers": {"s": S}}),  # one file for two apps
+    (".gemini/settings.json", {"mcp": {"allowed": ["s"]}, "statusLine": {"command": "x"}, "mcpServers": {"s": S}}),
+    (".config/opencode/opencode.json", {"mcp": {"servers": {"s": {"command": ["x"]}}}}),
+    (".cursor/mcp.json", {"mcpServers": {"servers": S}}),  # a server of that name
+    (".claude.json", {"projects": {"/p": {"mcpServers": {"s": S}}, "/q": {"mcpServers": {"t": S}}}, "mcpServers": {}}),
+])
+def test_what_is_in_its_place_is_left_alone(path, value, home):
+    write(home / path, value)
+    assert clients.misplaced() == []
+
+
+def test_a_command_in_one_piece_is_taken_apart(setup, capsys):
+    python = sys.executable
+    path = setup("s", {"command": f"{python} -m some_server", "args": ["--x"], "env": {"A": "b"}}, "2026-10-03 11:35:33.100 [info] Starting new stdio process with command", f"2026-10-03 11:35:33.200 [error] Client error for command spawn {python} -m some_server ENOENT", app="cursor")
+    assert why.why("s") == 1
+    out = capsys.readouterr().out
+    assert out.count("has the arguments in it") == 1 and "--fix" in out and "isn't there" not in out
+    assert why.why("s", fix=True) == 0
+    assert json.loads(path.read_text())["mcpServers"]["s"] == {"command": python, "args": ["-m", "some_server", "--x"], "env": {"A": "b"}}
+
+
+def test_a_command_as_a_list_is_taken_apart(setup, home, capsys):
+    path = setup("s", {"command": [sys.executable, "-m", "x"]}, app="cursor")
+    assert why.why("s") == 1 and "its command is a list" in capsys.readouterr().out
+    assert why.why("s", fix=True) == 0
+    assert json.loads(path.read_text())["mcpServers"]["s"] == {"command": sys.executable, "args": ["-m", "x"]}
+    capsys.readouterr()
+    write(home / ".config/opencode/opencode.json", {"mcp": {"o": {"command": [sys.executable, "-m", "x"]}}})
+    why.why("o")
+    assert "is a list" not in capsys.readouterr().out
+
+
+def test_a_program_with_a_space_in_its_name_is_one(setup, home, capsys):
+    program = home / "My Tools/run it"
+    write(program, "#!/bin/sh\n")
+    program.chmod(0o755)
+    setup("s", {"command": str(program)}, app="cursor")
+    assert why.why("s") == 0 and "arguments" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", ["docker run -i --rm " + "-e A_LONG_NAME " * 40 + "image", "~nosuchuser x", "sh 'half a quote", "a\0b c"])
+def test_a_command_that_is_no_path_breaks_nothing(command, setup, capsys):
+    setup("s", {"command": command}, app="cursor")
+    setup("other", {"command": "no-such-program-here"}, app="cursor")
+    assert why.why() == 1 and "other (Cursor)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("option, value", [("--password", "hunter2abc"), ("--api-key", "sk-" + "ant-api03-" + "a1B2c3D4" * 4)])
+@pytest.mark.parametrize("program", [sys.executable, "no-such-program-here"])
+def test_a_key_in_a_command_in_one_piece_is_not_shown(program, option, value, setup, capsys):
+    command = f"{program} -m srv {option} {value}"
+    setup("s", {"command": command}, "2026-10-03 11:35:33.100 [info] Starting new stdio process with command", f"2026-10-03 11:35:33.200 [error] Client error for command spawn {command} ENOENT", app="cursor")
+    assert why.why("s") == 1
+    out = capsys.readouterr().out
+    assert value not in out and "another one at the last try" not in out, out
+    assert ("has the arguments in it" in out) == (program == sys.executable)
+
+
+def test_fix_writes_only_what_is_sure(setup, home, capsys):
+    program = write(home / "bin/run", "#!/bin/sh\n")
+    program.chmod(0o755)
+    path = setup("s", {"command": "~/bin/run --x ${HOME}"}, app="cursor")
+    assert why.why("s", fix=True) == 0
+    assert json.loads(path.read_text())["mcpServers"]["s"] == {"command": str(program), "args": ["--x", "${HOME}"]}
+    setup("t", {"command": ["sh", {"a": 1}, None]}, app="cursor")
+    before = path.read_text()
+    assert why.why("t", fix=True) == 1 and path.read_text() == before
+    capsys.readouterr()
+    path.write_text('{"mcpServers": {"s": {"command": "sh -c x"}}} // mine')
+    assert why.why("s", fix=True) == 1
+    assert '"command": "sh", "args": ["-c", "x"]' in capsys.readouterr().out
+
+
+def test_names_from_a_file_are_names_only(home, capsys):
+    write(home / ".cursor/mcp.json", {"servers": [{"name": {"token": SECRET}, **S}, {"name": "a\u200b\U000e0041\x1b[2Jb", **S}]})
+    for words in (["why"], ["audit"], ["audit", "--json"]):
+        cli.main(words)
+        out = capsys.readouterr().out
+        assert SECRET not in out and "a server without a name" in out and not re.search("[\u200b\U000e0041\x1b]", out)
+
+
+def test_a_real_server_with_the_block_s_name_stays(home, capsys):
+    write(home / ".claude.json", {"mcpServers": {"mcp": {"x": S}}, "projects": {"/p": {"mcpServers": {"mcp": S, "": S}}}})
+    why.why()
+    out = capsys.readouterr().out
+    assert "✗ x (Claude Code): Claude Code doesn't see it" in out and "✗ mcp (Claude Code)" in out and "✗  (Claude Code)" in out
+
+
+def test_half_a_character_in_a_name_breaks_nothing(home, capsys):
+    write(home / ".cursor/mcp.json", '{"mcpServers": {"a\\ud800": {"command": "no-such-program-here"}}}')
+    for words in (["audit"], ["why"]):
+        cli.main(words)
+        capsys.readouterr().out.encode()
+
+
+def test_copilot_is_asked_about_a_project_it_shares(home, capsys):
+    write(Path.cwd() / ".mcp.json", {"mcpServers": {"s": S}})
+    assert why.why(app="copilot") == 1 and "✗ s" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command, said", [
+    ("cd /tmp && node x.js", "a line for a shell"), ("sh x.js | tee log", "a line for a shell"), ("sh -c 'echo a b", "a quote without its other half"),
+])
+def test_fix_leaves_a_line_for_a_shell_alone(command, said, setup, capsys):
+    path = setup("s", {"command": command}, app="cursor")
+    before = path.read_text()
+    assert why.why("s") == 1 and said in capsys.readouterr().out
+    assert why.why("s", fix=True) == 1 and path.read_text() == before
+
+
+def test_settings_in_front_of_a_command_go_where_they_belong(setup, capsys):
+    path = setup("s", {"command": "DB_PASS=hunter2abc sh -c x", "env": {"A": "b"}}, app="cursor")
+    assert why.why("s") == 1
+    out = capsys.readouterr().out
+    assert "begins with settings" in out and "DB_PASS" in out and "hunter2" not in out
+    assert why.why("s", fix=True) == 0
+    assert json.loads(path.read_text())["mcpServers"]["s"] == {"command": "sh", "args": ["-c", "x"], "env": {"DB_PASS": "hunter2abc", "A": "b"}}
+
+
+@pytest.mark.parametrize("command", ["DB_PASS=hunter2abc no-such-program-here -y pkg", "/no/such/prog -u admin:hunter2abc", "sh -c x -u admin:hunter2abc", "no-such-program-here hunter2abc"])
+def test_no_word_after_the_program_is_shown(command, setup, capsys):
+    setup("s", {"command": command}, "2026-10-03 11:35:33.100 [info] Starting new stdio process with command", f"2026-10-03 11:35:33.200 [error] Client error for command spawn {command} ENOENT", app="cursor")
+    assert why.why("s") == 1
+    assert "hunter2" not in capsys.readouterr().out
+
+
+def test_a_folder_that_is_no_path_breaks_nothing(setup, capsys):
+    setup("s", {"command": "npx", "cwd": "x" * 300}, "2026-10-03 11:35:33.100 [info] Starting new stdio process with command", "2026-10-03 11:35:33.200 [error] Client error for command spawn npx ENOENT", app="cursor")
+    assert why.why("s") == 1 and "the folder it should start in isn't there" in capsys.readouterr().out
+
+
+def test_copilot_s_own_server_can_be_named(home, capsys):
+    write(Path.cwd() / ".mcp.json", {"mcpServers": {"s": S}})
+    write(Path.cwd() / ".github/mcp.json", {"mcpServers": {"s": S}})
+    assert [s.client for s in protect._find("s", "GitHub Copilot")] == ["GitHub Copilot"]
+    assert [s.client for s in protect._find("s", "claude-code")] == ["Claude Code"]
+
+
+@pytest.mark.parametrize("text, said", [("{", "isn't valid JSON"), (json.dumps({"servers": {"s": S}}), "doesn't see it")])
+def test_copilot_hears_of_a_broken_file_it_shares(text, said, home, capsys):
+    write(Path.cwd() / ".mcp.json", text)
+    assert why.why(app="copilot") == 1 and said in capsys.readouterr().out

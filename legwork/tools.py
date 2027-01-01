@@ -81,8 +81,8 @@ def overview(days: int = DAYS) -> int:
     for config, reason in problems:
         protect._err(f"{config.client}'s servers were NOT read: {reason}")
     if not servers:
-        print("No MCP server is set up in your AI apps.")
-        return 0
+        print("No MCP server is set up in your AI apps." if not problems else "No other MCP server is set up in your AI apps.")
+        return 1 if problems else 0
     found, records = uses(days)
     if not records:
         print("Only Claude Code writes down which tools were used, and it has no record here. One server's tools and what they cost: " + f"{protect._legwork()} tools NAME")

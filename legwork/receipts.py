@@ -176,7 +176,7 @@ def _analysed_line(receipt: Receipt) -> str:
     return f"Analysed {' and '.join(parts) if parts else 'no files'}."
 
 
-_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f  ‪-‮⁦-⁩]")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f  ‪-‮⁦-⁩\ud800-\udfff]")
 
 
 def _printable(text: str) -> str:

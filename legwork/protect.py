@@ -198,10 +198,7 @@ def _look_at(server: clients.Server) -> Finding:
 
 
 def _cwd(server: clients.Server) -> Path:
-    given = server.entry.get("cwd")
-    if isinstance(given, str) and Path(given).is_absolute():
-        return Path(given)
-    return Path(server.folder) if server.folder else Path.cwd()
+    return server.working_folder or (Path(server.folder) if server.folder else Path.cwd())
 
 
 # --- audit -----------------------------------------------------------------------------------
@@ -377,9 +374,11 @@ def audit(as_json: bool = False, share: bool = False) -> int:
     if as_json:
         print(json.dumps({"schema": 1, "servers": [f.to_dict() for f in found], "startup": [
             {"app": r.client, "config": _tilde(r.path), "project": _tilde(r.folder) or None, "when": _shown(r.when, 60), "runs": r.shown, "off": r.off} for r in runs],
-            "startup_not_known": [{"app": u.client, "config": _tilde(u.path)} for u in unknown], "not_read": unread}, indent=2))
+            "startup_not_known": [{"app": u.client, "config": _tilde(u.path)} for u in unknown], "not_read": unread,
+            "not_seen_by_their_app": [{"app": m.config.client, "config": _tilde(m.config.path), "servers": [_shown(n, 60) for n in m.names]} for m in clients.misplaced()]}, indent=2))
         return 1 if problems and not found else 0
-    if not found and not unread and not runs and not unknown:
+    lost = _not_seen()
+    if not found and not unread and not runs and not unknown and not lost:
         print("No MCP servers found in " + ", ".join(dict.fromkeys(c.client for c in clients.configs())) + ".")
         print("Legwork can also find tools for your AI on GitHub and run them in a sandbox: https://github.com/kumarganduri/legwork")
         return 0
@@ -402,6 +401,8 @@ def audit(as_json: bool = False, share: bool = False) -> int:
     _print_startup(runs, unknown)
     for item in unread:
         print(f"\n{item['app']}  ({item['config']})\n  ! NOT CHECKED: {item['reason']}. Its servers are not counted below.")
+    for line in lost:
+        print(f"\n  ! NOT COUNTED: {line}")
     with_keys = sum(1 for f in found if f.keys)
     if found:
         print(f"\n{len(exposed)} of {_count(len(found), 'server')} can read your files, your keys and your browser data, and use the internet.")
@@ -441,22 +442,39 @@ def _is_app(app: str | None, client: str) -> bool:
     return bool(wanted) and wanted in name
 
 
+def _in_app(app: str | None, one: clients.Server | clients.Config) -> bool:
+    """A project's .mcp.json is listed as Claude Code's, and Copilot starts what is in it as well."""
+    return _is_app(app, one.client) or one.path.name == ".mcp.json" and _is_app(app, clients.COPILOT)
+
+
+def _of_app(app: str | None, servers: list[clients.Server]) -> list[clients.Server]:
+    """Those of this app's own, and only if there are none, those it shares."""
+    return [s for s in servers if _is_app(app, s.client)] or [s for s in servers if _in_app(app, s)]
+
+
 def _unknown_app(app: str | None, servers: list[clients.Server], problems: list) -> bool:
     """No config of an app of that name was found: a slip, and never "all is well"."""
     known = list(dict.fromkeys([*(s.client for s in servers), *(config.client for config, _ in problems)]))
-    if any(_is_app(app, client) for client in known) or app is None:
+    if app is None or any(_in_app(app, one) for one in [*servers, *(config for config, _ in problems)]):
         return False
     _err(f"no MCP server is set up in an app named {_shown(app)}." + (f" There are some in {', '.join(known)}." if known else ""))
     return True
 
 
+def _not_seen() -> list[str]:
+    """One line for each config with servers where its app doesn't look."""
+    return [f"{_shown(', '.join(m.names), 200)} in {_tilde(m.config.path)}: {_shown(m.what, 200)}. {m.config.client} doesn't see {'it' if len(m.names) == 1 else 'them'}. What to do: {_legwork()} why" for m in clients.misplaced()]
+
+
 def _find(name: str, app: str | None) -> list[clients.Server]:
     servers, problems = clients.read_all()
     named = [s for s in servers if s.name == name]
-    matches = [s for s in named if _is_app(app, s.client)]
+    matches = _of_app(app, named)
     if not matches:
         elsewhere = f" It is in {', '.join(dict.fromkeys(s.client for s in named))}." if named else f" `{_legwork()} audit` lists them."
         _err(f"no MCP server named {_shown(name)}{f' in {_shown(app)}' if app is not None else ''}.{elsewhere}")
+        for line in _not_seen():
+            _err(f"not looked at: {line}")
         for config, reason in problems:
             _err(f"{config.client}'s config was not read: {reason} ({_tilde(config.path)})")
     elif len(matches) > 1:
@@ -564,7 +582,9 @@ def protect_all(app: str | None, choices: Choices, self_command: list[str]) -> i
         return 1
     for config, reason in problems:
         _err(f"{config.client}'s servers were NOT checked: {reason} ({_tilde(config.path)})")
-    found = [f for f in map(look_at, servers) if f.access == FULL_ACCESS and _is_app(app, f.server.client)]
+    for line in _not_seen():
+        _err(f"not looked at: {line}")
+    found = [f for f in map(look_at, servers) if f.access == FULL_ACCESS and _in_app(app, f.server)]
     todo = [f for f in found if not f.unsure]
     for f in found:
         if f.unsure:
