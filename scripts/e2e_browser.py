@@ -120,12 +120,13 @@ def run(base: Path, address: str) -> None:
     _, tried = use(entry, [("browser_navigate", {"url": address}), ("browser_run_code_unsafe", {"code": READS % json.dumps(str(base / "site" / "private.txt"))})])
     check("READ: my own words" in text(tried), "and can, in a folder that you grant", tried)
 
-    # A sign-in that the user gives it, as Playwright saves one.
+    # A sign-in that the user gives it, as Playwright saves one. Under the same
+    # name, so that nothing is downloaded again.
     state = base / "login.json"
     state.write_text(json.dumps({"cookies": [{"name": "who", "value": "made-up", "domain": "127.0.0.1", "path": "/", "expires": -1, "httpOnly": False, "secure": False, "sameSite": "Lax"}], "origins": []}))
-    config.write_text(json.dumps({"mcpServers": {"e2e-signed-in": {"command": "npx", "args": ["-y", PACKAGE, "--storage-state", str(state)]}}}))
-    legwork("protect", "e2e-signed-in", "--allow-net", "--allow-read", str(state), "--apply")
-    entry = json.loads(config.read_text())["mcpServers"]["e2e-signed-in"]
+    config.write_text(json.dumps({"mcpServers": {"e2e-browser": {"command": "npx", "args": ["-y", PACKAGE, "--storage-state", str(state)]}}}))
+    legwork("protect", "e2e-browser", "--allow-net", "--allow-read", str(state), "--apply")
+    entry = json.loads(config.read_text())["mcpServers"]["e2e-browser"]
     _, cookie = use(entry, [("browser_navigate", {"url": address}), ("browser_evaluate", {"function": "() => document.cookie"})])
     check("who=made-up" in text(cookie), "a sign-in that you give it is there", cookie)
     config.write_text(json.dumps(undone))
