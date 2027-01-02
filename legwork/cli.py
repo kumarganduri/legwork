@@ -527,7 +527,8 @@ def _first_words() -> str:
     """For who types the name alone: what to try first, all of it harmless."""
     me = local_store.command_name()
     lines = [("audit", "what your MCP servers can reach on this computer"), ("why", "why one of them doesn't start"), ("tools", "which of their tools you use, and what the others cost"),
-             ("back", "which AI waits for you, and what was done meanwhile"), ("protect NAME", "try one in a sandbox; your config changes only with --apply")]
+             ("back", "which AI waits for you, and what was done meanwhile"), ("protect NAME", "try one in a sandbox; your config changes only with --apply"),
+             ("check FOLDER", "what someone else's project would start here; or owner/repo")]
     return ("Legwork looks after the tools of your AI. To try first; none of these changes your settings:\n\n"
             + "\n".join(f"  {me + ' ' + name:{len(me) + 15}} {what}" for name, what in lines)
             + f"\n\nAll commands: {me} --help")

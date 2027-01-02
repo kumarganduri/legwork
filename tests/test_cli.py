@@ -355,12 +355,6 @@ def test_scan_as_text_names_the_file_and_pattern(capsys):
     assert "not blocked: 1 weaker pattern noted" in out and "setup.py:1: literal-exec-eval" in out
 
 
-def test_the_name_alone_says_what_to_try_first(capsys):
-    assert cli.main([]) == 0
-    said = capsys.readouterr().out
-    assert all(f" {name} " in said for name in ("audit", "why", "tools", "back")) and "--help" in said
-
-
 def test_the_whole_list_has_every_command_once_in_a_group(monkeypatch, capsys):
     monkeypatch.setenv("COLUMNS", "80")
     with pytest.raises(SystemExit) as stop:
@@ -399,3 +393,11 @@ def test_a_command_to_type_is_named_as_this_user_starts_legwork():
                   if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in prose and re.search(rf"(?<![\w./-])legwork (?:{verbs})\b(?!: |\")", node.value)
                   and not re.fullmatch(r"legwork \w+", node.value)]
     assert found == []
+
+
+def test_the_name_alone_says_what_to_try_first(capsys, monkeypatch):
+    monkeypatch.setattr(cli, "_in_uvx_env", lambda: True)
+    assert cli.main([]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    shown = [line.split()[2] for line in lines if line.startswith("  uvx legwork-mcp ")]
+    assert any("--help" in line for line in lines) and shown == ["audit", "why", "tools", "back", "protect", "check"] and max(map(len, lines)) <= 96
