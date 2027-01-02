@@ -637,6 +637,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
         keep = inside is not None and not server.shared
         known = _run_flags(server)[2] if keep else ""
         plan = guard.understand(filled[0], filled[1:], _cwd(server), known if os.access(known, os.X_OK) else "", guard.its_path(server))
+        guard.fits_browser(plan, server.settings.items())
         using = guard.locate(server, filled[0], plan)
         plan = guard.understand(filled[0], filled[1:], _cwd(server), using, guard.its_path(server))
         run_name = guard.shell_name(server)
@@ -706,11 +707,13 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     env = {**_plain_env(), "PATH": _SHORT_PATH, **{clients.PASS_PREFIX + name: value for name, value in server.settings.items()}}
     if fresh:
         env[TRY_BUILD_ENV] = state["build"]
-    trial = guard.try_out([*command, *filled], env, **({"use": browsers.TRIAL} if launch.browser else {}))
+    trial = guard.try_out([*command, *filled], env, **({"use": browsers.TRIAL[plan.package]} if launch.browser else {}))
     command = [*command[:-1], *_kept_only(server, keep), "--", *words]
     if trial.error or not trial.tools:
         print(f"  ✗ it does not work in the sandbox: {guard.registry_store.clip(guard.what_went_wrong(guard.hide_values(server, plan, trial.error)), 500) or 'it lists no tools'}")
-        if guard.writes_its_own_code(trial.error, folder):
+        if launch.browser and browsers.MISSING.search(trial.error):
+            print(f"    {browsers.INSTALL_MISSING}")
+        elif not launch.browser and guard.writes_its_own_code(trial.error, folder):
             print("    It changes files of its own package when it starts, for example to download a part of itself. Legwork keeps a server's code as it was "
                   "scanned, so this one can't run here.")
             guard.drop(folder, state)
@@ -900,6 +903,7 @@ def run(name: str | None, using: str, read: list[str], write: list[str], network
             raise GuardError("name the server's command after --, for example: " + command_name() + " run -- npx -y some-mcp-server")
         grants = guard.check(read, write, network, env, starting=True)
         plan = guard.understand(command[0], command[1:], using=using)
+        guard.fits_browser(plan, [(n, guard.given(n) or "") for n in grants.env])
         run_name = guard.shell_name(clients.Server("", Path(), (name or plan.package or Path(command[0]).name,), "", (), {}, {}, False, {}))
         sandbox_runner._check_backend_available()
         trying = os.environ.pop(TRY_BUILD_ENV, "")

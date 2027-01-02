@@ -116,10 +116,10 @@ It works with servers started by `npx`, `uvx`, `uv run`, `node`, `python` or a
 program of their own. Servers in Docker and on the internet are left alone, and
 so are ones that use your own browser or control your whole computer.
 
-**Playwright** works too, with a browser of its own: no window, and none of your
-cookies, sign-ins or files. A web page can try to talk your AI into something, and
-one of Playwright's tools runs any code the AI writes. In the sandbox that code
-can't read your computer. [More](docs/browser.md)
+**Playwright and Chrome DevTools** work too, with a browser of their own: no window,
+and none of your cookies, sign-ins or files. A web page can try to talk your AI into
+something, and one of Playwright's tools runs any code the AI writes. In the sandbox
+that code can't read your computer. [More](docs/browser.md)
 
 ## Keep the key: `protect --chips`
 

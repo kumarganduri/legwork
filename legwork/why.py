@@ -32,8 +32,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from legwork import clients, protect
-from legwork.guard import _shown
+from legwork import browsers, clients, guard, protect
+from legwork.guard import GuardError, _shown
 
 # --- what the apps wrote down ---------------------------------------------------------
 
@@ -570,6 +570,16 @@ def _filled_in(value: str) -> tuple[str, str]:
     return re.sub(r"\$\{(?:env:)?([A-Za-z_]\w*)(?::-([^}]*))?\}", put, value), missing
 
 
+def _browser_to_try(server: clients.Server) -> tuple[str, dict] | None:
+    """What to call as well, for a server that Legwork gave a browser: it lists
+    its tools without one."""
+    inside = protect.original(server)
+    with contextlib.suppress(GuardError):
+        if inside and guard.has_browser(plan := guard.understand(inside[0], inside[1:], protect._cwd(server))):
+            return browsers.TRIAL[plan.package]
+    return None
+
+
 def start(server: clients.Server, attempt: Attempt | None, seconds: float = 45) -> tuple[bool, str, Cause | None]:
     """(whether it works, what to say of it, the cause)."""
     config = protect._tilde(server.path)
@@ -614,13 +624,14 @@ def start(server: clients.Server, attempt: Attempt | None, seconds: float = 45) 
     threads = [threading.Thread(target=read, args=one, daemon=True) for one in ((running.stdout, lines.put), (running.stderr, lambda line: errors.append(line[:2000]) if line and len(errors) < 2000 else None))]
     [one.start() for one in threads]
     noise: list[str] = []
-    tools, ended = None, False
+    tools, ended, listed_tools = None, False, 0
+    use = _browser_to_try(server)
 
     def send(**message: object) -> None:
         with contextlib.suppress(OSError):
             running.stdin.write(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
             running.stdin.flush()
-    refused = None
+    refused = unusable = None
     try:
         send(id=1, method="initialize", params={"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "legwork", "version": "0"}})
         while time.monotonic() - began < seconds and tools is None:
@@ -647,7 +658,17 @@ def start(server: clients.Server, attempt: Attempt | None, seconds: float = 45) 
                 send(id=2, method="tools/list", params={})
             elif said.get("id") == 2:
                 listed = (said.get("result") or {}).get("tools") if isinstance(said.get("result"), dict) else None
-                tools = len(listed) if isinstance(listed, list) else 0
+                listed_tools = len(listed) if isinstance(listed, list) else 0
+                if use is None:
+                    tools = listed_tools
+                else:
+                    send(id=3, method="tools/call", params={"name": use[0], "arguments": use[1]})
+            elif said.get("id") == 3:
+                result = said.get("result")
+                if "error" in said or not isinstance(result, dict) or result.get("isError"):
+                    unusable = json.dumps(said.get("error") or result)[:2000]
+                    break
+                tools = listed_tools
         took = time.monotonic() - began
         if tools is None and ended:
             threads[1].join(2)
@@ -662,6 +683,8 @@ def start(server: clients.Server, attempt: Attempt | None, seconds: float = 45) 
                 running.wait(timeout=3)
     if refused is not None:
         return False, "", from_words(server, refused) or Cause("it refused the first question of the protocol", "look for a newer version of it", refused)
+    if unusable is not None:
+        return False, "", Cause("it starts, and its browser can't open a page", f"see what it may reach, and try it again: {protect._command('protect', server.name)}", unusable)
     if endless.is_set() and tools is None:
         return False, "", Cause("it writes without end, and not in the protocol", "its command may start another program than the server: look at its README", noise[0] if noise else "")
     if tools is not None:

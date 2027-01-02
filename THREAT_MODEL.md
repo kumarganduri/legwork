@@ -163,17 +163,22 @@ sandbox as a tool Legwork built, with these differences:
 - **A project's entry is called safe only when Legwork knows every setting in
   it.** One it doesn't know, or a container the project starts, is counted as
   full access or marked for you to look at.
-- **Microsoft's Playwright server gets a browser of its own** (Chromium without
-  a window, downloaded in the sandbox by Playwright's own installer, over
-  HTTPS and not pinned by a hash). Server and browser are in one sandbox. The
+- **Microsoft's Playwright server and Google's Chrome DevTools server get a
+  browser of their own** (Chrome without a window, downloaded in the sandbox by
+  Playwright's installer, over HTTPS and not pinned by a hash;
+  Legwork's scan reads code, and not this compiled program). The installer runs
+  after the scan and can't change what was scanned. Server and browser are in one sandbox. The
   browser's own can't start inside it and is off, so a page that breaks out of
   the browser has what the server has: its folder, your grants and, with
   `--allow-net`, the internet and services on this machine. On macOS one more
   thing is opened for it: registering and finding the name
   `org.chromium.Chromium.MachPortRendezvousServer.<number>`, by which
   Chromium's processes find each other. Another Chromium of yours, started
-  outside, uses such a name too, with its own process number. Chrome, Edge and
-  other apps have names of their own, which stay shut. The clipboard, the
+  outside, uses such a name too, with its own process number. A hostile server
+  could take such names, and then a plain Chromium, such as one that your own
+  Playwright tests start, can't start while the server runs (tried on
+  2027-01-02). It gets nothing from it by this. Chrome, Edge and other apps have
+  names of their own, which stay shut. The clipboard, the
   keychain and the window system stay shut too.
 - **`legwork audit` reports what a config says.** It lists Claude Desktop's
   extensions but can't protect them, it can't see plugins and connectors, and

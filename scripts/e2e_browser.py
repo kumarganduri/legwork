@@ -1,9 +1,9 @@
-"""End to end: Microsoft's Playwright server and a browser of its own, in the sandbox.
+"""End to end: Microsoft's and Google's browser servers, each with a browser of its own, in the sandbox.
 
     uv run python scripts/e2e_browser.py
 
-The real server from npm, the browser that Playwright downloads for it (about
-90 MB), and the config that `legwork protect --apply` writes, started the way
+The real servers from npm, the browser that Playwright downloads for each (110
+to 140 MB), and the config that `legwork protect --apply` writes, started the way
 an AI app starts it. The pages are served on this computer, so nothing but
 the install needs the internet. Works in a temporary project folder and a
 temporary LEGWORK_HOME.
@@ -27,7 +27,7 @@ from e2e_protect import LEGWORK, check  # noqa: E402
 
 from legwork.mcp_stdio import StdioMCPClient  # noqa: E402
 
-PACKAGE = "@playwright/mcp@0.0.88"
+PACKAGE, GOOGLE = "@playwright/mcp@0.0.88", "chrome-devtools-mcp@1.17.0"
 PAGE = "<title>Ostermoor</title><h1>The whale sings</h1><a href='two.html'>next page</a>"
 # What a page could talk an AI into: the tool runs code, and the code gets out
 # of the tool's own limits to the whole of Node.
@@ -114,6 +114,21 @@ def run(base: Path, address: str) -> None:
     print("undo")
     legwork("unprotect", "e2e-browser", "--apply")
     check(json.loads(config.read_text())["mcpServers"]["e2e-browser"] == {"command": "npx", "args": ["-y", PACKAGE]}, "the entry is as it was")
+
+    print("google's")
+    config.write_text(json.dumps({"mcpServers": {"e2e-google": {"command": "npx", "args": ["-y", GOOGLE, "--no-usage-statistics", "--no-performance-crux", "--isolated"]}}}))
+    said = legwork("protect", "e2e-google", "--allow-net", "--apply")
+    check("its browser opens a page" in said, "it was tried with a page", said)
+    entry = json.loads(config.read_text())["mcpServers"]["e2e-google"]
+    opened, seen, picture, trace, refused, files = use(entry, [
+        ("new_page", {"url": address}), ("take_snapshot", {"pageId": 2}), ("take_screenshot", {"pageId": 2}),
+        ("performance_start_trace", {"pageId": 2, "reload": True, "autoStop": True}), ("navigate_page", {"pageId": 2, "type": "url", "url": private.as_uri()}), ("take_snapshot", {"pageId": 2}),
+    ])
+    check("Ostermoor" in text(opened), "a page opens", opened)
+    check("The whale sings" in text(seen), "its text reaches the AI", seen)
+    check(any(c.get("type") == "image" for c in picture["content"]), "a picture of it is made", str(picture)[:500])
+    check("trace has been stopped" in text(trace) and not trace.get("isError"), "how fast the page is can be recorded", trace)
+    check("my own words" not in text(files) and "ERR_" in text(refused) + text(files), "its browser can't open a file of yours", (refused, files))
 
 
 if __name__ == "__main__":

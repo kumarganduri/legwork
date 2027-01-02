@@ -1114,4 +1114,9 @@ def exec_serve(
         seccomp_fd=seccomp_fd, read_only=allow_read, die_with_parent=False,
     )
     os.chdir(workdir)
-    os.execve(shutil.which(argv[0]), argv, _build_env(workdir, extra_env))
+    env = _build_env(workdir, extra_env)
+    if browser:
+        # Chromium on a Mac takes its folder for temporary files from here, and
+        # not from TMPDIR. Without it a recording of how fast a page is failed.
+        env["MAC_CHROMIUM_TMPDIR"] = env["TMPDIR"]
+    os.execve(shutil.which(argv[0]), argv, env)

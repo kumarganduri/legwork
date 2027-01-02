@@ -83,17 +83,17 @@ def _shown(text: object, limit: int = 80) -> str:
 # can't tell. A short list on purpose: packages many people use, by their
 # exact names, PyPI's with dashes (registry.normal_name).
 
-_BROWSERS = frozenset({"chrome-devtools-mcp", "@modelcontextprotocol/server-puppeteer", "browser-use"})
+_BROWSERS = frozenset({"@modelcontextprotocol/server-puppeteer", "browser-use"})
 _WHOLE_COMPUTER = frozenset({"@wonderwhy-er/desktop-commander"})
 # The internet, or a program listening on this computer.
 _NEEDS_NETWORK = frozenset({
     "mcp-server-fetch", "duckduckgo-mcp-server", "awslabs-aws-documentation-mcp-server", "@upstash/context7-mcp", "@sentry/mcp-server",
     "@azure/mcp", "@azure-devops/mcp", "awslabs-aws-api-mcp-server", "mcp-server-kubernetes", "mcp-for-blender", "next-devtools-mcp", "@browsermcp/mcp",
-    "firebase-tools", browsers.PLAYWRIGHT,
+    "firebase-tools", *browsers.WITH_THEIR_OWN,
 })
 _LOGIN = "it uses a login kept in {}, which no sandboxed server can read; its calls will fail unless the entry itself holds a key or token"
 _NOTES = {
-    browsers.PLAYWRIGHT: browsers.ABOUT,
+    **browsers.ABOUT,
     "@azure/mcp": _LOGIN.format("~/.azure"), "@azure-devops/mcp": _LOGIN.format("your home folder"),
     "awslabs-aws-api-mcp-server": _LOGIN.format("~/.aws"), "mcp-server-kubernetes": _LOGIN.format("~/.kube"),
     "@sentry/mcp-server": _LOGIN.format("your home folder"),
@@ -361,12 +361,28 @@ def fits(plan: Plan, settings: Iterable[tuple[str, str]] = ()) -> Plan:
     said here than found out later: its tools list fine and then fail."""
     names = {registry.normal_name(plan.kind, package_name(plan.kind, p)) for p in plan.packages}
     if names & _BROWSERS:
-        raise GuardError(f"it opens your own web browser, which doesn't work inside Legwork's sandbox. Playwright's server ({browsers.PLAYWRIGHT}) does, with a browser of its own")
-    if plan.package == browsers.PLAYWRIGHT and (reason := browsers.why_not(plan.args, settings)):
-        raise GuardError(reason)
+        raise GuardError(f"it opens your own web browser, which doesn't work inside Legwork's sandbox. Playwright's server ({browsers.PLAYWRIGHT}) and Google's ({browsers.DEVTOOLS}) do, with a browser of their own")
+    fits_browser(plan, settings)
     if names & _WHOLE_COMPUTER:
         raise GuardError("it is made to control your whole computer, which is what a sandbox stops")
     return plan
+
+
+def has_browser(plan: Plan) -> bool:
+    """It is one of the two servers that get a browser of their own, and alone:
+    beside another package, that one could be what is started, and could bring
+    a downloader of its own."""
+    return plan.kind == NPM and len(plan.packages) == 1 and plan.package in browsers.WITH_THEIR_OWN
+
+
+def fits_browser(plan: Plan, settings: Iterable[tuple[str, str]] = ()) -> None:
+    """Asked each time such a server starts, too: its entry can be changed
+    after it was protected, or can have come with a project."""
+    if has_browser(plan):
+        if reason := browsers.why_not(plan.package, plan.args, settings):
+            raise GuardError(reason)
+    elif plan.kind == NPM and any(package_name(NPM, p) in browsers.WITH_THEIR_OWN for p in plan.packages):
+        raise GuardError(browsers.TOGETHER)
 
 
 def its_path(server: clients.Server) -> str | None:
@@ -789,7 +805,7 @@ def _install(plan: Plan, folder: Path, scripts: bool, progress: Callable[[str], 
         if plan.kind == NPM:
             runtime = _node(plan.using)
             (build / "package.json").write_text('{"name": "legwork-protected", "private": true}\n')
-            hosts = _run_install(["npm", "install", "--ignore-scripts", "--save-exact", *NPM_FLAGS, "--", *plan.packages],
+            hosts = _run_install(["npm", "install", "--ignore-scripts", "--save-exact", *NPM_FLAGS, "--", *plan.packages, *(browsers.MORE_PACKAGES.get(plan.package, ()) if has_browser(plan) else ())],
                                  build, cache, runtime.path, runtime.read_only)
             code = build / "node_modules"
         else:
@@ -806,9 +822,16 @@ def _install(plan: Plan, folder: Path, scripts: bool, progress: Callable[[str], 
         if scripts and plan.kind == NPM:
             progress("running its install scripts in the sandbox")
             hosts += _run_install(["npm", "rebuild", *NPM_FLAGS], build, cache, runtime.path, runtime.read_only)
-        if plan.package == browsers.PLAYWRIGHT and plan.kind == NPM and (fetch := browsers.install_command(build, runtime.program)):
+        if has_browser(plan):
+            fetch = browsers.install_command(plan.package, build, runtime.program)
+            if fetch is None:
+                raise GuardError(browsers.TOO_OLD)
+            # Into a folder beside the package, which it can only read: what
+            # runs later is what was scanned.
+            command, into, settings = fetch
+            into.mkdir()
             progress(browsers.DOWNLOADS)
-            hosts += _run_install(fetch[0], build, cache, runtime.path, runtime.read_only, fetch[1])
+            hosts += _run_install(command, into, cache, runtime.path, (code, *runtime.read_only), settings)
         state = {"schema": 1, "kind": plan.kind, "packages": list(plan.packages), "build": build.name, "version": _version(plan, build),
                  "installed": installed_packages(build), "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                  "scan": summary, "hosts": sorted(set(hosts)), "scripts": scripts}
@@ -835,12 +858,13 @@ def _start(plan: Plan, build: Path) -> Launch:
     if plan.kind == NPM:
         runtime = _node(plan.using)
         launch = Launch([*_npm_start(plan, build, runtime.program), *plan.args], runtime.path, (build, *runtime.read_only))
-        if plan.package != browsers.PLAYWRIGHT:
+        if not has_browser(plan):
             return launch
         browser = browsers.program(build)
         if browser is None:
             raise GuardError(f"its browser isn't there; run `{command_name()} protect` with --update")
-        return launch._replace(settings=browsers.settings(browser), browser=True)
+        return launch._replace(command=[*launch.command[:len(launch.command) - len(plan.args)], *browsers.arguments(plan.package, plan.args, browser)],
+                               settings=browsers.settings(plan.package, browser), browser=True)
     programs = build / ".venv" / "bin"
     if not (programs / "python").exists():
         raise GuardError(f"the Python it was installed with is gone; run `{command_name()} protect` with --update")
@@ -1067,11 +1091,35 @@ def given(name: str) -> str | None:
     return os.environ.get(clients.PASS_PREFIX + name, os.environ.get(name))
 
 
+def _only_for_now(work: Path) -> Path:
+    """A home folder for this one start, for a server with a browser: it
+    writes down what pages say, and a page that talks an AI into something
+    should not find there what the ones before it said. Those of starts that
+    have ended are removed. The sandbox opens the folder itself and not the one
+    around it, so nothing in it has a hand in what is removed here."""
+    for old in work.glob("run-*"):
+        number = old.name.removeprefix("run-")
+        if old.is_symlink() or not number.isdigit():
+            continue
+        try:
+            os.kill(int(number), 0)
+        except ProcessLookupError:
+            shutil.rmtree(old, ignore_errors=True)
+        except (OSError, OverflowError):
+            pass  # another user's program has that number now
+    now = work / f"run-{os.getpid()}"  # the server keeps this number: it takes this process's place
+    shutil.rmtree(now, ignore_errors=True)
+    now.mkdir()
+    return now
+
+
 def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = None, package: str = "", chipped: Iterable[str] = (), strict: bool = False) -> int:
     """Become the server, in the sandbox. Does not return, but for a server
     whose keys are chips: Legwork stays beside that one until it ends."""
     sandbox_runner._check_backend_available()
     work.mkdir(parents=True, exist_ok=True)
+    if launch.browser:
+        work = _only_for_now(work)
     env = {name: str(Path(value).expanduser()) if value.startswith("~/") else value
            for name in grants.env if (value := given(name)) is not None}
     env.update(launch.settings)
