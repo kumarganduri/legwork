@@ -130,6 +130,26 @@ def _marked(mark: str, name: str = "curl") -> str:
     return json.dumps({"eventMessage": f"Sandbox: {name}(999999) deny(1) network-outbound remote:*:443\n{mark}"})
 
 
+def test_a_line_from_before_it_was_watched_doesn_t_hide_the_later_ones():
+    """A server that was refused something while it started was taken for
+    another app's, and what it tried in the next minute was left out."""
+    watcher = denials.Watcher()  # not started: the lines are handed in
+    server = subprocess.Popen(["/bin/sleep", "30"])
+    try:
+        def line(what):
+            watcher._handle(json.dumps({"eventMessage": f"Sandbox: python3({server.pid}) deny(1) {what}"}))
+
+        since = time.monotonic()
+        line("file-write-create /private/tmp/x")
+        watcher.watch(server.pid)
+        line("network-outbound remote:*:443")
+        assert watcher.collect(server.pid, since) == [("a network connection (port 443)", 1)]
+    finally:
+        watcher.close()
+        server.kill()
+        server.wait()
+
+
 def test_a_marked_line_needs_no_process_to_be_found():
     """No process has this number: only the mark says whose line it is."""
     watcher, ours, other = denials.Watcher(), denials.new_mark(), denials.new_mark()

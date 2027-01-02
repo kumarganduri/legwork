@@ -245,6 +245,10 @@ class Watcher(_Events):
     def watch(self, pid: int) -> None:
         """A call to the tool whose process is `pid` is starting."""
         with self._lock:
+            if pid not in self._roots:
+                # It may have been refused something while it started, and been
+                # taken for another app's: its lines would be left out for a minute.
+                self._foreign.clear()
             self._roots.add(pid)
             self._busy[pid] += 1
             start = not self._sampling and not self._closed and _children(os.getpid()) is not None

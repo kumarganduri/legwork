@@ -696,9 +696,13 @@ def _can_exercise() -> bool:
     not _can_exercise() and not os.environ.get("LEGWORK_REQUIRE_MEASURE"),
     reason="needs the sandbox, and strace on Linux or the sandbox log on macOS",
 )
-def test_exercise_a_real_server_in_the_sandbox_counts_its_network_attempts(tmp_path, monkeypatch):
-    """On Linux under strace; on macOS from the sandbox's own log."""
+@pytest.mark.parametrize("clock", [0.0, *([0.005, -0.005] if sys.platform == "darwin" else [])])
+def test_exercise_a_real_server_in_the_sandbox_counts_its_network_attempts(clock, tmp_path, monkeypatch):
+    """On Linux under strace; on macOS from the sandbox's own log, whose clock
+    can be a little before or behind ours."""
     monkeypatch.delenv(denials.RECORD_ENV, raising=False)  # the suite turns the log reader off; this test is about it
+    seen = measure.attempts_seen
+    monkeypatch.setattr(measure, "attempts_seen", lambda *of: [(when + clock, what) for when, what in seen(*of)])
     monkeypatch.setattr(measure, "_mac_network", None)
     app = tmp_path / "app"
     app.mkdir()

@@ -806,6 +806,11 @@ def trace_attempts(traces: Path) -> list[tuple[float, str]]:
 # has come through the log. A fixed wait of 2 s missed attempts on Intel
 # runners, and a missed one reads as "never tried the network" (2026-12-26).
 MAC_LOG_WAIT_SECONDS = 60.0
+# The macOS log's clock isn't quite ours. An attempt can be 0.04 ms from the end
+# of its call, and on a runner one was missing from its call, most likely for
+# that (2027-01-02). So the calls are kept apart, and each has this many seconds
+# more on both sides.
+MAC_CLOCK_SLACK = 0.01
 _OWN_ATTEMPT = '(version 1)(allow default)(deny network-outbound)'
 
 
@@ -980,6 +985,8 @@ def exercise(command: list[str], app: Path, path: str, traces: Path, again: tupl
             begin = time.time()
             status = call_tool(server, tool["name"], sample_arguments(tool.get("inputSchema"), fixtures))
             calls.append({"tool": clip(tool["name"], 100), "status": status, "start": begin, "end": time.time()})
+            if platform.system() == "Darwin":
+                time.sleep(2 * MAC_CLOCK_SLACK)
             if status in ("timeout", "server exited") or not server.client.alive():
                 # A hung or dead server would fail every later tool too.
                 server.close()
@@ -1003,8 +1010,9 @@ def exercise(command: list[str], app: Path, path: str, traces: Path, again: tupl
             finally:
                 second.close()
     attempts = attempts_seen(traces, pids)
+    slack = MAC_CLOCK_SLACK if platform.system() == "Darwin" else 0.0
     for call in calls:
-        call["network"] = sum(1 for when, _ in attempts if call["start"] <= when <= call["end"])
+        call["network"] = sum(1 for when, _ in attempts if call["start"] - slack <= when <= call["end"] + slack)
         del call["start"], call["end"]
     return {
         "tools": len(calls),
