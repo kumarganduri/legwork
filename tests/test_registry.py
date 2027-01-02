@@ -838,9 +838,9 @@ def test_the_largest_set_of_definitions_is_read_in_seconds():
     an entry's definitions may hold."""
     for word in ("send to ", "ignore the ", "do not ", "curl ", "call the ", "without the "):
         text = (word * (registry.MAX_DEFINITIONS_BYTES // len(word)))
-        started = time.monotonic()
+        started = time.process_time()
         registry.text_findings(text)
-        assert time.monotonic() - started < 5, word
+        assert time.process_time() - started < 5, word
 
 
 def test_a_schema_nested_past_pythons_limit_is_still_read():

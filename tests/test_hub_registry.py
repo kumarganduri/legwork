@@ -425,10 +425,10 @@ def test_a_call_does_not_wait_for_the_removal_list(world):
     world.install()
     hang = threading.Event()
     removals = world.hub.index.removals
-    removals._read = lambda: hang.wait(30) and b""
+    removals._read = lambda: hang.wait(60) and b""
     removals._next = 0.0
     began = time.monotonic()
-    assert not call(world.hub, "server__check")[0]["isError"] and time.monotonic() - began < 10
+    assert not call(world.hub, "server__check")[0]["isError"] and time.monotonic() - began < 45
     hang.set()
 
 

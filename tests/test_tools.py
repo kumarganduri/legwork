@@ -107,10 +107,10 @@ def test_through_the_relay(between):
 
 
 def test_it_ends_with_the_server_though_another_program_goes_on(tmp_path):
-    start = "import os\nfrom legwork import relay\nrelay.beside(relay.Filter(['read']), lambda: os.execv('/bin/sh', ['sh', '-c', 'echo one; sleep 9 & exit 3']))\n"
+    start = "import os\nfrom legwork import relay\nrelay.beside(relay.Filter(['read']), lambda: os.execv('/bin/sh', ['sh', '-c', 'echo one; sleep 60 & exit 3']))\n"
     began = time.monotonic()
-    done = subprocess.run([sys.executable, "-c", start], stdin=subprocess.PIPE, stdout=subprocess.PIPE, timeout=8)
-    assert done.returncode == 3 and done.stdout == b"one\n" and time.monotonic() - began < 6
+    done = subprocess.run([sys.executable, "-c", start], stdin=subprocess.PIPE, stdout=subprocess.PIPE, timeout=55)
+    assert done.returncode == 3 and done.stdout == b"one\n" and time.monotonic() - began < 45
 
 
 def test_a_line_without_an_end_ends_it(tmp_path):

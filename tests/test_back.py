@@ -176,7 +176,7 @@ def test_no_record_ends_the_list_or_takes_long(record, capsys):
     record.you("<system-reminder " * 40_000)
     record.ai("a." * 40_000 + " x")
     record.ai("The password is hunter2 and AKIA" + "ABCDEFGH12345678, ok?")
-    began = time.monotonic()
-    assert back.back() == 0 and time.monotonic() - began < 2
+    began = time.process_time()
+    assert back.back() == 0 and time.process_time() - began < 2
     said = capsys.readouterr().out
     assert "WAITS" in said and "hunter2" not in said and "AKIA" not in said

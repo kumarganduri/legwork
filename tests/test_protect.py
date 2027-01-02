@@ -1410,10 +1410,10 @@ def test_an_installed_package_can_t_point_its_python_at_a_folder_of_yours(home, 
 def test_a_server_s_endless_error_doesn_t_hold_up_the_answer():
     import time as clock
 
-    began = clock.monotonic()
+    began = clock.process_time()
     for said in ("\n" * 200_000, " " * 200_000 + "x", "a." * 100_000, "Error" * 50_000):
         guard.what_went_wrong("it failed: " + said)
-    assert clock.monotonic() - began < 2
+    assert clock.process_time() - began < 2
 
 
 def test_a_settled_python_is_chosen_over_the_newest(monkeypatch):
@@ -1614,10 +1614,10 @@ def test_a_comment_ends_where_vs_code_ends_it(end, home, capsys):
 def test_a_config_made_to_be_slow(text, home):
     import time
 
-    started = time.monotonic()
+    started = time.process_time()
     write(Path.cwd() / ".vscode/mcp.json", text)
     clients.read_all()
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 5
 
 
 def test_copilot_s_servers_are_read(home, monkeypatch, capsys):

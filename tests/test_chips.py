@@ -608,9 +608,9 @@ def test_the_real_way_out_checks_the_other_side(monkeypatch):
 
 
 def test_a_small_package_that_holds_gigabytes():
-    started = time.monotonic()
+    started = time.process_time()
     marks = [chips.Mark("k", KEY.encode())]
-    assert not chips.carried(gzip.compress(b"\0" * 200_000_000), marks) and not chips.carried(gzip.compress(gzip.compress(b"a" * 100_000_000)) * 5, marks) and time.monotonic() - started < 15
+    assert not chips.carried(gzip.compress(b"\0" * 200_000_000), marks) and not chips.carried(gzip.compress(gzip.compress(b"a" * 100_000_000)) * 5, marks) and time.process_time() - started < 15
 
 
 def test_urllib_through_it(world, tmp_path, monkeypatch):

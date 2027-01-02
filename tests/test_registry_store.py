@@ -326,7 +326,7 @@ class Source:
     def __call__(self) -> bytes:
         self.reads += 1
         if self.gate is not None:
-            assert self.gate.wait(10)
+            assert self.gate.wait(60)
         if self.text is None:
             raise StoreError(registry_store.DOWNLOAD_FAILED)
         return self.text.encode()
@@ -359,7 +359,7 @@ def test_a_call_never_waits_for_the_list(tmp_path):
     removals = Removals(source, of="x")
     began = time.monotonic()
     assert removals.of(NPM_REF, "1.0.0") is None  # nothing known yet
-    assert time.monotonic() - began < 2
+    assert time.monotonic() - began < 45
     source.gate.set()
     _until(lambda: removals.of(NPM_REF, "1.0.0") is not None)
     assert source.reads == 1

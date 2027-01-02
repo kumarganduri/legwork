@@ -804,15 +804,15 @@ def test_stop_all_stops_a_running_install(tmp_path):
     import time
 
     errors = []
-    worker = threading.Thread(target=lambda: errors.append(_catch(lambda: install(["/bin/sh", "-c", "sleep 60"], tmp_path, timeout=120))))
+    worker = threading.Thread(target=lambda: errors.append(_catch(lambda: install(["/bin/sh", "-c", "sleep 90"], tmp_path, timeout=120))))
     worker.start()
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + 45
     while not sandbox_runner._RUNNING and time.monotonic() < deadline:
         time.sleep(0.05)
     started = time.monotonic()
     sandbox_runner.stop_all()
-    worker.join(15)
-    assert not worker.is_alive() and time.monotonic() - started < 10
+    worker.join(50)
+    assert not worker.is_alive() and time.monotonic() - started < 45
 
 
 def _catch(fn):

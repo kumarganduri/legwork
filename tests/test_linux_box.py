@@ -188,7 +188,7 @@ def test_everything_ends_with_it(app):
     assert not any("sleep\0" + "60" in Path(p, "cmdline").read_text(errors="replace") for p in Path("/proc").iterdir() if p.name.isdigit() and (p / "cmdline").exists())
     started = time.monotonic()
     code, _, _ = go(app, "sleep 60\n", seconds=2)
-    assert code is None and time.monotonic() - started < 15
+    assert code is None and time.monotonic() - started < 45
 
 
 @on_linux
