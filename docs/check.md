@@ -39,7 +39,7 @@ Someone sent you a zip file? Unpack it, and check the folder before you open it 
 |---|---|
 | You open it | VS Code and Cursor tasks that start with the folder, hooks that run when Claude Code, Cursor, Gemini CLI, Codex or Copilot starts, opencode plugins, MCP servers in the project (also those that only Copilot starts, or that are written where an app may not look), dev container commands that run on your own computer, `.envrc`, settings that answer an app's safety question for you, and in a folder the settings and hooks of its own `.git` |
 | You install it | `preinstall`, `install`, `postinstall`, `prepare` and the like in `package.json`, `binding.gyp`, `.pnpmfile.cjs`, `setup.py` |
-| An AI app works in it | The other hooks, permission settings, and instruction files such as `CLAUDE.md` and `AGENTS.md` with text you can't see or orders to act behind your back |
+| An AI app works in it | The other hooks, permission settings, the hooks and MCP servers that an agent or a skill brings in its own file, and instruction files such as `CLAUDE.md` and `AGENTS.md` with text you can't see or orders to act behind your back |
 
 It also reads the project's own scripts that these start.
 
