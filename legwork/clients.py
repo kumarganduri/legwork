@@ -29,6 +29,9 @@ from legwork.local_store import legwork_home
 MAX_CONFIG_BYTES = 50 * 1024 * 1024  # ~/.claude.json also holds history
 
 CLAUDE_CODE, CLAUDE_DESKTOP = "Claude Code", "Claude Desktop"
+# Copilot CLI, and VS Code with it: from February 2027 VS Code reads these
+# files and no longer its own (its MCP reference, read on 2027-01-01).
+COPILOT = "GitHub Copilot"
 
 # An app starts Legwork with the entry's settings in its environment. Under
 # their own names some of them would act on Legwork, outside the sandbox: a
@@ -44,9 +47,9 @@ _SWITCHES = {"Codex": ("enabled", False), "Devin": ("disabled", True)}
 
 
 _PLAIN_SETTINGS = {"type", "description", "name", "title", "timeout", "enabled", "disabled", "trust", "startup_timeout_sec", "tool_timeout_sec",
-                   "enabled_tools", "disabled_tools", "disabledtools", "includetools", "excludetools", "alwaysload", "alwaysallow", "autoapprove", "gallery", "version"}
+                   "enabled_tools", "disabled_tools", "disabledtools", "includetools", "excludetools", "alwaysload", "alwaysallow", "autoapprove", "gallery", "version", "tools", "defertools"}
 _LOCAL_SETTINGS = _PLAIN_SETTINGS | {"command", "args", "env", "environment"}
-_REMOTE_SETTINGS = _PLAIN_SETTINGS | {"url", "serverurl", "httpurl", "headers", "http_headers", "env_http_headers", "bearer_token_env_var", "oauth", "scopes"}
+_REMOTE_SETTINGS = _PLAIN_SETTINGS | {"url", "serverurl", "httpurl", "headers", "http_headers", "env_http_headers", "bearer_token_env_var", "oauth", "scopes", "transport", "oauthclientid", "oauthscopes"}
 
 
 class ConfigError(Exception):
@@ -180,6 +183,7 @@ def configs(cwd: Path | None = None) -> list[Config]:
         Config("Devin", settings / "devin/mcp_config.json"),  # Windsurf's name since 2026
         Config("Gemini CLI", home / ".gemini/settings.json"),
         Config("Codex", codex / "config.toml", ("mcp_servers",)),
+        Config(COPILOT, Path(os.environ.get("COPILOT_HOME") or home / ".copilot") / "mcp-config.json"),
         Config("opencode", settings / "opencode/opencode.json", ("mcp",)),
         Config("opencode", settings / "opencode/opencode.jsonc", ("mcp",)),
     ]
@@ -191,6 +195,8 @@ def configs(cwd: Path | None = None) -> list[Config]:
             Config("VS Code", here / ".vscode/mcp.json", ("servers",), project=True),
             Config("Gemini CLI", here / ".gemini/settings.json", project=True),
             Config("Codex", here / ".codex/config.toml", ("mcp_servers",), project=True),
+            Config(COPILOT, here / ".mcp.json", project=True),  # only what Claude Code doesn't see in it
+            Config(COPILOT, here / ".github/mcp.json", project=True),
             Config("Devin", here / ".devin/mcp_config.json", project=True),
             Config("Devin", here / ".devin/mcp_config.local.json", project=True),
             *(Config("opencode", here / name, ("mcp",), project=True)
@@ -291,14 +297,24 @@ def _server(client: str, path: Path, keys: tuple[str, ...], entry: object, folde
     )
 
 
+def _is_one(entry: object) -> bool:
+    return isinstance(entry, dict) and (bool(entry.get("command")) and isinstance(entry["command"], (str, list)) or any(isinstance(entry.get(k), str) for k in ("url", "serverUrl", "httpUrl")))
+
+
 def _tables(config: Config, data: dict) -> Iterator[tuple[tuple[str, ...], object, str]]:
     """(keys to a table of servers, the table, the project it is for)."""
     value: object = data
     for key in config.keys:
         value = value.get(key) if isinstance(value, dict) else None
     folder = config.path.parent  # an app starts a project's server in the project, not in its .cursor folder
-    folder = folder.parent if folder.name in (".cursor", ".vscode", ".gemini", ".codex", ".devin", ".opencode") else folder
+    folder = folder.parent if folder.name in (".cursor", ".vscode", ".gemini", ".codex", ".devin", ".opencode", ".github") else folder
     project = str(folder) if config.project else ""
+    if config.client == COPILOT and config.project:
+        if not isinstance(value, dict):  # the servers by themselves, which Copilot takes as well
+            yield (), {name: entry for name, entry in data.items() if _is_one(entry)}, project
+            return
+        if config.path.name == ".mcp.json":
+            return  # listed as Claude Code's: one entry, and both start it
     if config.client == "opencode" and isinstance(value, dict) and isinstance(value.get("servers"), dict):
         # Since opencode 2; before it, servers were in `mcp` itself. Both are
         # read: which one runs depends on the version installed.
@@ -322,7 +338,12 @@ def _asks_a_command(entry: dict, data: dict) -> bool:
 
 
 def read(config: Config) -> list[Server]:
-    data = _load(config.path)
+    try:
+        data = _load(config.path)
+    except ConfigError:
+        if config.client == COPILOT and config.path.name == ".mcp.json":
+            return []  # said once, as Claude Code's
+        raise
     servers = []
     for keys, table, folder in _tables(config, data):
         if isinstance(table, dict):

@@ -1534,3 +1534,56 @@ def test_a_config_made_to_be_slow(text, home):
     write(Path.cwd() / ".vscode/mcp.json", text)
     clients.read_all()
     assert time.monotonic() - started < 5
+
+
+def test_a_slip_in_the_app_s_name_is_not_called_safe(home, capsys):
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg"]}}})
+    for words in (["protect", "--all", "--app", "crusor"],):
+        assert cli.main(words) == 1
+        said = capsys.readouterr()
+        assert "no MCP server is set up in an app named crusor. There are some in Cursor." in said.err and not said.out
+
+
+@pytest.mark.parametrize("app, means", [(None, True), ("Claude Desktop", True), ("claude-desktop", True), ("desktop", True), ("claude_desktop", True), ("cursor", False), ("", False), ("-", False)])
+def test_an_app_is_known_by_its_letters(app, means):
+    # One without any must not mean every app: `protect --all --app - --apply` would change them all.
+    assert protect._is_app(app, "Claude Desktop") is means
+
+
+def test_copilot_s_servers_are_read(home, monkeypatch, capsys):
+    """VS Code moves its servers there, and drops its own file in February 2027."""
+    entry = {"type": "local", "command": "npx", "args": ["-y", "pkg@1.0.0"], "env": {}, "tools": ["*"]}
+    write(home / ".copilot/mcp-config.json", {"mcpServers": {"s": entry}})
+    found, _ = clients.read_all()
+    assert [(s.client, s.name, s.unknown_settings) for s in found] == [("GitHub Copilot", "s", [])]
+    assert cli.main(["audit"]) == 0 and "protect s" in capsys.readouterr().out
+    monkeypatch.setenv("COPILOT_HOME", str(home / "elsewhere"))
+    assert clients.read_all()[0] == []
+    write(home / "elsewhere/mcp-config.json", {"mcpServers": {"t": entry}})
+    assert [s.name for s in clients.read_all()[0]] == ["t"]
+
+
+@pytest.mark.parametrize("path, value, expected", [
+    (".mcp.json", {"mcpServers": {"s": {"command": "x"}}}, [("Claude Code", "s")]),  # once, though Copilot starts it too
+    (".mcp.json", {"s": {"command": "x"}, "note": "y"}, [("GitHub Copilot", "s")]),
+    (".mcp.json", {"mcpServers": None, "s": {"command": "x"}}, [("GitHub Copilot", "s")]),
+    (".github/mcp.json", {"mcpServers": {"s": {"command": "x"}}}, [("GitHub Copilot", "s")]),
+    (".github/mcp.json", {"s": {"url": "https://example.com", "headersHelper": "x"}}, [("GitHub Copilot", "s")]),
+])
+def test_what_copilot_starts_from_a_project(path, value, expected, home):
+    here = Path.cwd()
+    write(here / path, value)
+    found, _ = clients.read_all()
+    assert [(s.client, s.name) for s in found] == expected and found[0].shared and found[0].folder == str(here.resolve())
+
+
+def test_a_broken_project_config_is_said_once(home):
+    write(Path.cwd() / ".mcp.json", "{")
+    assert len(clients.read_all()[1]) == 1
+
+
+def test_a_server_without_the_key_can_be_replaced(home):
+    path = write(Path.cwd() / ".mcp.json", {"s": {"command": "x"}, "t": {"command": "y"}})
+    server = clients.read_all()[0][0]
+    clients.replace(server, {"command": "z"})
+    assert json.loads(path.read_text()) == {"s": {"command": "z"}, "t": {"command": "y"}}
