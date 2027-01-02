@@ -1683,3 +1683,33 @@ def test_a_system_s_node_can_have_its_version_in_its_name(name, known, tmp_path,
         assert guard._node(str(program)).program == str(program.resolve())
     program.write_text("#!/bin/sh\n")
     assert not guard._is_node_program(str(program))
+
+
+@pytest.mark.parametrize("version, wanted, old", [
+    ("20.19.2", ">=24", True), ("24.0.0", ">=24", False), ("25.1.0", ">=24", False), ("18.19.1", "^20.19.0||^22.12.0||>=23", True), ("22.13.0", "^20.19.0 || ^22.12.0 || >=23", False),
+    ("21.0.0", "^20.19.0 || ^22.12.0", True), ("20.18.9", ">=20.19", True), ("18.0.0", "20.x", False), ("18.0.0", ">=20 <23", False), ("18.0.0", "*", False),
+])
+def test_a_node_that_is_surely_too_old(version, wanted, old):
+    assert guard._too_old(version, wanted) is old
+
+
+@pytest.mark.parametrize("engines, said", [({"node": ">=24"}, True), ({"node": ">=18"}, False), (None, False), ("x", False), ({"node": 24}, False)])
+def test_an_old_node_gets_the_blame_and_not_the_sandbox(engines, said, home, npm, monkeypatch, capsys):
+    npm["files"]["index.js"] = "#!/usr/bin/env node\n"
+    install = guard._run_install
+
+    def with_engines(command, app, *more, **k):
+        hosts = install(command, app, *more, **k)
+        file = app / "node_modules/pkg/package.json"
+        write(file, {**json.loads(file.read_text()), "engines": engines})
+        return hosts
+
+    monkeypatch.setattr(guard, "_run_install", with_engines)
+    monkeypatch.setattr(guard, "locate", lambda *a: "")
+    monkeypatch.setattr(guard.registry_store, "find_node", lambda *a: guard.registry_store.Runtime(NPM, "20.19.2", "/usr/bin/node", "/usr/bin"))
+    monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
+    monkeypatch.setattr(guard, "try_out", lambda *a, **k: guard.Trial(error="server exited before replying to initialize: SyntaxError: no export named 'x'"))
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["pkg"]}}})
+    assert protect.protect("s", None, protect.Choices(), ["legwork"]) == 1
+    out = capsys.readouterr().out
+    assert ("It asks for Node >=24, and the one here is 20.19.2" in out) is said and ("add --allow-read" in out) is not said and "Your config was not changed" in out

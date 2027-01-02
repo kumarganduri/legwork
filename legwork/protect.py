@@ -712,6 +712,10 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     command = [*command[:-1], *_kept_only(server, keep), "--", *words]
     if trial.error or not trial.tools:
         print(f"  ✗ it does not work in the sandbox: {guard.registry_store.clip(guard.what_went_wrong(guard.hide_values(server, plan, trial.error)), 500) or 'it lists no tools'}")
+        if state and (wants := guard.node_it_wants(replace(plan, using=using), folder / "builds" / state["build"])):
+            print(f"    {wants}\n    Your config was not changed.")
+            guard.drop(folder, state)
+            return 1
         if launch.browser and browsers.MISSING.search(trial.error):
             print(f"    {browsers.INSTALL_MISSING}")
         elif not launch.browser and guard.writes_its_own_code(trial.error, folder):

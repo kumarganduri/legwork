@@ -1315,6 +1315,38 @@ def what_went_wrong(error: str, limit: int = 400) -> str:
     return " ".join(error.split())[-limit:]
 
 
+_RANGE = re.compile(r"(>=|\^)\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?")
+
+
+def _too_old(version: str, wanted: str) -> bool:
+    """Node `version` is surely not what a package asks for, such as ">=24" or
+    "^20.19.0 || >=22.12". In any other form: not sure, so no."""
+    have = tuple(int(n) for n in version.split("."))
+    for one in wanted.split("||"):
+        match = _RANGE.fullmatch(one.strip())
+        if match is None:
+            return False
+        least = tuple(int(n or 0) for n in match.groups()[1:])
+        if have >= least and (match[1] == ">=" or have[0] == least[0]):
+            return False
+    return True
+
+
+def node_it_wants(plan: Plan, build: Path) -> str:
+    """Why a server failed, if its package asks for a newer Node, or "". Such a
+    server ends with an error of its own that names no Node, and the sandbox
+    got the blame (Debian's Node is 20, and the MCP project's servers ask for
+    24, 2027-01-02)."""
+    if plan.kind != NPM:
+        return ""
+    with contextlib.suppress(OSError, ValueError, AttributeError, TypeError, KeyError, registry_store.StoreError):
+        wanted = json.loads((build / "node_modules" / plan.package / "package.json").read_text())["engines"]["node"]
+        mine = registry_store.find_node()  # the one on the user's PATH, which is the one that was asked before
+        if (not plan.using or os.path.samefile(plan.using, mine.program)) and _too_old(mine.version, wanted):
+            return f"It asks for Node {_shown(wanted, 60)}, and the one here is {mine.version}. It needs a newer Node, with Legwork and without."
+    return ""
+
+
 def writes_its_own_code(error: str, folder: Path) -> bool:
     """It failed because it changes its own package when it starts."""
     return bool(re.search(r"Read-only file system|Operation not permitted|Permission denied|EROFS|EPERM|EACCES", error)) and str(folder / "builds") in error
