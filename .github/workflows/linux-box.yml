@@ -33,6 +33,7 @@ jobs:
       - run: uv sync -q && uv run pytest -q -rs
         env:
           LEGWORK_REQUIRE_SANDBOX: "1"
+      - run: sudo npx -y playwright@1.66 install-deps chromium && uv run python scripts/e2e_browser.py
   distro:
     strategy:
       fail-fast: false
@@ -76,3 +77,4 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v6
       - run: uv sync -q && uv run pytest -q -rs tests/test_sandbox_runner.py tests/test_tryout.py tests/test_acts.py tests/test_undo.py tests/test_tools.py tests/test_why.py tests/test_back.py tests/test_netlog.py tests/test_denials.py tests/test_chips.py
+      - run: uv run python scripts/e2e_browser.py

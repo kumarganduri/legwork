@@ -40,7 +40,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import NamedTuple
 
-from legwork import clients, denials, receipts, registry, registry_store, sandbox_runner, seccomp_notify
+from legwork import browsers, clients, denials, receipts, registry, registry_store, sandbox_runner, seccomp_notify
 from legwork.local_store import command_name, installed_packages, legwork_home
 from legwork.mcp_stdio import MCPClientError, StdioMCPClient
 from legwork.registry import NPM, PYPI
@@ -83,16 +83,17 @@ def _shown(text: object, limit: int = 80) -> str:
 # can't tell. A short list on purpose: packages many people use, by their
 # exact names, PyPI's with dashes (registry.normal_name).
 
-_BROWSERS = frozenset({"@playwright/mcp", "chrome-devtools-mcp", "@modelcontextprotocol/server-puppeteer", "browser-use"})
+_BROWSERS = frozenset({"chrome-devtools-mcp", "@modelcontextprotocol/server-puppeteer", "browser-use"})
 _WHOLE_COMPUTER = frozenset({"@wonderwhy-er/desktop-commander"})
 # The internet, or a program listening on this computer.
 _NEEDS_NETWORK = frozenset({
     "mcp-server-fetch", "duckduckgo-mcp-server", "awslabs-aws-documentation-mcp-server", "@upstash/context7-mcp", "@sentry/mcp-server",
     "@azure/mcp", "@azure-devops/mcp", "awslabs-aws-api-mcp-server", "mcp-server-kubernetes", "mcp-for-blender", "next-devtools-mcp", "@browsermcp/mcp",
-    "firebase-tools",
+    "firebase-tools", browsers.PLAYWRIGHT,
 })
 _LOGIN = "it uses a login kept in {}, which no sandboxed server can read; its calls will fail unless the entry itself holds a key or token"
 _NOTES = {
+    browsers.PLAYWRIGHT: browsers.ABOUT,
     "@azure/mcp": _LOGIN.format("~/.azure"), "@azure-devops/mcp": _LOGIN.format("your home folder"),
     "awslabs-aws-api-mcp-server": _LOGIN.format("~/.aws"), "mcp-server-kubernetes": _LOGIN.format("~/.kube"),
     "@sentry/mcp-server": _LOGIN.format("your home folder"),
@@ -355,12 +356,14 @@ def understand(command: str, args: Iterable[str], cwd: Path | None = None, using
     return _program(command, args, cwd, using, path)
 
 
-def fits(plan: Plan) -> Plan:
+def fits(plan: Plan, settings: Iterable[tuple[str, str]] = ()) -> Plan:
     """`plan`, unless the server is known not to work in a sandbox. Better
     said here than found out later: its tools list fine and then fail."""
     names = {registry.normal_name(plan.kind, package_name(plan.kind, p)) for p in plan.packages}
     if names & _BROWSERS:
-        raise GuardError("it opens a web browser, which doesn't work inside Legwork's sandbox")
+        raise GuardError(f"it opens your own web browser, which doesn't work inside Legwork's sandbox. Playwright's server ({browsers.PLAYWRIGHT}) does, with a browser of its own")
+    if plan.package == browsers.PLAYWRIGHT and (reason := browsers.why_not(plan.args, settings)):
+        raise GuardError(reason)
     if names & _WHOLE_COMPUTER:
         raise GuardError("it is made to control your whole computer, which is what a sandbox stops")
     return plan
@@ -676,6 +679,8 @@ class Launch(NamedTuple):
     command: list[str]
     path: str
     read_only: tuple[Path, ...]  # the server's code and what runs it
+    settings: dict[str, str] = {}  # Legwork's own, which the entry's can't change
+    browser: bool = False  # it starts a browser of its own, in the same sandbox
 
 
 def folder_for(name: str, plan: Plan) -> Path:
@@ -748,9 +753,9 @@ def _uv_pythons() -> Path:
     return Path(os.environ.get("UV_PYTHON_INSTALL_DIR") or Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "uv/python").expanduser()
 
 
-def _run_install(command: list[str], app: Path, cache: Path, path: str, read_only: tuple[Path, ...] = ()) -> list[str]:
+def _run_install(command: list[str], app: Path, cache: Path, path: str, read_only: tuple[Path, ...] = (), settings: dict[str, str] | None = None) -> list[str]:
     try:
-        result = sandbox_runner.install(command, app, timeout=INSTALL_TIMEOUT, extra_env={"PATH": path}, cache_dir=cache, read_only=read_only)
+        result = sandbox_runner.install(command, app, timeout=INSTALL_TIMEOUT, extra_env={**(settings or {}), "PATH": path}, cache_dir=cache, read_only=read_only)
     except sandbox_runner.InstallTimeoutExceeded as exc:
         raise GuardError(f"the install took longer than {INSTALL_TIMEOUT // 60} minutes") from exc
     except sandbox_runner.DependencyInstallError as exc:
@@ -801,6 +806,9 @@ def _install(plan: Plan, folder: Path, scripts: bool, progress: Callable[[str], 
         if scripts and plan.kind == NPM:
             progress("running its install scripts in the sandbox")
             hosts += _run_install(["npm", "rebuild", *NPM_FLAGS], build, cache, runtime.path, runtime.read_only)
+        if plan.package == browsers.PLAYWRIGHT and plan.kind == NPM and (fetch := browsers.install_command(build, runtime.program)):
+            progress(browsers.DOWNLOADS)
+            hosts += _run_install(fetch[0], build, cache, runtime.path, runtime.read_only, fetch[1])
         state = {"schema": 1, "kind": plan.kind, "packages": list(plan.packages), "build": build.name, "version": _version(plan, build),
                  "installed": installed_packages(build), "installed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                  "scan": summary, "hosts": sorted(set(hosts)), "scripts": scripts}
@@ -826,7 +834,13 @@ def _version(plan: Plan, build: Path) -> str:
 def _start(plan: Plan, build: Path) -> Launch:
     if plan.kind == NPM:
         runtime = _node(plan.using)
-        return Launch([*_npm_start(plan, build, runtime.program), *plan.args], runtime.path, (build, *runtime.read_only))
+        launch = Launch([*_npm_start(plan, build, runtime.program), *plan.args], runtime.path, (build, *runtime.read_only))
+        if plan.package != browsers.PLAYWRIGHT:
+            return launch
+        browser = browsers.program(build)
+        if browser is None:
+            raise GuardError(f"its browser isn't there; run `{command_name()} protect` with --update")
+        return launch._replace(settings=browsers.settings(browser), browser=True)
     programs = build / ".venv" / "bin"
     if not (programs / "python").exists():
         raise GuardError(f"the Python it was installed with is gone; run `{command_name()} protect` with --update")
@@ -1060,6 +1074,7 @@ def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = No
     work.mkdir(parents=True, exist_ok=True)
     env = {name: str(Path(value).expanduser()) if value.startswith("~/") else value
            for name in grants.env if (value := given(name)) is not None}
+    env.update(launch.settings)
     # Its code is read-only, so Python would try and fail to cache it each time.
     env.setdefault("PYTHONDONTWRITEBYTECODE", "1")
     if package in _SAVES_IN_ITS_PACKAGE:
@@ -1071,10 +1086,12 @@ def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = No
         if path.resolve() != path:
             raise sandbox_runner.SandboxGrantError(f"{path} has just become a link; refusing")
     if chipped := list(chipped):
+        if launch.browser:
+            raise GuardError("a server with a browser of its own can't have chips")
         return _serve_with_chips(launch, work, grants, env, chipped, package, strict)
     sandbox_runner.exec_serve(
         launch.command, work, {**env, "PATH": launch.path}, allow_read=(*launch.read_only, *grants.read),
-        allow_network=grants.network, notify_fd=notify_fd, allow_write=grants.write,
+        allow_network=grants.network, notify_fd=notify_fd, allow_write=grants.write, browser=launch.browser,
     )
 
 
@@ -1164,9 +1181,10 @@ class Trial:
         return sum(len(json.dumps(t, ensure_ascii=False)) for t in self.tools) // 4
 
 
-def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIMEOUT) -> Trial:
+def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIMEOUT, use: tuple[str, dict] | None = None) -> Trial:
     """Start a server the way the AI app will, list its tools, stop it, and
-    say what the sandbox blocked meanwhile."""
+    say what the sandbox blocked meanwhile. `use`: a tool to call as well, for
+    a server whose list says nothing about whether it works."""
     watcher = denials.watcher()
     recording = watcher.available()
     trial = Trial()
@@ -1208,6 +1226,13 @@ def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIME
             watcher.watch(root)
         client.initialize(timeout=timeout)
         trial.tools = client.list_tools(timeout=timeout)
+        if use is not None:
+            reply = client.request("tools/call", {"name": use[0], "arguments": use[1]}, timeout=timeout)
+            result = reply.get("result")
+            if not isinstance(result, dict) or result.get("isError"):
+                said = result.get("content") if isinstance(result, dict) else None
+                text = " ".join(str(c.get("text", "")) for c in said if isinstance(c, dict)) if isinstance(said, list) else json.dumps(reply.get("error"))
+                trial.error = f"its tool {use[0]} failed: {text}"
     except MCPClientError as exc:
         trial.error = str(exc)  # whole: the caller takes the entry's values out before it is cut
     finally:

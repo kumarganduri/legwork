@@ -887,7 +887,7 @@ def test_a_server_that_names_an_address_gets_the_network(home):
     assert not guard.suggest(server("npx", ["pkg", "C://"]), understand("npx", ["pkg", "C://"]))[0].network
 
 
-@pytest.mark.parametrize("command", ["npx @playwright/mcp@latest", "npx -y chrome-devtools-mcp", "npx @wonderwhy-er/desktop-commander@latest", "uvx --from browser-use[cli] browser-use --mcp"])
+@pytest.mark.parametrize("command", ["npx @playwright/mcp@latest --extension", "npx -y chrome-devtools-mcp", "npx @wonderwhy-er/desktop-commander@latest", "uvx --from browser-use[cli] browser-use --mcp"])
 def test_servers_that_can_t_work_in_a_sandbox_are_said_so(command, home, capsys):
     command, *args = command.split()
     found = protect.look_at(server(command, args))
@@ -1026,7 +1026,7 @@ def npm(monkeypatch, tmp_path):
     """`npm install` that writes a package made by the test."""
     made = {"version": "1.0.0", "files": {"index.js": "#!/usr/bin/env node\n"}, "bin": "index.js", "runs": []}
 
-    def install(command, app, cache, path, read_only=()):
+    def install(command, app, cache, path, read_only=(), settings=None):
         made["runs"].append(command)
         if command[:2] == ["npm", "install"]:
             folder = app / "node_modules/pkg"

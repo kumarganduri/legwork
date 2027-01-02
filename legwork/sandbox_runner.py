@@ -591,6 +591,13 @@ class MacProfile:
     params: dict[str, str]
 
 
+# The name under which Chromium's processes find the first of them, with its
+# process number. Nothing else is opened for a browser: it also asks for the
+# clipboard, the keychain, the Dock and the window system, and the one without
+# a window does without them (browsers.py).
+_CHROMIUM = r'(allow mach-register mach-lookup (global-name-regex #"^org\.chromium\.Chromium\.MachPortRendezvousServer\.[0-9]+$"))'
+
+
 def _generate_profile(
     workdir: Path,
     allow_network: bool,
@@ -600,9 +607,11 @@ def _generate_profile(
     proxy_port: int | None = None,
     proxy_only: bool = False,
     mark: str | None = None,
+    browser: bool = False,
 ) -> MacProfile:
     """`mark` is written by the kernel on the line of everything this sandbox
-    refuses by default, so that denials.py can tell whose line it is."""
+    refuses by default, so that denials.py can tell whose line it is.
+    `browser`: it starts Chromium, whose processes find each other by a name."""
     real_workdir = str(workdir.resolve())
     home = str(Path.home().resolve())
     params = {"HOME_DIR": home, "WORKDIR": real_workdir}
@@ -632,6 +641,7 @@ def _generate_profile(
         # mach-lookup) also reached services that open apps, read the
         # clipboard or script other apps (tightened 2026-09-26).
         "(allow mach-lookup " + " ".join(f'(global-name "{name}")' for name in _MACH_SERVICES) + ")",
+        *([_CHROMIUM] if browser else []),
         "(allow iokit-open)",
         # Its own children too, which inherit this sandbox: moviepy could
         # start ffmpeg but not stop it (os.kill: Operation not permitted,
@@ -1047,6 +1057,7 @@ def exec_serve(
     allow_network: bool = False,
     notify_fd: int | None = None,
     allow_write: tuple[Path, ...] = (),
+    browser: bool = False,
 ) -> NoReturn:
     """Replace this process with `command` running under the invoke-phase
     policy (network off, reads/writes confined to `workdir`, minimal env),
@@ -1073,7 +1084,7 @@ def exec_serve(
     profile = None
     if platform.system() == "Darwin":  # inline: no file in the writable workdir to tamper with
         profile = _generate_profile(workdir, allow_network=allow_network, extra_writable=allow_write,
-                                    read_only=allow_read, local_network=True, mark=os.environ.pop(denials.MARK_ENV, None))
+                                    read_only=allow_read, local_network=True, mark=os.environ.pop(denials.MARK_ENV, None), browser=browser)
     seccomp_fd = None
     if platform.system() == "Linux" and allow_network:
         program = no_unix_sockets_filter()
