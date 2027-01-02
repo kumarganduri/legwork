@@ -630,6 +630,8 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
             raise GuardError(finding.unsupported)
         if server.path.suffix == ".toml" and any(_ACTS_ON_LEGWORK.fullmatch(name) for name in server.env):
             raise GuardError("one of its settings would act on Legwork and not on the server")
+        if choices.apply and not _starts_legwork(replace(server, command=self_command[0], args=(*self_command[1:], "run"), shared=False)):
+            raise GuardError("this Legwork was started from an address or a file, and `audit` and `unprotect` wouldn't know its entry again. Use the published one: uvx legwork-mcp@latest protect")
         words = inside or [server.command, *server.args]
         filled = guard.split(_filled(server, words))
         keep = inside is not None and not server.shared

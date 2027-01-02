@@ -1341,6 +1341,18 @@ def test_a_folder_the_filesystem_server_doesn_t_know_is_said_so(home, npm, monke
     assert "opens only" not in capsys.readouterr().out
 
 
+def test_an_entry_that_couldn_t_be_undone_is_not_written(home, monkeypatch, capsys):
+    """`uvx --from git+https://...`: audit can't know that address for Legwork,
+    so unprotect would have refused to put the old entry back."""
+    monkeypatch.setattr(guard, "prepare", lambda *a, **k: pytest.fail("it was installed"))
+    write(home / ".cursor/mcp.json", {"mcpServers": {"s": {"command": "npx", "args": ["-y", "docker"]}}})
+    before = (home / ".cursor/mcp.json").read_text()
+    for source in ("git+https://example.com/legwork", "/tmp/legwork_mcp-1.0-py3-none-any.whl"):
+        assert protect.protect("s", None, protect.Choices(apply=True), ["uvx", "--from", source, "legwork"]) == 1
+        assert "wouldn't know its entry again" in capsys.readouterr().out
+    assert (home / ".cursor/mcp.json").read_text() == before
+
+
 def test_messages_name_a_command_the_user_has(home, monkeypatch, capsys):
     from legwork import local_store
 
