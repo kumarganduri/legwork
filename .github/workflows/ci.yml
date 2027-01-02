@@ -110,6 +110,7 @@ jobs:
             cd ~/legwork
             ~/.local/bin/uv sync -q
             LEGWORK_REQUIRE_SANDBOX=1 ~/.local/bin/uv run pytest -q
+            ~/.local/bin/uv run python scripts/e2e_protect.py
           '
 
 

@@ -1665,3 +1665,21 @@ def test_audit_sends_a_server_whose_program_is_missing_to_why(home, capsys):
     assert cli.main(["audit"]) == 0
     out = capsys.readouterr().out
     assert "→ legwork why gone\n" in out and out.count("legwork why") == 1
+
+
+@pytest.mark.parametrize("name, known", [("node", True), ("nodejs", True), ("node-22", True), ("node22", True), ("node-22.23.4", True), ("nodejs24", True),
+                                         ("node-gyp", False), ("nodemon", False), ("node-22x", False), ("mynode", False)])
+def test_a_system_s_node_can_have_its_version_in_its_name(name, known, tmp_path, home):
+    """On Fedora /usr/bin/node is a link to node-22, and every npx server was refused."""
+    program = tmp_path / "bin" / name
+    program.parent.mkdir()
+    program.write_bytes(b"\x7fELF and more")
+    (link := tmp_path / "bin/link").symlink_to(program)
+    assert guard._is_node_program(str(program)) is known and guard._is_node_program(str(link)) is known
+    if name == "node-22":
+        (program.parent / "npm").write_text("")
+        (program.parent / "npm").chmod(0o755)
+        program.chmod(0o755)
+        assert guard._node(str(program)).program == str(program.resolve())
+    program.write_text("#!/bin/sh\n")
+    assert not guard._is_node_program(str(program))
