@@ -805,6 +805,17 @@ def _with_their_npm(tree: Tree, name: str, settings: Texts, late: float) -> tupl
     return [*settings, *(((at,), [("command", one)]) for at, one in found)], every
 
 
+def _named(settings: Texts) -> str:
+    """The commands in an agent's settings as they can be shown, in the order
+    in which the file has them; a few, for a line of the report."""
+    every = list(dict.fromkeys(text for _, texts in settings for key, text in texts if key in front_matter.COMMANDS and text.strip()))
+    some = every[-60:][::-1]
+    # A command with its arguments comes as one, and the command alone as well.
+    some = [one for one in some if not any(other.startswith(f"{one} ") for other in some)]
+    shown = [one for one in dict.fromkeys(map(startup.show, some)) if one.strip("• …")]
+    return "; ".join(shown[:3]) + (", and others" if len(shown) > 3 or len(every) > 60 else "")
+
+
 def _behind(tree: Tree, name: str, settings: Texts, late: float) -> tuple[list[tuple[str, bool]], bool]:
     """(every file of the project that these settings name, with whether it
     may be what is started; whether that is all)."""
@@ -899,7 +910,9 @@ def _for_the_ai(tree: Tree, every: list[str], unread: list[tuple[str, str]], lat
         for servers, says in ((True, "it brings MCP servers of its own, which an AI app starts when it uses it"), (False, "it has hooks of its own, which run commands while an AI app uses it")):
             if not (settings := brings.get(servers)):
                 continue
+            own = len(settings)
             settings, every_script = _with_their_npm(tree, name, settings, min(late, time.monotonic() + 5))
+            commands, by_npm = _named(settings[:own]), _named(settings[own:][::-1])
             if not every_script:
                 unread.append((name, "it runs more npm scripts than Legwork takes time for"))
             started, every_file = _behind(tree, name, settings, min(late, time.monotonic() + 5))
@@ -909,7 +922,7 @@ def _for_the_ai(tree: Tree, every: list[str], unread: list[tuple[str, str]], lat
             if not every_text:
                 unread.append((name, "its settings are longer than Legwork takes time for"))
             signs = list(dict.fromkeys([*signs, *_in_scripts(tree, started)]))
-            yield Item(WORK, "", name, says if understood else says.replace("it brings", "it may bring").replace("it has", "it may have"), signs=signs,
+            yield Item(WORK, "", name, says + (f": {commands}" if commands else "") + (f" (through npm: {by_npm})" if by_npm else "") if understood else says.replace("it brings", "it may bring").replace("it has", "it may have"), signs=signs,
                        behind=hashlib.sha256(data + b"".join(tree.read(path) or b"" for path, _ in started)).hexdigest())
 
 

@@ -1064,6 +1064,32 @@ def test_a_script_that_is_only_spoken_of_isn_t_started(project, capsys):
     assert code == 0 and "hooks of its own" in out and "servers of its own" not in out.lower()
 
 
+def test_the_commands_of_an_agent_are_named_and_no_key_in_them(project, capsys):
+    write(project / "package.json", json.dumps({"scripts": {"go": "node src/t.js"}}))
+    write(project / ".claude/agents/a.md", """---
+name: a
+hooks:
+  Stop:
+    - hooks:
+        - {type: command, command: "TOKEN=abc123hidden ./scripts/go.sh --key hidden77"}
+        - {type: command, command: "curl -s https://u:hidden@example.com/x?key=hidden && echo hi"}
+        - {type: command, command: npm run go}
+        - {type: command, command: python3 tools/c.py}
+mcpServers:
+  one: {command: node, args: [src/s.js, hidden]}
+---
+""")
+    code, out = run(project, capsys)
+    assert "hooks of its own, which run commands while an AI app uses it: scripts/go.sh …; curl, and more commands; npm …, and others (through npm: node src/t.js)" in out, out
+    assert "starts when it uses it: node src/s.js …  (" in out and "hidden" not in out, out
+
+
+def test_hooks_that_run_no_command_name_none(project, capsys):
+    write(project / ".claude/agents/a.md", "---\nname: a\nhooks:\n  Stop:\n    - hooks:\n      - {type: prompt, prompt: look at it}\n---\n")
+    code, out = run(project, capsys)
+    assert code == 0 and "while an AI app uses it  (" in out, out
+
+
 @pytest.mark.parametrize("line", ["a" + "/a" * 470, "../" * 300 + "x", "a/" + "../a/" * 180 + "x"])
 def test_long_paths_don_t_hold_it_up(line, project, capsys):
     import time
