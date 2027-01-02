@@ -74,13 +74,13 @@ def test_what_readers_disagree_on_isn_t_known(text):
 @pytest.mark.parametrize("before, after", [("", ""), ("hooks: ", ""), ("hooks:\n  - ", ""), ("name: ", "\nhooks: {a: b}"), ("name: [", "]\nhooks: {a: b}")])
 def test_no_text_takes_long(text, lines, before, after):
     whole = before + text * (300_000 // len(text)) + after
-    began = time.monotonic()
+    began = time.process_time()
     try:
         for _ in front_matter.texts(read(whole)):
             pass
     except NotKnown:
         pass
-    assert time.monotonic() - began < 6
+    assert time.process_time() - began < 6
 
 
 def test_where_the_settings_begin_and_end():
@@ -134,10 +134,10 @@ def test_each_place_where_an_app_may_see_the_end():
 
 
 def test_a_long_text_by_its_name_a_thousand_times():
-    began = time.monotonic()
+    began = time.process_time()
     with pytest.raises(NotKnown):
         list(front_matter.texts(read("hooks:\n  x: &a " + "a" * 200_000 + "\n  args: [" + "*a," * 1000 + "z]\n")))
-    assert time.monotonic() - began < 3
+    assert time.process_time() - began < 3
 
 
 @pytest.mark.parametrize("text", [

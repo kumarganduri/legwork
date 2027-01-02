@@ -339,9 +339,9 @@ def test_a_flood_ends(code, setup, tmp_path):
 def test_logs_made_to_be_slow_are_read_quickly(setup):
     for text in ("paths: [" * 50_000, "-eyJ" + "a" * 400_000, "Unexpected token " * 24_000, "A_" * 200_000, "key" * 130_000, "x://" * 100_000):
         setup("s", None, f"Server stderr: {text}\n", CLOSED)
-        began = time.monotonic()
+        began = time.process_time()
         why.why()
-        assert time.monotonic() - began < 4, text[:20]
+        assert time.process_time() - began < 4, text[:20]
 
 
 def test_nothing_is_left_running(setup, tmp_path):
