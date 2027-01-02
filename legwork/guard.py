@@ -1098,7 +1098,7 @@ def _only_for_now(work: Path) -> Path:
     have ended are removed. The sandbox opens the folder itself and not the one
     around it, so nothing in it has a hand in what is removed here."""
     for old in work.glob("run-*"):
-        number = old.name.removeprefix("run-")
+        number = old.name.split("-")[1]
         if old.is_symlink() or not number.isdigit():
             continue
         try:
@@ -1107,10 +1107,8 @@ def _only_for_now(work: Path) -> Path:
             shutil.rmtree(old, ignore_errors=True)
         except (OSError, OverflowError):
             pass  # another user's program has that number now
-    now = work / f"run-{os.getpid()}"  # the server keeps this number: it takes this process's place
-    shutil.rmtree(now, ignore_errors=True)
-    now.mkdir()
-    return now
+    # The server keeps this number: it takes this process's place.
+    return Path(tempfile.mkdtemp(prefix=f"run-{os.getpid()}-", dir=work))
 
 
 def serve(launch: Launch, work: Path, grants: Grants, notify_fd: int | None = None, package: str = "", chipped: Iterable[str] = (), strict: bool = False) -> int:
@@ -1220,6 +1218,7 @@ def _serve_with_chips(launch: Launch, work: Path, grants: Grants, env: dict[str,
 class Trial:
     tools: list[dict] = field(default_factory=list)
     error: str = ""
+    used: str = ""  # the tool that was called as well
     blocked: list[str] = field(default_factory=list)
 
     @property
@@ -1229,10 +1228,11 @@ class Trial:
         return sum(len(json.dumps(t, ensure_ascii=False)) for t in self.tools) // 4
 
 
-def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIMEOUT, use: tuple[str, dict] | None = None) -> Trial:
+def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIMEOUT, use: Callable[[list[str]], tuple[str, dict] | None] | None = None) -> Trial:
     """Start a server the way the AI app will, list its tools, stop it, and
-    say what the sandbox blocked meanwhile. `use`: a tool to call as well, for
-    a server whose list says nothing about whether it works."""
+    say what the sandbox blocked meanwhile. `use`: gives the tool
+    to call as well, by the ones listed, for a server whose list says nothing
+    about whether it works."""
     watcher = denials.watcher()
     recording = watcher.available()
     trial = Trial()
@@ -1274,13 +1274,14 @@ def try_out(command: list[str], env: dict[str, str], timeout: float = TRIAL_TIME
             watcher.watch(root)
         client.initialize(timeout=timeout)
         trial.tools = client.list_tools(timeout=timeout)
-        if use is not None:
-            reply = client.request("tools/call", {"name": use[0], "arguments": use[1]}, timeout=timeout)
+        if use is not None and (one := use([t["name"] for t in trial.tools])):
+            reply = client.request("tools/call", {"name": one[0], "arguments": one[1]}, timeout=timeout)
+            trial.used = one[0]
             result = reply.get("result")
             if not isinstance(result, dict) or result.get("isError"):
                 said = result.get("content") if isinstance(result, dict) else None
                 text = " ".join(str(c.get("text", "")) for c in said if isinstance(c, dict)) if isinstance(said, list) else json.dumps(reply.get("error"))
-                trial.error = f"its tool {use[0]} failed: {text}"
+                trial.error = f"its tool {one[0]} failed: {text}"
     except MCPClientError as exc:
         trial.error = str(exc)  # whole: the caller takes the entry's values out before it is cut
     finally:

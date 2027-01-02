@@ -111,6 +111,12 @@ def test_a_link_is_not_taken_for_the_browser(home, npm):
     (["--browser", "firefox"], {}, "Firefox"),
     (["--browser=webkit"], {}, "WebKit"),
     (["--browser", "moz-firefox"], {}, "Firefox"),
+    (["--browser", "chrome", "--browser=firefox"], {}, "Firefox"),
+    (["--cdp-endpoint=0", "--cdp-endpoint=http://127.0.0.1:9222"], {}, "your own browser (--cdp-endpoint)"),
+    (["--cdp-endpoint=http://127.0.0.1:9222", "--cdp-endpoint=0"], {}, "your own browser (--cdp-endpoint)"),
+    (["--user-agent", "--cdp-endpoint=0"], {"PLAYWRIGHT_MCP_CDP_ENDPOINT": "http://127.0.0.1:9222"}, "your own browser"),
+    (["--extension=false"], {"PLAYWRIGHT_MCP_EXTENSION": "1"}, "your own browser (PLAYWRIGHT_MCP_EXTENSION)"),
+    ([], {"PLAYWRIGHT_MCP_CDP_ENDPOINT": "0"}, "your own browser"),
     ([], {"PLAYWRIGHT_MCP_EXTENSION": "true"}, "your own browser (PLAYWRIGHT_MCP_EXTENSION)"),
     ([], {"PLAYWRIGHT_MCP_CDP_ENDPOINT": "http://localhost:9222"}, "your own browser"),
     ([], {"PLAYWRIGHT_MCP_BROWSER": "firefox"}, "Firefox"),
@@ -134,6 +140,7 @@ def test_what_works_with_a_browser_of_its_own(args, settings):
     ["--browserUrl", "http://127.0.0.1:9222"], ["--browser-url=http://127.0.0.1:9222"], ["-u", "http://127.0.0.1:9222"], ["-uhttp://127.0.0.1:9222"],
     ["--wsEndpoint=ws://x"], ["--ws-endpoint", "ws://x"], ["-w", "ws://x"], ["--autoConnect"], ["--auto-connect"], ["--autoConnect=true"],
     ["--user-data-dir=/x"], ["--executablePath", "/x"], ["-e", "/x"], ["--channel=canary"],
+    ["--autoConnect=false", "--autoConnect"], ["--browserUrl=0", "--browserUrl=http://x"], ["--browserUrl.x=http://x"], ["-xu", "http://x"], ["-u=http://x", "0"],
 ])
 def test_what_needs_the_user_s_own_chrome_is_left_alone(args):
     with pytest.raises(guard.GuardError, match="your own browser"):
@@ -146,7 +153,7 @@ def test_google_s_server_gets_a_browser_and_its_options(home, npm):
     launch, _, state = guard.prepare("s", found)
     browser = guard.folder_for("s", found) / "builds" / state["build"] / "browsers" / SHELL
     assert npm[0][0][-2:] == [f"{GOOGLE}@latest", "playwright-core"] and state["packages"] == [f"{GOOGLE}@latest"]
-    assert launch.command[0] == "/usr/bin/node" and launch.command[1].endswith("cli.js") and launch.browser and not launch.settings
+    assert launch.command[0] == "/usr/bin/node" and launch.command[1].endswith("cli.js") and launch.browser and launch.settings == {"CHROME_DEVTOOLS_MCP_NO_CONFIG_DISCOVERY": "1"}
     assert launch.command[2:] == ["--chromeArg=--no-sandbox", "--headless", "--isolated", "--executablePath", str(browser), "--viewport", "1280x720", "--chromeArg=--mute-audio"]
 
 
@@ -211,8 +218,8 @@ for line in sys.stdin:
 @pytest.mark.parametrize("how", ["good", "bad"])
 def test_a_server_that_lists_its_tools_and_can_t_use_them_has_failed(how, tmp_path):
     script = write(tmp_path / "s.py", SERVER)
-    trial = guard.try_out([sys.executable, str(script), how], {"PATH": "/usr/bin:/bin"}, use=("open", {}))
-    assert trial.tools and trial.error == ("its tool open failed: Error: no browser" if how == "bad" else "")
+    trial = guard.try_out([sys.executable, str(script), how], {"PATH": "/usr/bin:/bin"}, use=lambda tools: ("open", {}) if tools == ["open"] else None)
+    assert trial.used == "open" and trial.error == ("its tool open failed: Error: no browser" if how == "bad" else "")
 
 
 # --- what a review found, 2027-01-02 ------------------------------------------------------------
@@ -268,14 +275,14 @@ def test_what_pages_said_is_gone_at_the_next_start(tmp_path, monkeypatch):
     work = tmp_path / "w"
     ended = subprocess.Popen(["/usr/bin/true"])
     ended.wait()
-    write(work / f"run-{ended.pid}/.playwright-mcp/page.yml", "a balance")
-    write(work / f"run-{os.getppid()}/page.yml", "still running")
-    write(work / f"run-{os.getpid()}/page.yml", "an old one with our number")
+    write(work / f"run-{ended.pid}-a/.playwright-mcp/page.yml", "a balance")
+    write(work / f"run-{os.getppid()}-b/page.yml", "still running")
+    write(work / f"run-{os.getpid()}-c/page.yml", "an old one with our number")
     write(work / "run-x/kept", "x")
-    (work / f"run-{ended.pid}0000").symlink_to(outside.parent)
+    (work / f"run-{ended.pid}0000-d").symlink_to(outside.parent)
     guard.serve(launch, work, guard.Grants())
-    assert works == [work / f"run-{os.getpid()}"] and not list(works[0].iterdir())
-    assert not (work / f"run-{ended.pid}").exists() and (work / f"run-{os.getppid()}/page.yml").exists() and (work / "run-x/kept").exists() and outside.exists()
+    assert works[0].parent == work and works[0].name.startswith(f"run-{os.getpid()}-") and not list(works[0].iterdir())
+    assert not (work / f"run-{ended.pid}-a").exists() and (work / f"run-{os.getppid()}-b/page.yml").exists() and (work / "run-x/kept").exists() and outside.exists()
     guard.serve(launch._replace(browser=False), work, guard.Grants())
     assert works[1] == work  # another server keeps what it saved
 
@@ -289,8 +296,8 @@ def test_protect_opens_a_page_and_says_how_it_went(error, said, home, npm, monke
     tried = []
 
     def try_out(command, env, timeout=0, use=None):
-        tried.append(use)
-        return guard.Trial(tools=[{"name": "browser_navigate"}], error=error.replace("BUILD", str(next((home / ".legwork/protected").glob("*/builds/*")))))
+        tried.append(use(["browser_click", "browser_navigate"]))
+        return guard.Trial(tools=[{"name": "browser_navigate"}], used="browser_navigate", error=error.replace("BUILD", str(next((home / ".legwork/protected").glob("*/builds/*")))))
 
     monkeypatch.setattr(sandbox_runner, "_check_backend_available", lambda: None)
     monkeypatch.setattr(guard, "try_out", try_out)
@@ -301,14 +308,23 @@ def test_protect_opens_a_page_and_says_how_it_went(error, said, home, npm, monke
     assert tried == [("browser_navigate", {"url": "about:blank"})] and said in out and "files of its own package" not in out and (not error or "opens a page" not in out)
 
 
-WITH_A_BROWSER = SERVER.replace('sys.argv[1] == "bad"', "HOW")
+WITH_A_BROWSER = SERVER.replace('sys.argv[1] == "bad"', "HOW").replace('"open"', "NAME")
 
 
-@pytest.mark.parametrize("works", [True, False])
-def test_why_tries_the_browser_too(works, home, tmp_path):
+@pytest.mark.parametrize("package, tools, said", [
+    (PACKAGE, ["browser_click", "browser_navigate"], "browser_navigate"), (PACKAGE, ["browser_click", "browser_snapshot"], "browser_snapshot"), (PACKAGE, ["browser_click"], None),
+    (GOOGLE, ["click", "list_pages"], "list_pages"), (GOOGLE, ["evaluate", "navigate", "screenshot"], "navigate"), (GOOGLE, [["list_pages"], None, {}], None),
+])
+def test_the_trial_uses_a_tool_that_is_there(package, tools, said):
+    """Some can be switched off: `legwork tools --only`, or --slim of Google's."""
+    assert (browsers.trial(package, tools) or (None,))[0] == said
+
+
+@pytest.mark.parametrize("name, works", [("browser_navigate", True), ("browser_navigate", False), ("browser_click", True)])
+def test_why_tries_the_browser_too(name, works, home, tmp_path):
     from legwork import why
 
-    script = write(tmp_path / "legwork", f"#!{sys.executable}\n" + WITH_A_BROWSER.replace("HOW", str(not works)))
+    script = write(tmp_path / "legwork", f"#!{sys.executable}\n" + WITH_A_BROWSER.replace("HOW", str(not works or name == "browser_click")).replace("NAME", repr(name)))
     script.chmod(0o755)
     args = ("run", "--name", "p", "--", "npx", PACKAGE)
     server = clients.Server("Cursor", home / ".cursor/mcp.json", ("mcpServers", "p"), str(script), args, {}, {}, False, {"command": str(script), "args": list(args)})

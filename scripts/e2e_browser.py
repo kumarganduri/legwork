@@ -129,6 +129,10 @@ def run(base: Path, address: str) -> None:
     check(any(c.get("type") == "image" for c in picture["content"]), "a picture of it is made", str(picture)[:500])
     check("trace has been stopped" in text(trace) and not trace.get("isError"), "how fast the page is can be recorded", trace)
     check("my own words" not in text(files) and "ERR_" in text(refused) + text(files), "its browser can't open a file of yours", (refused, files))
+    # Another set of tools, the same install.
+    config.write_text(json.dumps({"mcpServers": {"e2e-google": {"command": "npx", "args": ["-y", GOOGLE, "--slim", "--no-usage-statistics"]}}}))
+    said = legwork("protect", "e2e-google", "--allow-net")
+    check("its browser opens a page" in said and "3 tools" in said, "with few tools it is tried as well", said)
 
 
 if __name__ == "__main__":

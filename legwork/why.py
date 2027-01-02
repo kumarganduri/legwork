@@ -570,14 +570,14 @@ def _filled_in(value: str) -> tuple[str, str]:
     return re.sub(r"\$\{(?:env:)?([A-Za-z_]\w*)(?::-([^}]*))?\}", put, value), missing
 
 
-def _browser_to_try(server: clients.Server) -> tuple[str, dict] | None:
-    """What to call as well, for a server that Legwork gave a browser: it lists
-    its tools without one."""
+def _with_a_browser(server: clients.Server) -> str:
+    """The package, if it is a server that Legwork gave a browser: it lists its
+    tools without one, so one of them is called as well."""
     inside = protect.original(server)
     with contextlib.suppress(GuardError):
         if inside and guard.has_browser(plan := guard.understand(inside[0], inside[1:], protect._cwd(server))):
-            return browsers.TRIAL[plan.package]
-    return None
+            return plan.package
+    return ""
 
 
 def start(server: clients.Server, attempt: Attempt | None, seconds: float = 45) -> tuple[bool, str, Cause | None]:
@@ -625,7 +625,7 @@ def start(server: clients.Server, attempt: Attempt | None, seconds: float = 45) 
     [one.start() for one in threads]
     noise: list[str] = []
     tools, ended, listed_tools = None, False, 0
-    use = _browser_to_try(server)
+    package = _with_a_browser(server)
 
     def send(**message: object) -> None:
         with contextlib.suppress(OSError):
@@ -659,6 +659,7 @@ def start(server: clients.Server, attempt: Attempt | None, seconds: float = 45) 
             elif said.get("id") == 2:
                 listed = (said.get("result") or {}).get("tools") if isinstance(said.get("result"), dict) else None
                 listed_tools = len(listed) if isinstance(listed, list) else 0
+                use = browsers.trial(package, [t.get("name") for t in listed or () if isinstance(t, dict)]) if package and isinstance(listed, list) else None
                 if use is None:
                     tools = listed_tools
                 else:

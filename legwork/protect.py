@@ -9,6 +9,7 @@ terminal. Design: docs/designs/legwork-protect-existing-servers.md.
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import os
 import platform
@@ -707,7 +708,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     env = {**_plain_env(), "PATH": _SHORT_PATH, **{clients.PASS_PREFIX + name: value for name, value in server.settings.items()}}
     if fresh:
         env[TRY_BUILD_ENV] = state["build"]
-    trial = guard.try_out([*command, *filled], env, **({"use": browsers.TRIAL[plan.package]} if launch.browser else {}))
+    trial = guard.try_out([*command, *filled], env, **({"use": functools.partial(browsers.trial, plan.package)} if launch.browser else {}))
     command = [*command[:-1], *_kept_only(server, keep), "--", *words]
     if trial.error or not trial.tools:
         print(f"  ✗ it does not work in the sandbox: {guard.registry_store.clip(guard.what_went_wrong(guard.hide_values(server, plan, trial.error)), 500) or 'it lists no tools'}")
@@ -732,7 +733,7 @@ def _protect(server: clients.Server, choices: Choices, self_command: list[str]) 
     hashes = guard.tool_hashes(trial.tools)
     print(f"  ✓ it starts in the sandbox and has {_count(len(trial.tools), 'tool')} (about {trial.tokens:,} tokens of your AI's context)")
     if launch.browser:
-        print("  ✓ its browser opens a page")
+        print("  ✓ its browser opens a page" if trial.used else "  ! its browser was not tried: the tools that open a page are switched off")
     _print_blocked(trial.blocked)
     changed = guard.changed_tools(before.get("tools", {}), hashes) if fresh else []
     if changed:

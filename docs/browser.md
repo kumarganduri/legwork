@@ -25,7 +25,7 @@ legwork protect playwright --apply
 
 - **You don't see it.** The browser has no window.
 - **It is signed in nowhere.** To give Playwright one sign-in, save it with Playwright (`npx playwright open --save-storage=login.json example.com`, sign in, close the window) and add `"--storage-state", "/full/path/login.json"` to the server's arguments. Then run `legwork protect playwright --allow-read /full/path/login.json --apply`. It then has that sign-in, and so has everything that talks it into something.
-- **It forgets.** Cookies are gone when your app closes it. What it wrote down of the pages, in Legwork's folder, is deleted at its next start.
+- **It forgets.** Cookies go when your app closes it. What it wrote down of the pages, in Legwork's folder, is deleted at its next start, and so are the cookies if it didn't end in the ordinary way.
 - **Only Chromium.** An entry that asks for Firefox or WebKit is left alone.
 - **Files it makes**, such as a PDF, are in Legwork's folder for the server until its next start. Playwright names them in full. Chrome DevTools can't save one into your project.
 

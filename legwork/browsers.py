@@ -60,20 +60,39 @@ INSTALL_MISSING = "Its browser needs some libraries of the system. To install th
 _ONLY = "it asks for {}; in the sandbox only Chromium works"
 _FOLDER = "browsers"  # in the build, so it is read-only when the server runs
 
-# Opens the browser, and a page that is on no network: a server lists its
-# tools without a browser, and then fails at the first one.
-TRIAL = {PLAYWRIGHT: ("browser_navigate", {"url": "about:blank"}), DEVTOOLS: ("list_pages", {})}
+# Each opens the browser, with no network: a server lists its tools without a
+# browser, and then fails at the first one. More than one, for an entry can
+# switch some off (`legwork tools --only`, or --slim of Google's).
+_TRIALS = {
+    PLAYWRIGHT: (("browser_navigate", {"url": "about:blank"}), ("browser_tabs", {"action": "list"}), ("browser_snapshot", {})),
+    DEVTOOLS: (("list_pages", {}), ("navigate", {"url": "about:blank"})),
+}
 
 
-def _options(args: Iterable[str]) -> dict[str, tuple[str, str]]:
-    """Each option of a command: {as it is compared: (as written, its value)}."""
-    found: dict[str, tuple[str, str]] = {}
+def trial(package: str, tools: Iterable[object]) -> tuple[str, dict] | None:
+    """The tool to call, of the ones that the server listed, or None."""
+    listed = [one for one in tools if isinstance(one, str)]  # a server can send anything
+    return next((one for one in _TRIALS[package] if one[0] in listed), None)
+
+
+# "--extension=false" is no extension. An option with a value is never off:
+# "--cdp-endpoint 0" says something, and the next one may say more.
+_SWITCHES = frozenset({"extension", "sandbox", "autoconnect"})
+
+
+def _mentions(args: Iterable[str]) -> list[tuple[str, str, str]]:
+    """Every option that a command may hold: (as it is compared, as written,
+    its value). Each word that looks like one counts, also where it may be
+    another one's value, and each time: which of two counts is for the
+    server to say, and Legwork doesn't guess it."""
+    found: list[tuple[str, str, str]] = []
     words = list(args)
     for i, word in enumerate(words):
-        if match := re.match(r"--([^=\s]+)(?:=(.*))?|-([A-Za-z])", word, re.DOTALL):
-            name = match[1] or match[3]
-            value = match[2] if match[2] is not None else words[i + 1] if i + 1 < len(words) and not words[i + 1].startswith("-") else ""
-            found.setdefault(_plain(name), (f"--{name}" if match[1] else f"-{name}", value))
+        after = words[i + 1] if i + 1 < len(words) else ""
+        if match := re.match(r"--([^=\s.]+)[^=\s]*(?:=(.*))?", word, re.DOTALL):
+            found.append((_plain(match[1]), f"--{match[1]}", match[2] if match[2] is not None else after))
+        elif match := re.match(r"-([A-Za-z]+)", word):
+            found += [(letter, f"-{letter}", "") for letter in match[1]]
     return found
 
 
@@ -81,23 +100,16 @@ def _plain(name: str) -> str:
     return name.replace("-", "").replace("_", "").lower()
 
 
-def _off(value: str) -> bool:
-    return value.lower() in ("false", "0")
-
-
 def why_not(package: str, args: Iterable[str], settings: Iterable[tuple[str, str]]) -> str:
     """Why this entry can't have a browser of its own, or ""."""
-    said = _options(args)
+    said = _mentions(args)
     if package == PLAYWRIGHT:
-        for name, value in settings:
-            if name.startswith("PLAYWRIGHT_MCP_") and value:
-                said.setdefault(_plain(name.removeprefix("PLAYWRIGHT_MCP_")), (name, value))
-    for name, reason in _REFUSED[package].items():
-        if name in said and not _off(said[name][1]):
-            return reason.format(said[name][0])
-    browser = said.get("browser", ("", ""))[1].lower()
-    if package == PLAYWRIGHT and (other := next((name for name in ("Firefox", "WebKit") if name.lower() in browser), "")):
-        return _ONLY.format(other)
+        said += [(_plain(name.removeprefix("PLAYWRIGHT_MCP_")), name, value) for name, value in settings if name.startswith("PLAYWRIGHT_MCP_") and value]
+    for name, written, value in said:
+        if name in _REFUSED[package] and not (name in _SWITCHES and value.lower() in ("false", "0")):
+            return _REFUSED[package][name].format(written)
+        if package == PLAYWRIGHT and name == "browser" and (other := next((one for one in ("Firefox", "WebKit") if one.lower() in value.lower()), "")):
+            return _ONLY.format(other)
     return ""
 
 
@@ -146,4 +158,4 @@ def settings(package: str, browser: Path) -> dict[str, str]:
     return {
         "PLAYWRIGHT_MCP_EXECUTABLE_PATH": str(browser), "PLAYWRIGHT_MCP_HEADLESS": "true", "PLAYWRIGHT_MCP_ISOLATED": "true",
         "PLAYWRIGHT_MCP_SANDBOX": "false", "PLAYWRIGHT_MCP_IGNORE_ROOTS": "true", "PLAYWRIGHT_MCP_FILE_PATHS": "absolute",
-    } if package == PLAYWRIGHT else {}
+    } if package == PLAYWRIGHT else {"CHROME_DEVTOOLS_MCP_NO_CONFIG_DISCOVERY": "1"}  # a file could name another browser
