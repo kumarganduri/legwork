@@ -648,7 +648,8 @@ def test_the_plan_runs_every_node_and_python_and_one_runtime_on_each_comparison_
 SERVER = r'''
 import json, socket, subprocess, sys
 TOOLS = ["offline", "online", "child", "local", "lookup", "fails", "dies", "after"]
-CHILD = "import socket; s = socket.socket(); s.settimeout(2); s.connect_ex(('203.0.113.9', 80))"
+# It waits first: on macOS a child is known by having been seen, and one that comes and goes at once can be missed (see legwork/denials.py).
+CHILD = "import socket, time; time.sleep(1); s = socket.socket(); s.settimeout(2); s.connect_ex(('203.0.113.9', 80))"
 for line in sys.stdin:
     msg = json.loads(line)
     if "id" not in msg:
@@ -735,12 +736,25 @@ def test_exercise_a_real_server_in_the_sandbox_counts_its_network_attempts(clock
 def test_a_late_log_loses_no_attempt(tmp_path, monkeypatch):
     """Intel runners delivered the log's lines more than two seconds late, and
     a server that had tried the network was counted as one that never did."""
+    import queue
     import threading
+    import time
 
     monkeypatch.delenv(denials.RECORD_ENV, raising=False)
     monkeypatch.setattr(measure, "_mac_network", None)
     handle = measure.MacNetwork._handle
-    monkeypatch.setattr(measure.MacNetwork, "_handle", lambda self, line: threading.Timer(3, handle, (self, line)).start())
+    # Late, and still one after the other, as the log's reader takes them: with
+    # a timer for each line, two that came together could change places.
+    lines = queue.Queue()
+
+    def deliver():
+        while True:
+            due, *what = lines.get()
+            time.sleep(max(0, due - time.monotonic()))
+            handle(*what)
+
+    threading.Thread(target=deliver, daemon=True).start()
+    monkeypatch.setattr(measure.MacNetwork, "_handle", lambda self, line: lines.put((time.monotonic() + 3, self, line)))
     app = tmp_path / "app"
     app.mkdir()
     (app / "server.py").write_text(SERVER)
