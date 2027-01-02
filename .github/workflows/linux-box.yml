@@ -64,6 +64,11 @@ jobs:
             cd ~/legwork && ~/.local/bin/uv sync -q
             LEGWORK_REQUIRE_SANDBOX=1 ~/.local/bin/uv run pytest -q -rs tests/test_linux_box.py tests/test_chips.py tests/test_acts.py tests/test_undo.py tests/test_tools.py tests/test_why.py tests/test_back.py tests/test_netlog.py tests/test_denials.py
           '
+      # First without what the browser needs from the system, and then with it.
+      - run: su - tester -c 'cd ~/legwork && ~/.local/bin/uv run python scripts/e2e_browser.py --without-libraries'
+      - run: |
+          if command -v dnf; then dnf install -y -q chromium; else npx -y playwright@1.66 install-deps chromium; fi
+          su - tester -c 'cd ~/legwork && ~/.local/bin/uv run python scripts/e2e_browser.py'
   mac:
     strategy:
       fail-fast: false

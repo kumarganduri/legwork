@@ -35,5 +35,5 @@ legwork protect playwright --apply
 - It can reach programs that listen on your computer: a database without a password, or your own browser if you started it with a debugging port.
 - An entry that uses your own browser (`--extension`, `--cdp-endpoint`, `--browserUrl`, `--autoConnect`, `--user-data-dir`) is left as it is. There is no sandbox for that: your browser is what it is meant to use.
 - The browser itself isn't scanned: it is a compiled program, as Google and Microsoft hand it out. And it is downloaded with the internet on, also with `--no-net`, which is about the time after.
-- On Linux the browser needs some libraries of the system. If one is missing, `protect` says so, and how to install them.
+- On Linux the browser needs some libraries of the system. If one is missing, `protect` says so, and how to install them: `sudo npx playwright install-deps chromium` on Ubuntu and Debian. Elsewhere your system's own Chromium package brings them, such as `sudo dnf install chromium` on Fedora.
 - Puppeteer's old server and browser-use are still left alone.

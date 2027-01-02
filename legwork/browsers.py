@@ -56,7 +56,7 @@ TOGETHER = "it starts a browser server together with other packages, and Legwork
 TOO_OLD = "this version has no browser of its own that Legwork can install or set up; take a newer one"
 # Chromium without what it needs from the system (Linux).
 MISSING = re.compile(r"error while loading shared libraries|missing dependencies|install-deps")
-INSTALL_MISSING = "Its browser needs some libraries of the system. To install them: sudo npx playwright install-deps chromium"
+INSTALL_MISSING = "Its browser needs some libraries of the system. On Ubuntu and Debian: sudo npx playwright install-deps chromium. Elsewhere your system's own Chromium brings them, such as: sudo dnf install chromium"
 _ONLY = "it asks for {}; in the sandbox only Chromium works"
 _FOLDER = "browsers"  # in the build, so it is read-only when the server runs
 

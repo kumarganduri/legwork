@@ -35,7 +35,26 @@ READS = """async (page) => { const p = page.constructor.constructor("return proc
  try { return "READ: " + p.getBuiltinModule("fs").readFileSync(%s, "utf8"); } catch (e) { return "REFUSED: " + e.code; } }"""
 
 
+def without_libraries() -> None:
+    """On a Linux that lacks what the browser needs: protect says so, and
+    changes nothing. `scripts/e2e_browser.py --without-libraries`"""
+    base = Path(tempfile.mkdtemp(prefix="legwork-e2e-browser-", dir=Path.home()))
+    try:
+        config = base / ".mcp.json"
+        config.write_text(json.dumps({"mcpServers": {"e2e-browser": {"command": "npx", "args": ["-y", PACKAGE]}}}))
+        before = config.read_text()
+        done = subprocess.run([*LEGWORK, "protect", "e2e-browser", "--allow-net", "--apply"], cwd=base, env={**os.environ, "LEGWORK_HOME": str(base / "legwork")},
+                              capture_output=True, text=True, timeout=900)
+        said = done.stdout + done.stderr
+        check(done.returncode == 1 and "needs some libraries of the system" in said, "a library that is missing is said", said)
+        check(config.read_text() == before, "and the config is as it was")
+    finally:
+        shutil.rmtree(base)
+
+
 def main() -> None:
+    if sys.argv[1:] == ["--without-libraries"]:
+        return without_libraries()
     base = Path(tempfile.mkdtemp(prefix="legwork-e2e-browser-", dir=Path.home()))  # in the home folder, which the sandbox hides
     site = base / "site"
     site.mkdir()
