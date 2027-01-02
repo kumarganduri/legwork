@@ -4,6 +4,8 @@
 
 Your AI deletes the wrong branch, or a sentence in an issue tells it to. Tools that guard you have to tell good from bad beforehand, or ask you every time. Legwork does neither where it doesn't have to: **what can be put back may go, and one command puts it back.**
 
+With `uvx`, write `uvx legwork-mcp@latest` where this page says `legwork`.
+
 ```sh
 legwork undo              # what your servers changed, the newest first
 legwork undo 12           # put this one back

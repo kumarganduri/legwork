@@ -341,7 +341,7 @@ def _print_alarms() -> None:
     every = netlog.read_records(guard.alarms_path())[-200:]
     if done := list(dict.fromkeys(str(a["act"]) for a in every if a.get("act"))):
         print("\n! What servers did, or wanted to do, with your keys. Look at why:")
-        print("\n".join(f"  {_shown(one, 300)}" for one in done[-10:]) + "\n  All they do: legwork acts")
+        print("\n".join(f"  {_shown(one, 300)}" for one in done[-10:]) + f"\n  All they do: {_legwork()} acts")
     alarms = [a for a in every if a.get("key")]
     if not alarms:
         return
@@ -925,7 +925,7 @@ def acts_of(server: str | None = None, as_json: bool = False) -> int:
         print(json.dumps({"schema": 1, "acts": found}, indent=2))
         return 0
     if not found:
-        print("No server has used a key through Legwork yet. Give one a chip: legwork protect NAME --chips")
+        print(f"No server has used a key through Legwork yet. Give one a chip: {_legwork()} protect NAME --chips")
         return 0
     last = None
     for one in found:
@@ -934,7 +934,7 @@ def acts_of(server: str | None = None, as_json: bool = False) -> int:
             print(f"\n{_shown(last, 80)}")
         mark = "✗" if one["allowed"] < 1 else "!" if one["kind"] in acts.GRAVE else "·"
         print(f"  {mark} {one['kind']:9}{_shown(one['act'], 160)}  ({_shown(one['host'], 80)}, {one['times']} times)" + ("" if one["allowed"] > 0 else "  needs a way back, or your yes"))
-    print("\nTo allow one that was stopped: legwork allow SERVER 'ACT'. To stop one from now on: legwork allow --not SERVER 'ACT'")
+    print(f"\nTo allow one that was stopped: {_legwork()} allow SERVER 'ACT'. To stop one from now on: {_legwork()} allow --not SERVER 'ACT'")
     return 0
 
 
@@ -948,7 +948,7 @@ def allow(server: str, act: str, on: bool = True) -> int:
 
     book = acts.Book(guard.legwork_home())
     if not any(one["act"] == act for one in book.acts(server)):
-        print(f"{_shown(server, 80)} has not tried {_shown(act, 160)}. What it did and tried: legwork acts")
+        print(f"{_shown(server, 80)} has not tried {_shown(act, 160)}. What it did and tried: {_legwork()} acts")
         return 1
     if on:
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -994,7 +994,7 @@ def undo(which: str | None = None, since: str | None = None, anyway: bool = Fals
             print(f"  {w['id']:4}  {when:>8} ago  {'! ' if w['grave'] else ''}{_shown(w['server'], 50)}: {_shown(w['act'], 120)}\n        " + ("undone" if w["state"] == "undone" else f"undo: {_shown(w['back'].says, 160)}"))
         if len(shown) < len(found):
             print(f"\nand {len(found) - len(shown)} older ones, none of them a deletion")
-        print("\nlegwork undo NUMBER, legwork undo last, or legwork undo --since 2h")
+        print(f"\nTo put one back: {_legwork()} undo NUMBER. Or: undo last, undo --since 2h")
         return 0
     keys = {}
     for server in clients.read_all()[0]:

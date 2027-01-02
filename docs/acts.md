@@ -23,6 +23,8 @@ What makes an act grave is part of its name, so that changing a description neve
 
 The service doesn't have to offer such rights. Your AI is told why it was stopped, and shows you what to run:
 
+With `uvx`, write `uvx legwork-mcp@latest` where this page says `legwork`.
+
 ```sh
 legwork acts                                             # all that your servers did
 legwork allow github 'DELETE /repos/{owner}/{repo} in me/old-test'      # asks you to type a word that is on your screen

@@ -4,6 +4,8 @@
 
 Your app says "failed", or "Connection closed", and nothing more. The reason is usually written down already: the app keeps what the server said before it ended, in a log of its own. This finds it, and says what to do.
 
+With `uvx`, write `uvx legwork-mcp@latest` where this page says `legwork`.
+
 ```sh
 legwork why             # every server in every app
 legwork why weather     # one of them

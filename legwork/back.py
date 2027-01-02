@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from legwork.local_store import command_name
 from legwork.protect import _shown, _tilde
 
 # --- the records ----------------------------------------------------------------------
@@ -262,7 +263,7 @@ def back(since: str | None = None, everywhere: bool = False, as_json: bool = Fal
     here = Path.cwd()
     files = [f for folder in _records().glob("*") if folder.is_dir() for f in folder.glob("*.jsonl")] if everywhere else next((found for at in (here, *here.parents) if (found := _of_folder(at))), [])
     if not files:
-        print("There is no record of Claude Code's work " + ("on this computer." if everywhere else "in this folder. All folders: legwork back --all"))
+        print("There is no record of Claude Code's work " + ("on this computer." if everywhere else f"in this folder. All folders: {command_name()} back --all"))
         return 0
     files = [f for f in files if now - f.stat().st_mtime < max(span or 0, 7 * 86400)]  # an older one waits no more
     sessions = [s for s in map(read, files) if s.turns]

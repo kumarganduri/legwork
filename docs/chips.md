@@ -21,6 +21,8 @@ the service:  Authorization: Bearer ghp_…       (your key)
 
 ## For an MCP server
 
+With `uvx`, write `uvx legwork-mcp@latest` where this page says `legwork`.
+
 ```sh
 legwork audit                                  # which servers hold a key
 legwork protect github --chips --allow-net     # what would change

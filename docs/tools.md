@@ -4,6 +4,8 @@
 
 Every MCP server brings all its tools, and most are never used. On the computer Legwork is made on, 340 tools were offered over 25 days and 22 were used. The rest take room in your AI's context, make it choose among more than it needs, and are there for the day a text from a stranger talks it into one.
 
+With `uvx`, write `uvx legwork-mcp@latest` where this page says `legwork`.
+
 ```sh
 legwork tools                        # what you used, of every server; starts nothing
 legwork tools files                  # all tools of one, what each costs, how often you used it

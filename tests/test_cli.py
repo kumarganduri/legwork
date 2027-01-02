@@ -380,3 +380,22 @@ def test_each_listed_command_explains_itself(name, capsys):
     assert stop.value.code == 0
     out = capsys.readouterr().out
     assert out.startswith("usage: ") and name in out.split("\n")[0] and "Your AI at work" not in out
+
+
+def test_a_command_to_type_is_named_as_this_user_starts_legwork():
+    """With uvx there is no `legwork`, and `uvx legwork` is another package. So
+    no text names one outright: local_store.command_name() does it. The label
+    before an error ("legwork dev: ...") and --help are no commands to type."""
+    import ast
+
+    verbs = "acts|allow|audit|back|build|check|clean|clone|contribute|dev|doctor|find|hub|lock|log|protect|run|scan|serve|show|tools|try|undo|unprotect|why"
+    found = []
+    for path in sorted((Path(__file__).parent.parent / "legwork").glob("*.py")):
+        if path.name == "cli.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        prose = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}  # docstrings
+        found += [f"{path.name}:{node.lineno}: {node.value.strip()[:90]}" for node in ast.walk(tree)
+                  if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in prose and re.search(rf"(?<![\w./-])legwork (?:{verbs})\b(?!: |\")", node.value)
+                  and not re.fullmatch(r"legwork \w+", node.value)]
+    assert found == []

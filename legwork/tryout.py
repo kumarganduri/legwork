@@ -712,7 +712,7 @@ def _steps(project: Path, command: list[str], seconds: float) -> list[Task]:
     elif start := next((name for name in ("dev", "start") if name in scripts), None):
         tasks.append(Task(f"npm run {start}", ["npm", "run", start], seconds))
     if not tasks:
-        raise TryError("Legwork doesn't know how to start it. Say how: legwork try PROJECT -- COMMAND")
+        raise TryError(f"Legwork doesn't know how to start it. Say how: {local_store.command_name()} try PROJECT -- COMMAND")
     return tasks
 
 
@@ -806,7 +806,7 @@ def _chipped(project: Path, lock: behavior.Lock) -> tuple[tuple[chips.Chip, ...]
     settings = _settings(project)
     homes = {name: {(h.rpartition(":")[0], int(h.rpartition(":")[2])) for h in hosts} for name, hosts in lock.keys.items()}
     made, without = chips.chips_for(settings, homes)
-    said = [f"{c.name}: a chip, " + (f"good at {', '.join(sorted(h for h, _ in c.hosts))} only" if c.hosts else "good nowhere yet. If you know the address: legwork lock --key " + c.name + "=ADDRESS") for c in made]
+    said = [f"{c.name}: a chip, " + (f"good at {', '.join(sorted(h for h, _ in c.hosts))} only" if c.hosts else f"good nowhere yet. If you know the address: {local_store.command_name()} lock --key " + c.name + "=ADDRESS") for c in made]
     said += [f"{name}: kept back, for {why}" for name, why in without.items()]
     return tuple(made), chips.given(settings, made, without), said
 
@@ -891,7 +891,7 @@ def lock_project(folder: str, command: list[str], runs: int = 2, seconds: float 
     if tried:
         print("\nIt tried these and didn't get them. They are not in the lock:")
         print("\n".join(f"  ? {guard._shown(line, 200)}" for line in tried))
-        print("If it needs an address, and you know why: legwork lock --reach ADDRESS. A package's install script often downloads a program this way.")
+        print(f"If it needs an address, and you know why: {local_store.command_name()} lock --reach ADDRESS. A package's install script often downloads a program this way.")
     if never:
         print("\nNo lock was written. This happened in the recording, and no lock can allow it:")
         print("\n".join(f"  ! {guard._shown(line, 200)}" for line in never))
@@ -923,7 +923,7 @@ def lock_project(folder: str, command: list[str], runs: int = 2, seconds: float 
 def _write(project: Path, lock: behavior.Lock, again: str) -> int:
     (project / LOCK).write_text(lock.text(), encoding="utf-8")
     _accept(project, lock)
-    print(f"\nWritten to {LOCK}{' ' + again if again else ''}. The project may do this, and nothing else:\n{_said(lock)}\n\nKeep it with the code, and work with: legwork dev")
+    print(f"\nWritten to {LOCK}{' ' + again if again else ''}. The project may do this, and nothing else:\n{_said(lock)}\n\nKeep it with the code, and work with: {local_store.command_name()} dev")
     return 0
 
 
@@ -938,7 +938,7 @@ def _recorded(project: Path, command: list[str], seconds: float, reach: frozense
         for task in _steps(run.project, command, seconds):
             path, readable = _tools(task.words)
             if run.start(task.name, task.words, task.seconds, path, readable, task.hosts or hosts, None, () if task.hosts else keys, {} if task.hosts else settings) not in (0, None) and task.needed:
-                raise TryError(f'the step "{task.name}" ended with an error, so it can\'t be recorded. `legwork try` shows its output')
+                raise TryError(f'the step "{task.name}" ended with an error, so it can\'t be recorded. `{local_store.command_name()} try` shows its output')
     finally:
         result = run.finish()
     return result, run
@@ -952,19 +952,19 @@ def dev(folder: str, command: list[str], install: bool = False, trust: bool = Fa
         project = Path(folder).expanduser().resolve()
         lock = _read_lock(project) if project.is_dir() else None
         if lock is None:
-            raise TryError(f"there is no {LOCK} here. Make one first: legwork lock")
+            raise TryError(f"there is no {LOCK} here. Make one first: {local_store.command_name()} lock")
         _is_a_project(project)
         if not _known(project, lock).exists():
             print(f"\nThis {LOCK} is not one that you made or accepted here. It lets the project do this:\n{_said(lock)}")
             if not trust:
-                print("\nTo see what the project really does: legwork lock\nTo work under this lock as it is: add --trust")
+                print(f"\nTo see what the project really does: {local_store.command_name()} lock\nTo work under this lock as it is: add --trust")
                 return 2
             _accept(project, lock)
         tasks = _steps(project, command, 0)
         tasks = [t for t in tasks if t.seconds] if install else tasks[-1:]
         missing = next((t.name for t in tasks if t.name not in lock.steps), None)
         if missing:
-            raise TryError(f'the lock has no step "{missing}". Record it: legwork lock' + (f" -- {' '.join(command)}" if command else ""))
+            raise TryError(f'the lock has no step "{missing}". Record it: {local_store.command_name()} lock' + (f" -- {' '.join(command)}" if command else ""))
         keys, settings, said = _chipped(project, lock)
         if said:
             print("\nKeys in .env. The project gets chips for them, not the keys:\n" + "\n".join(f"  {line}" for line in said))

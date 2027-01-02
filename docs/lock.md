@@ -4,6 +4,8 @@
 
 A scanner asks whether code looks bad, and an attacker can rewrite code for ever. `legwork.lock` asks something else: **does this project do anything it didn't do before?**
 
+With `uvx`, write `uvx legwork-mcp@latest` where this page says `legwork`.
+
 ```sh
 legwork lock          # run it in a sandbox and write down what it does
 legwork dev           # work on it, held to that

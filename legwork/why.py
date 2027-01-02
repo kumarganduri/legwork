@@ -392,7 +392,7 @@ _RULES: list[tuple[str, str, str]] = [
     (r"\b(?:HTTP|status|code|error)\b[^\n]{0,20}\b40[13]\b|\b40[13]\b[ :]{1,3}(?:Unauthorized|Forbidden)|(?:bad credentials|invalid (?:api[ _-]?key|(?:access )?token|credentials)|(?<![_A-Za-z])unauthori[sz]ed\b|authentication failed|invalid_grant|token (?:has )?expired)", _REFUSED := "the service refused its key or sign-in", "renew the key, or sign in again in the app"),
     (r"(?:EADDRINUSE|address already in use)(?:[^\n]{0,200}:(\d+))?", "the port it wants is taken: {0}", "end the other program, often an older copy of the same server, or give this one another port"),
     (r"(?:ECONNREFUSED|Connection refused)(?:[^\n]{0,200}?((?:127\.0\.0\.1|localhost|::1)[: ]\d+))?", "a program it has to reach isn't running{at}", "start it first, such as the database or the app that the server belongs to"),
-    (r"403 Refused by Legwork", "Legwork refused it the internet", "see what was refused: legwork audit"),
+    (r"403 Refused by Legwork", "Legwork refused it the internet", "see what was refused: {legwork} audit"),
     (r"getaddrinfo (?:ENOTFOUND|EAI_AGAIN) (\S+)|ETIMEDOUT|ENETUNREACH|network is unreachable|Could not resolve host", "it can't reach the internet, or its service: {0}", "look at your connection, VPN or proxy, and at the address in the config"),
     (r"(?:EACCES|Permission denied|EPERM|Operation not permitted)(?:[^\n]{0,200}?(/[^\s'\":,]+))?", "it isn't allowed to use {0}", "look at who owns it. On a Mac, folders such as Documents also need a yes under Privacy & Security"),
 ]
@@ -460,7 +460,7 @@ def _in_words(server: clients.Server, match: re.Match, what: str, do: str, line:
     reinstall = ("npx can hold a half-finished copy. Remove the folder ~/.npm/_npx, and it is fetched again" if program == "npx"
                  else f"in a terminal: uv cache clean {package or 'PACKAGE'}, and it is fetched again" if program in ("uvx", "uv")
                  else "install what the project needs, such as with npm install, in its folder" if program == "node" else "install it in the Python that the config names")
-    fill = {"{0}": _shown(found, 120), "{config}": config, "{package}": f"; the config has {package}" if package else "", "{reinstall}": reinstall, "{at}": _shown(f" ({found})" if found else "", 60),
+    fill = {"{0}": _shown(found, 120), "{config}": config, "{package}": f"; the config has {package}" if package else "", "{reinstall}": reinstall, "{legwork}": protect._legwork(), "{at}": _shown(f" ({found})" if found else "", 60),
             "{longer}": " Or give it longer: MCP_TIMEOUT=60000 claude" if server.client == clients.CLAUDE_CODE else ""}
     for name, value in fill.items():
         what, do = what.replace(name, value), do.replace(name, value)

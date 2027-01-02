@@ -43,6 +43,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from legwork import github
+from legwork.local_store import command_name
 
 READ, WRITE, DESTROY, OPEN, UNKNOWN = "reads", "writes", "destroys", "opens", "unknown"
 GRAVE = (DESTROY, OPEN, UNKNOWN)  # can't be taken back: gone, or seen by others; or nobody knows
@@ -741,7 +742,7 @@ _HOW = {DESTROY: "it destroys something", OPEN: "it opens something to others", 
 
 
 def _to_allow(server: str, act: Act) -> str:
-    return f"If you, the person, want it, run in your own terminal: legwork allow {shlex.quote(server)} {shlex.quote(str(act))}"
+    return f"If you, the person, want it, run in your own terminal: {command_name()} allow {shlex.quote(server)} {shlex.quote(str(act))}"
 
 
 def told(server: str, act: Act) -> dict:

@@ -37,6 +37,7 @@ from itertools import islice
 from pathlib import Path
 
 from legwork import clients, front_matter, guard, obfuscation_scanner, registry, repo_fetcher, startup
+from legwork.local_store import command_name
 from legwork.project_files import MAX_NAMES, CheckError, Tree, fold, from_commit, from_folder, from_repository, git, git_settings
 
 OPEN, INSTALL, WORK = "When you open it", "When you install it", "While an AI app works in it"
@@ -1002,7 +1003,7 @@ def clone(url: str, folder: str | None = None, anyway: bool = False) -> int:
         dest = Path(folder or ref.repo).expanduser().absolute()
         # A repository named .vscode would become this folder's own settings.
         if fold(dest.name) in {*_APP_FOLDERS, ".git", ".github", ".agents"} or (folder is None and dest.name.startswith(".")):
-            raise CheckError(f"a folder named {guard._shown(dest.name)} would act on the folder it is in. Name another one: legwork clone {ref.slug} FOLDER")
+            raise CheckError(f"a folder named {guard._shown(dest.name)} would act on the folder it is in. Name another one: {command_name()} clone {ref.slug} FOLDER")
         if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
             raise CheckError(f"{guard._shown(dest)} is already there, and isn't empty")
         with _scratch() as scratch:

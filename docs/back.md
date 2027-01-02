@@ -4,6 +4,8 @@
 
 You work with three AIs in four folders, and went for lunch. Which one is waiting for you? What did the others do?
 
+With `uvx`, write `uvx legwork-mcp@latest` where this page says `legwork`.
+
 ```sh
 legwork back --all          # every folder, those that wait for you first
 legwork back                # only this one

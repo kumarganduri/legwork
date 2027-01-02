@@ -42,6 +42,9 @@ You need macOS or Linux, and [uv](https://docs.astral.sh/uv/). Linux also
 needs [bubblewrap](docs/linux.md), and Ubuntu 24.04 or later one more step.
 Free, MIT. [What it can't stop](#risks-stated-plainly).
 
+Where this page says `legwork`, type `uvx legwork-mcp@latest`, or install it once with
+`uv tool install legwork-mcp`. (`uvx legwork` is [another package](#more).)
+
 ## Check: `audit`
 
 It reads the configs of Claude Desktop, Claude Code, Cursor, VS Code, GitHub Copilot,
