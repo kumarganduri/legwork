@@ -271,8 +271,8 @@ def _uv(args: list[str], cwd: Path) -> Plan:
 
 
 NOT_FOUND = "was not found on this computer"
-# Fedora's Node is /usr/bin/node-22, and openSUSE's node22, with `node` a link
-# to it. Every npx server was refused there until 2027-01-02.
+# Fedora's Node is /usr/bin/node-22, with `node` a link to it. Every npx server
+# was refused there until 2027-01-02. node22 is taken as well.
 _NODE = r"node(?:js)?(?:-?\d+(?:\.\d+)*)?"
 _INTERPRETER = re.compile(rf"({_NODE}|python(\d(\.\d+)?)?)")
 
