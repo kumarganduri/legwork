@@ -260,7 +260,10 @@ def _uv(args: list[str], cwd: Path) -> Plan:
     return replace(_program(str(command), rest, folder), project=folder.resolve())
 
 
-_INTERPRETER = re.compile(r"(node|nodejs|python(\d(\.\d+)?)?)")
+# Fedora's Node is /usr/bin/node-22, with `node` a link to it. Every npx server
+# was refused there until 2027-01-02. node22 is taken as well.
+_NODE = r"node(?:js)?(?:-?\d+(?:\.\d+)*)?"
+_INTERPRETER = re.compile(rf"({_NODE}|python(\d(\.\d+)?)?)")
 
 
 def _program(command: str, args: list[str], cwd: Path, using: str = "", path: str | None = None) -> Plan:
@@ -417,13 +420,13 @@ def _is_node_program(path: str) -> bool:
     try:
         real = Path(path).resolve(strict=True)
         with open(real, "rb") as f:
-            return real.name in ("node", "nodejs") and f.read(4) in _PROGRAM_STARTS
+            return re.fullmatch(_NODE, real.name) is not None and f.read(4) in _PROGRAM_STARTS
     except OSError:
         return False
 
 
 def _is_node(program: Path, plan: Plan) -> bool:
-    return plan.kind == NPM or program.name in ("node", "nodejs")
+    return plan.kind == NPM or re.fullmatch(_NODE, program.name) is not None
 
 
 def shell_name(server: clients.Server) -> str:
@@ -911,7 +914,7 @@ def _is_python(folder: Path) -> bool:
 
 def _start_program(plan: Plan) -> Launch:
     found, *rest = plan.program
-    if re.fullmatch(r"node|nodejs", Path(found).name):
+    if re.fullmatch(_NODE, Path(found).name):
         runtime = _node(found)
         return Launch([runtime.program, *rest], runtime.path, runtime.read_only)
     program = Path(found)
